@@ -29,6 +29,9 @@ assembly drawings created or checked with best-cad-mcp.
   default tolerances.
 - For Chinese-style sheets, a parts list is commonly placed above the title
   block and filled bottom-up when it shares the title-block area.
+- Resolve sheet size, orientation, margins, title-block anchors, view scales,
+  and export media with `../../sheet-layout.md`. This module does not define a
+  default paper size or reusable sheet coordinates.
 
 ## Required Drawing Content
 

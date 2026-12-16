@@ -1210,11 +1210,16 @@ async def generate(
         ):
             await run_registered(hatch_batch)
 
+        annotation_state: dict[str, Any] = {}
         for annotation_batch in _split_plan(
             build_annotation_plan(),
             max_steps=10,
         ):
-            await run_registered(annotation_batch)
+            # Handles captured by an earlier annotation batch are plan-external
+            # inputs to the next independently validated transaction.
+            annotation_batch["variables"].update(annotation_state)
+            annotation_execution = await run_registered(annotation_batch)
+            annotation_state.update(_state_from_execution(annotation_execution))
 
         # Keep the table creation and header together, then carry the captured
         # table handle into small row-edit batches.

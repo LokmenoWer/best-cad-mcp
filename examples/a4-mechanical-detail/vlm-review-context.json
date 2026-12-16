@@ -1,0 +1,61 @@
+{
+  "schema_version": "A4VLMReviewContext/v1",
+  "mcp_protocol": "2026-07-28",
+  "prompt": "vlm_review_drawing/v3",
+  "preflight_ok": true,
+  "document": {
+    "name": "a4-flanged-hub-detail-local-showcase.dwg",
+    "path": "C:\\Users\\qxqxx\\workspace\\best-cad-mcp\\examples\\a4-mechanical-detail",
+    "full_name": "C:\\Users\\qxqxx\\workspace\\best-cad-mcp\\examples\\a4-mechanical-detail\\a4-flanged-hub-detail-local-showcase.dwg",
+    "saved": false,
+    "read_only": false,
+    "entity_count": 35,
+    "blocks_count": 6,
+    "layers_count": 9,
+    "text_styles_count": 2,
+    "dim_styles_count": 3,
+    "title": "Flanged Hub - A4 Detail",
+    "subject": "best-cad-mcp live AutoCAD A4 showcase",
+    "author": "best-cad-mcp",
+    "comments": "DEMO - NOT FOR MANUFACTURE",
+    "units": 4,
+    "limits": {
+      "min": [
+        0.0,
+        0.0
+      ],
+      "max": [
+        420.0,
+        297.0
+      ]
+    },
+    "active_layer": "A4-NOTE",
+    "active_text_style": "Standard",
+    "active_dim_style": "ISO-25"
+  },
+  "scan": "OK: 已扫描 35 个实体并保存到数据库\n\n实体类型统计 (9 种):\nScanned 35/35 entities (detail_level=minimal, truncated=False).\nTopology summaries were derived; use topology_detail='full' when primitive/relation topology is needed.\nBoundary path geometry was captured for visual grounding, including minimal scans.\nModel-private spatial annotations were preserved.\nCached semantic objects, constraints, validation reports, and view snapshots for this thread were cleared.\n  AcDbText: 9\n  AcDbCircle: 7\n  AcDbLine: 6\n  AcDbPolyline: 5\n  AcDbHatch: 2\n  AcDbDiametricDimension: 2\n  AcDbMLeader: 2\n  AcDbAlignedDimension: 1\n  AcDbMText: 1",
+  "semantic_candidate_count": 37,
+  "snapshot": {
+    "snapshot_id": "snapshot_8604b92eb69c5439",
+    "schema_version": "cad-view-snapshot/v3",
+    "transform_confidence": "normal",
+    "limitations": [],
+    "context_json_path": "C:\\Users\\qxqxx\\workspace\\best-cad-mcp\\examples\\a4-mechanical-detail\\a4-vlm-review_mapping.json",
+    "overlay_items_path": "C:\\Users\\qxqxx\\workspace\\best-cad-mcp\\examples\\a4-mechanical-detail\\a4-vlm-review_overlay_items.json"
+  },
+  "source_image": {
+    "path": "docs/images/a4-flanged-hub-detail-vlm.png",
+    "width": 2400,
+    "height": 1301,
+    "sha256": "95b698c9fdf094259759c48fb48393c07ebe5963e47204f54fe69426cfca1daf"
+  },
+  "overlay_image": {
+    "path": "docs/images/a4-flanged-hub-detail-vlm-overlay.png",
+    "width": 2400,
+    "height": 1301,
+    "sha256": "bc16844bf5b5d0224ff720af20f820f3b00b2b6cadd13552559d59f3077fc880"
+  },
+  "overlay_item_count": 35,
+  "overlay_items_path": "C:\\Users\\qxqxx\\workspace\\best-cad-mcp\\examples\\a4-mechanical-detail\\a4-vlm-review_overlay_items.json",
+  "next_step": "Inspect both PNGs and author a hash-locked VLM observation envelope."
+}

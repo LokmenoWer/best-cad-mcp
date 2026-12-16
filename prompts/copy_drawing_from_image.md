@@ -3,9 +3,12 @@
 ## Fidelity Contract
 
 - Output only `ImageDrawingSpec/v1` JSON. Do not include prose outside JSON.
-- Preserve mechanical drawing semantics and feature geometry. A chamfered square
-  is not a square; a filleted rectangle is not a rectangle; a hole pattern is
-  not unrelated circles.
+- Set `domain` from the prepared trace context and visible evidence; use
+  `generic` when no specific domain is supported. Do not force mechanical
+  semantics onto architectural, electrical, schematic, or other drawings.
+- Preserve domain-specific drawing semantics and feature geometry. For
+  mechanical content, a chamfered square is not a square, a filleted rectangle
+  is not a rectangle, and a hole pattern is not unrelated circles.
 - Preserve true curve primitives. Elliptical arcs, paired elliptical wall or
   bulkhead curves, and smooth fitted curves must not be flattened into plain
   polylines. If you are unsure, include `geometry_candidates` and record the
@@ -65,7 +68,7 @@
 ```json
 {
   "schema_version": "ImageDrawingSpec/v1",
-  "domain": "mechanical",
+  "domain": "generic",
   "units": "unknown",
   "inspected_tiles": [],
   "calibration_candidates": [],

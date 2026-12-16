@@ -21,32 +21,29 @@ from unittest.mock import MagicMock, patch, PropertyMock, call
 # Add project to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# ── Mock win32com before any imports ──────────────────────────────
+# Use real pywin32 when present so later live-COM tests do not inherit stubs.
+# conftest.py already supplies equivalent stubs on non-Windows test hosts.
 import types
 
-# Create mock modules
-mock_win32com = types.ModuleType('win32com')
-mock_win32com_client = types.ModuleType('win32com.client')
-mock_pythoncom = types.ModuleType('pythoncom')
-
-# Mock constants
-mock_pythoncom.VT_ARRAY = 0x2000
-mock_pythoncom.VT_R8 = 5
-mock_pythoncom.VT_I2 = 2
-mock_pythoncom.VT_I4 = 3
-mock_pythoncom.VT_VARIANT = 12
-mock_pythoncom.VT_DISPATCH = 9
-
-def mock_variant(vt, val):
-    return val
-
-mock_win32com_client.VARIANT = mock_variant
-mock_win32com.client = mock_win32com_client
-mock_win32com_client.Dispatch = MagicMock(return_value=MagicMock())
-
-sys.modules['win32com'] = mock_win32com
-sys.modules['win32com.client'] = mock_win32com_client
-sys.modules['pythoncom'] = mock_pythoncom
+try:
+    import pythoncom  # noqa: F401
+    import win32com.client  # noqa: F401
+except ImportError:
+    mock_win32com = types.ModuleType('win32com')
+    mock_win32com_client = types.ModuleType('win32com.client')
+    mock_pythoncom = types.ModuleType('pythoncom')
+    mock_pythoncom.VT_ARRAY = 0x2000
+    mock_pythoncom.VT_R8 = 5
+    mock_pythoncom.VT_I2 = 2
+    mock_pythoncom.VT_I4 = 3
+    mock_pythoncom.VT_VARIANT = 12
+    mock_pythoncom.VT_DISPATCH = 9
+    mock_win32com_client.VARIANT = lambda vt, val: val
+    mock_win32com.client = mock_win32com_client
+    mock_win32com_client.Dispatch = MagicMock(return_value=MagicMock())
+    sys.modules['win32com'] = mock_win32com
+    sys.modules['win32com.client'] = mock_win32com_client
+    sys.modules['pythoncom'] = mock_pythoncom
 
 # ── Now we can import project modules ─────────────────────────────
 
@@ -1782,7 +1779,8 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller.acad.ActiveDocument = active_doc
         controller.doc = None
 
-        result = controller.create_drawing()
+        with patch.object(controller, "_refresh_active_document"):
+            result = controller.create_drawing()
 
         self.assertTrue(result["success"], result)
         controller.acad.Documents.Add.assert_called_once_with()
@@ -1803,6 +1801,7 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller.doc = None
 
         with patch.object(controller, "_ensure_connected") as ensure, \
+             patch.object(controller, "_refresh_active_document"), \
              patch.object(controller, "_default_template_candidates", return_value=[template]):
             result = controller.create_drawing()
 
@@ -1828,6 +1827,7 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller.doc = None
 
         with patch.object(controller, "_ensure_connected") as ensure, \
+             patch.object(controller, "_refresh_active_document"), \
              patch.object(controller, "_default_template_candidates", return_value=[template]), \
              patch("src.cad_controller.os.path.isfile", return_value=True), \
              patch("src.cad_controller.os.makedirs") as makedirs, \
@@ -2086,10 +2086,12 @@ class TestActiveXCallShapes(unittest.TestCase):
         self.assertFalse(plotted[0]["use_standard_scale"])
         self.assertEqual(plotted[0]["custom_scale"], 1.0)
         self.assertEqual(plotted[0]["rotation"], 0)
-        layout.SetWindowToPlot.assert_called_once_with(
-            [0.0, 0.0],
-            [420.0, 297.0],
-        )
+        window_args = layout.SetWindowToPlot.call_args.args
+        actual_window = [
+            list(getattr(value, "value", value))
+            for value in window_args
+        ]
+        self.assertEqual(actual_window, [[0.0, 0.0], [420.0, 297.0]])
         self.assertEqual(layout.ConfigName, "Original.pc3")
         self.assertEqual(layout.CanonicalMediaName, "ANSI_A_(8.50_x_11.00_Inches)")
         self.assertEqual(layout.PlotType, 0)

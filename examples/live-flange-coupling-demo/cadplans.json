@@ -172,26 +172,6 @@
           ]
         },
         {
-          "step_id": "sheet_heading",
-          "op": "draw_text",
-          "args": {
-            "text": "BEST-CAD-MCP LIVE AUTOCAD DEMO",
-            "insert_x": 20.0,
-            "insert_y": 276.0,
-            "height": 4.0,
-            "layer": "DEMO-TEXT"
-          },
-          "writes": true,
-          "depends_on": [],
-          "save_as": "$sheet_heading",
-          "postconditions": [
-            {
-              "type": "exists",
-              "target": "$sheet_heading"
-            }
-          ]
-        },
-        {
           "step_id": "main_view_label",
           "op": "draw_text",
           "args": {
@@ -216,7 +196,7 @@
           "op": "draw_text",
           "args": {
             "text": "END VIEW",
-            "insert_x": 66.0,
+            "insert_x": 90.0,
             "insert_y": 17.0,
             "height": 3.0,
             "layer": "DEMO-TEXT"
@@ -330,18 +310,7 @@
               "target": "$title_v1"
             }
           ]
-        }
-      ],
-      "constraints": []
-    },
-    {
-      "plan_id": "readme-demo-sheet-v1-batch-03",
-      "description": "Create A3 border, drafting layers, view labels, and controlled title block. (batch 3)",
-      "units": "mm",
-      "risk_level": "low",
-      "requires_confirmation": true,
-      "variables": {},
-      "steps": [
+        },
         {
           "step_id": "title_v2",
           "op": "draw_line",
@@ -361,7 +330,18 @@
               "target": "$title_v2"
             }
           ]
-        },
+        }
+      ],
+      "constraints": []
+    },
+    {
+      "plan_id": "readme-demo-sheet-v1-batch-03",
+      "description": "Create A3 border, drafting layers, view labels, and controlled title block. (batch 3)",
+      "units": "mm",
+      "risk_level": "low",
+      "requires_confirmation": true,
+      "variables": {},
+      "steps": [
         {
           "step_id": "title_v3",
           "op": "draw_line",
@@ -1523,12 +1503,12 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "boundary_01": "2C5",
-        "boundary_02": "2C6",
-        "boundary_03": "2C7",
-        "boundary_04": "2C8",
-        "boundary_05": "2C9",
-        "boundary_06": "2CA"
+        "boundary_01": "2AD",
+        "boundary_02": "2AE",
+        "boundary_03": "2AF",
+        "boundary_04": "2B0",
+        "boundary_05": "2B1",
+        "boundary_06": "2B2"
       },
       "steps": [
         {
@@ -1637,12 +1617,12 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "boundary_01": "2C5",
-        "boundary_02": "2C6",
-        "boundary_03": "2C7",
-        "boundary_04": "2C8",
-        "boundary_05": "2C9",
-        "boundary_06": "2CA"
+        "boundary_01": "2AD",
+        "boundary_02": "2AE",
+        "boundary_03": "2AF",
+        "boundary_04": "2B0",
+        "boundary_05": "2B1",
+        "boundary_06": "2B2"
       },
       "steps": [
         {
@@ -1949,8 +1929,27 @@
       "units": "mm",
       "risk_level": "medium",
       "requires_confirmation": true,
-      "variables": {},
+      "variables": {
+        "dim_overall": "2E1",
+        "dim_flange_od": "315",
+        "dim_hub_od": "350",
+        "dim_hub_length": "38B",
+        "dim_flange_thickness": "3BD",
+        "dim_shaft": "3EF",
+        "dim_pcd": "408"
+      },
       "steps": [
+        {
+          "step_id": "dim_pcd_position",
+          "op": "set_dimension_text_position",
+          "args": {
+            "handle": "$dim_pcd",
+            "text_x": 46.0,
+            "text_y": 92.0
+          },
+          "writes": true,
+          "depends_on": []
+        },
         {
           "step_id": "item_leader_01",
           "op": "add_mleader",
@@ -2189,7 +2188,7 @@
           "args": {
             "text": "TECHNICAL REQUIREMENTS",
             "insert_x": 278.0,
-            "insert_y": 183.0,
+            "insert_y": 118.0,
             "height": 3.0,
             "layer": "DEMO-TEXT"
           },
@@ -2202,14 +2201,42 @@
               "target": "$notes_heading"
             }
           ]
-        },
+        }
+      ],
+      "constraints": []
+    },
+    {
+      "plan_id": "readme-demo-annotations-v1-batch-03",
+      "description": "Add true dimensions, item leaders, and assembly technical requirements. (batch 3)",
+      "units": "mm",
+      "risk_level": "medium",
+      "requires_confirmation": true,
+      "variables": {
+        "dim_overall": "2E1",
+        "dim_flange_od": "315",
+        "dim_hub_od": "350",
+        "dim_hub_length": "38B",
+        "dim_flange_thickness": "3BD",
+        "dim_shaft": "3EF",
+        "dim_pcd": "408",
+        "item_leader_01": "43D",
+        "item_leader_02": "43E",
+        "item_leader_03": "43F",
+        "item_leader_04": "440",
+        "item_leader_05": "441",
+        "item_leader_06": "442",
+        "item_leader_07": "443",
+        "item_leader_08": "444",
+        "notes_heading": "445"
+      },
+      "steps": [
         {
           "step_id": "notes_body",
           "op": "draw_mtext",
           "args": {
             "text": "1. DEMO - NOT FOR MANUFACTURE.\\P2. ASSEMBLE FLANGES WITH MATCH MARKS ALIGNED.\\P3. TIGHTEN M12 FASTENERS TO 70 N.m.\\P4. VERIFY SHAFT ALIGNMENT BEFORE OPERATION.",
             "insert_x": 278.0,
-            "insert_y": 177.0,
+            "insert_y": 112.0,
             "width": 120.0,
             "height": 2.6,
             "layer": "DEMO-TEXT"
@@ -2255,6 +2282,40 @@
               "type": "exists",
               "target": "$bom_table"
             }
+          ]
+        },
+        {
+          "step_id": "bom_format",
+          "op": "format_table",
+          "args": {
+            "table_handle": "$bom_table",
+            "column_widths": [
+              10.0,
+              22.0,
+              32.0,
+              8.0,
+              18.0,
+              30.0
+            ],
+            "row_heights": [
+              8.0,
+              8.0,
+              6.0,
+              6.0,
+              6.0,
+              6.0,
+              6.0,
+              6.0,
+              6.0,
+              6.0
+            ],
+            "title_text_height": 3.0,
+            "header_text_height": 1.6,
+            "data_text_height": 1.2
+          },
+          "writes": true,
+          "depends_on": [
+            "bom_table"
           ]
         },
         {
@@ -2365,7 +2426,7 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "bom_table": "44B"
+        "bom_table": "447"
       },
       "steps": [
         {
@@ -2498,7 +2559,7 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "bom_table": "44B"
+        "bom_table": "447"
       },
       "steps": [
         {
@@ -2631,7 +2692,7 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "bom_table": "44B"
+        "bom_table": "447"
       },
       "steps": [
         {
@@ -2764,7 +2825,7 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "bom_table": "44B"
+        "bom_table": "447"
       },
       "steps": [
         {
@@ -2897,7 +2958,7 @@
       "risk_level": "low",
       "requires_confirmation": true,
       "variables": {
-        "bom_table": "44B"
+        "bom_table": "447"
       },
       "steps": [
         {
@@ -2992,358 +3053,6 @@
             "row": 9,
             "col": 5,
             "text": "STANDARD"
-          },
-          "writes": true,
-          "depends_on": []
-        }
-      ],
-      "constraints": []
-    },
-    {
-      "plan_id": "readme-demo-layout-repair-v1",
-      "description": "Normalize the existing BOM table dimensions and text heights to reduce wrapping and remove note overlap.",
-      "units": "mm",
-      "risk_level": "low",
-      "requires_confirmation": true,
-      "variables": {},
-      "steps": [
-        {
-          "step_id": "format_existing_bom",
-          "op": "format_table",
-          "args": {
-            "table_handle": "44B",
-            "column_widths": [
-              12.0,
-              20.0,
-              32.0,
-              12.0,
-              20.0,
-              24.0
-            ],
-            "row_heights": [
-              10.0,
-              12.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0
-            ],
-            "title_text_height": 4.0,
-            "header_text_height": 3.0,
-            "data_text_height": 2.5
-          },
-          "writes": true,
-          "depends_on": []
-        }
-      ],
-      "constraints": []
-    },
-    {
-      "plan_id": "readme-demo-layout-repair-v2",
-      "description": "Normalize the existing BOM and move technical requirements below the table.",
-      "units": "mm",
-      "risk_level": "low",
-      "requires_confirmation": true,
-      "variables": {},
-      "steps": [
-        {
-          "step_id": "format_existing_bom",
-          "op": "format_table",
-          "args": {
-            "table_handle": "44B",
-            "column_widths": [
-              12.0,
-              20.0,
-              32.0,
-              12.0,
-              20.0,
-              24.0
-            ],
-            "row_heights": [
-              10.0,
-              12.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0,
-              9.0
-            ],
-            "title_text_height": 4.0,
-            "header_text_height": 3.0,
-            "data_text_height": 2.5
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "move_notes_heading",
-          "op": "move_entity",
-          "args": {
-            "handle": "449",
-            "from_point": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "to_point": [
-              0.0,
-              -65.0,
-              0.0
-            ]
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "move_notes_body",
-          "op": "move_entity",
-          "args": {
-            "handle": "44A",
-            "from_point": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "to_point": [
-              0.0,
-              -65.0,
-              0.0
-            ]
-          },
-          "writes": true,
-          "depends_on": []
-        }
-      ],
-      "constraints": []
-    },
-    {
-      "plan_id": "readme-demo-presentation-repair-v3",
-      "description": "Clear dimension/title collisions, move the PCD callout inside the frame, and eliminate BOM word wrapping.",
-      "units": "mm",
-      "risk_level": "low",
-      "requires_confirmation": true,
-      "variables": {},
-      "steps": [
-        {
-          "step_id": "move_sheet_heading",
-          "op": "move_entity",
-          "args": {
-            "handle": "2B1",
-            "from_point": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "to_point": [
-              0.0,
-              -8.0,
-              0.0
-            ]
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "position_pcd_dimension_text",
-          "op": "set_dimension_text_position",
-          "args": {
-            "handle": "420",
-            "text_x": 38.0,
-            "text_y": 80.0
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "move_end_view_label",
-          "op": "move_entity",
-          "args": {
-            "handle": "2B3",
-            "from_point": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "to_point": [
-              24.0,
-              0.0,
-              0.0
-            ]
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "format_existing_bom",
-          "op": "format_table",
-          "args": {
-            "table_handle": "44B",
-            "column_widths": [
-              12.0,
-              22.0,
-              34.0,
-              10.0,
-              20.0,
-              22.0
-            ],
-            "row_heights": [
-              10.0,
-              10.0,
-              8.0,
-              8.0,
-              8.0,
-              8.0,
-              8.0,
-              8.0,
-              8.0,
-              8.0
-            ],
-            "title_text_height": 4.0,
-            "header_text_height": 2.2,
-            "data_text_height": 1.8
-          },
-          "writes": true,
-          "depends_on": []
-        }
-      ],
-      "constraints": []
-    },
-    {
-      "plan_id": "readme-demo-presentation-repair-v4",
-      "description": "Clear the remaining title collision, force the PCD text inside the frame, and eliminate BOM word wrapping.",
-      "units": "mm",
-      "risk_level": "low",
-      "requires_confirmation": true,
-      "variables": {},
-      "steps": [
-        {
-          "step_id": "move_sheet_heading",
-          "op": "move_entity",
-          "args": {
-            "handle": "2B1",
-            "from_point": [
-              0.0,
-              0.0,
-              0.0
-            ],
-            "to_point": [
-              0.0,
-              -6.0,
-              0.0
-            ]
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "position_pcd_dimension_text",
-          "op": "set_dimension_text_position",
-          "args": {
-            "handle": "420",
-            "text_x": 38.0,
-            "text_y": 80.0
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "format_existing_bom",
-          "op": "format_table",
-          "args": {
-            "table_handle": "44B",
-            "column_widths": [
-              12.0,
-              22.0,
-              34.0,
-              10.0,
-              20.0,
-              22.0
-            ],
-            "row_heights": [
-              8.0,
-              8.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0
-            ],
-            "title_text_height": 3.0,
-            "header_text_height": 1.6,
-            "data_text_height": 1.2
-          },
-          "writes": true,
-          "depends_on": []
-        }
-      ],
-      "constraints": []
-    },
-    {
-      "plan_id": "readme-demo-presentation-repair-v5",
-      "description": "Remove the redundant sheet heading, place the PCD note in clear space, and eliminate remaining BOM wrapping.",
-      "units": "mm",
-      "risk_level": "low",
-      "requires_confirmation": true,
-      "variables": {},
-      "steps": [
-        {
-          "step_id": "remove_redundant_sheet_heading",
-          "op": "delete_entity",
-          "args": {
-            "handle": "2B1"
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "position_pcd_dimension_text",
-          "op": "set_dimension_text_position",
-          "args": {
-            "handle": "420",
-            "text_x": 46.0,
-            "text_y": 92.0
-          },
-          "writes": true,
-          "depends_on": []
-        },
-        {
-          "step_id": "format_existing_bom",
-          "op": "format_table",
-          "args": {
-            "table_handle": "44B",
-            "column_widths": [
-              10.0,
-              22.0,
-              32.0,
-              8.0,
-              18.0,
-              30.0
-            ],
-            "row_heights": [
-              8.0,
-              8.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0,
-              6.0
-            ],
-            "title_text_height": 3.0,
-            "header_text_height": 1.6,
-            "data_text_height": 1.2
           },
           "writes": true,
           "depends_on": []

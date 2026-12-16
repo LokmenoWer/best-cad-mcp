@@ -65,6 +65,28 @@ def test_separate_regular_rows_become_distinct_local_patterns(tmp_path):
     assert groups == {frozenset(first), frozenset(second)}
 
 
+def test_square_hole_grid_accepts_xyz_scan_points(tmp_path):
+    database = _database(tmp_path)
+    expected = {"BL", "TL", "BR", "TR"}
+    for handle, center in {
+        "BL": (-24.0, -24.0),
+        "TL": (-24.0, 24.0),
+        "BR": (24.0, -24.0),
+        "TR": (24.0, 24.0),
+    }.items():
+        _circle(database, handle, center)
+
+    result = detect_semantic_objects("mechanical", database=database)
+
+    assert result["ok"], result
+    pattern = next(
+        item for item in _patterns(result)
+        if set(item["entity_handles"]) == expected
+    )
+    assert pattern["object_type"] == "bolt_circle_pattern"
+    assert pattern["properties"]["grid_spacing_deviation_ratio"] == 0.0
+
+
 def test_regular_bolt_circle_retains_radial_pattern(tmp_path):
     database = _database(tmp_path)
     expected = {"N", "E", "S", "W"}

@@ -1,5 +1,21 @@
 # Precise Draw From Spec
 
+## Requirement Decisions
+
+- Extract explicit user choices and inspect any existing drawing/template before
+  asking questions. Do not ask for values already established by those sources.
+- Ask one grouped question batch only for unresolved choices that materially
+  change the deliverable: domain/artifact type, model units, standard/template,
+  views, sheet size/orientation, annotation/BOM requirements, or output scope.
+  Offer evidence-based recommendations and let the user decide.
+- If the user delegates the decisions or interaction is unavailable, continue
+  with evidence-based choices and record assumptions. Never fill missing values
+  from a previous request or demonstration.
+- No paper size, domain, unit, orientation, scale, view set, or BOM layout is
+  implicit. Apply mechanical assembly rules only to mechanical assemblies.
+- Preferences do not grant permission to modify, overwrite, save, close, purge,
+  or delete. Resolve those scopes separately.
+
 ## Fidelity Contract
 
 - Preserve the requested CAD semantics. Repeated components become blocks or
@@ -30,6 +46,32 @@ CADPlan:
   title-block fields, and other required annotations;
 - structured validation postconditions and visual layout expectations.
 
+## Sheet And Layout Contract
+
+When the deliverable includes a sheet, establish one current sheet spec before
+placing borders, title blocks, tables, notes, or viewports:
+
+- ISO portrait dimensions in millimetres are A0 841 x 1189, A1 594 x 841,
+  A2 420 x 594, A3 297 x 420, and A4 210 x 297. Swap width and height for
+  landscape. Custom sheets use explicit positive width and height with a
+  configured medium/template. No size is the default.
+- Keep model units separate from paper millimetres and keep model geometry true
+  size. Scale viewports rather than model geometry.
+- Derive the frame from `W`, `H`, and selected margins: `(L,B)` to `(W-R,H-T)`.
+  Derive title-block, BOM, notes, and viewport positions from that frame and
+  their measured/template dimensions. CADPlan variables must contain computed
+  numeric values, not unevaluated arithmetic expressions.
+- Fit views from measured content extents and available paper regions after
+  reserving annotation space. Use user/standard-approved scales and preserve
+  alignment requirements. If content does not fit, ask the user to choose a
+  larger sheet, an allowed smaller scale, another arrangement, or continuation
+  sheets instead of reusing another size's coordinates.
+- For an existing drawing, preserve its layout unless resizing is requested.
+  For PDF export, pass the current `paper_size`, orientation, and matching plot
+  window; then verify actual PDF page dimensions/orientation and visible
+  clipping/overlap. A successful export response alone does not prove the
+  plotter used the requested medium.
+
 ## Workflow: Observe -> Plan -> Validate -> Execute -> Verify
 
 0. Call `check_runtime_environment(check_autocad=true)` and stop on required
@@ -43,15 +85,17 @@ CADPlan:
    tools; blocks, arrays, tables, dimensions, hatches, regions, and solids;
    simple primitives only for genuinely simple one-off geometry;
    `send_command` only as an explicitly approved last resort.
-3. Decompose the deliverable into semantic objects or a component register.
-   For assemblies, choose the applicable user/project/company/national
-   standard before generic mechanical practice, and design BOM rows and item
-   balloons together.
+3. Decompose the deliverable into semantic objects or a component register using
+   the evidence-supported domain. For mechanical assemblies, choose the
+   applicable user/project/company/national standard before generic mechanical
+   practice, and design BOM rows and item balloons together. Do not force those
+   assembly semantics onto other drawing types.
 4. Produce a bounded `CADPlan` with explicit units, layers, variables,
    `save_as`, dependencies, supported step-level `expect` metadata, and
-   executable postconditions. Keep the broader acceptance criteria outside the
-   plan for verification after rescan. Split large or high-risk work into
-   independently verifiable semantic phases. Use one transaction per phase
+   executable postconditions. For sheets, populate variables from the resolved
+   sheet spec and its derived coordinates. Keep the broader acceptance criteria
+   outside the plan for verification after rescan. Split large or high-risk work
+   into independently verifiable semantic phases. Use one transaction per phase
    unless the user requires all-or-nothing execution.
 5. Call `validate_cad_plan`, then `dry_run_cad_plan`. Resolve unknown
    operations, unsafe calls, missing bindings, and failed fidelity conditions

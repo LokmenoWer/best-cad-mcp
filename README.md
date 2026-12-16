@@ -12,15 +12,14 @@
 Inspect a DWG, reason over structured geometry, plan guarded edits, validate the
 result, and export visual evidence without hiding agent state inside the drawing.
 
-[简体中文](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.zh-CN.md) · [Live demo](#live-autocad-demo) · [Install](#quick-start) · [Workflow](#the-guarded-workflow) · [Tool profiles](#tool-profiles) · [Safety](#safety-model) · [Limitations](#known-limitations)
+[简体中文](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.zh-CN.md) · [Live examples](#live-autocad-examples) · [Install](#quick-start) · [Workflow](#the-guarded-workflow) · [Tool profiles](#tool-profiles) · [Safety](#safety-model) · [Limitations](#known-limitations)
 
-![Real AutoCAD three-view drawing of a flanged bearing housing](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/readme-cad-real.png)
+![Flange-coupling assembly generated in real AutoCAD through MCP](docs/images/live-flange-coupling-demo.png)
 
-*A real AutoCAD model-space export created by a validated, dry-run CADPlan:
-front and top projections, a sectioned side view, centerlines, dimensions,
-feature callouts, hatches, and a title block. Download the
-[source DWG](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg)
-or inspect the [executed CADPlan](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/cadplan.json).*
+*Real AutoCAD · 19 guarded phases · 163 CADPlan steps · 91 entities · 0 geometry
+issues. Every phase was validated and dry-run before explicit execution and
+rescanning. Download the [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf)
+or inspect the [complete run evidence](examples/live-flange-coupling-demo/verification-report.json).*
 
 > [!IMPORTANT]
 > best-cad-mcp is beta software. It is designed for controlled local workflows
@@ -44,43 +43,28 @@ source of truth; SQLite stores model-private context, scan results, and review
 artifacts alongside the workspace. AutoCAD-facing tool calls are intentionally
 serialized on one event-loop thread to preserve COM apartment safety.
 
-## Live AutoCAD demo
+## Live AutoCAD examples
 
-> **Prompt:** Create a production-style A3 landscape bolted flange-coupling
-> assembly drawing at true 1:1 size, with a longitudinal half-section, aligned
-> end view, exploded schematic, true dimensions, differentiated hatching, an
-> eight-item BOM, matching item leaders, technical requirements, and a
-> controlled title block.
+**Real CAD output, not hand-authored SVGs.** All three images below come from a
+local AutoCAD session through MCP, with source prompts, plans, and verification
+reports published alongside them.
 
-![Bolted flange-coupling assembly generated in a live AutoCAD session](docs/images/live-flange-coupling-demo.png)
+| Multi-view part | Complex assembly | Adaptive non-A3 sheet |
+| --- | --- | --- |
+| [![Bearing-housing views](docs/images/readme-cad-real.png)](docs/images/readme-cad-real.png) | [![Flange-coupling assembly](docs/images/live-flange-coupling-demo.png)](docs/images/live-flange-coupling-demo.png) | [![A4 flanged-hub detail](docs/images/a4-flanged-hub-detail.png)](docs/images/a4-flanged-hub-detail.png) |
+| Front/top/section views, dimensions, hatches, and visual grounding. 90 steps, 81 entities, 0 geometry issues. | Half-section, end view, exploded schematic, eight-item BOM, and matching leaders. 19 phases, 163 steps, 129 semantic candidates. | A4 landscape detail with real dimensions and hatches. 8 phases, 46 steps; PDF measured at 297.039 x 209.903 mm. |
+| [DWG](docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg) · [CADPlan](docs/artifacts/readme-real-cad/cadplan.json) · [Validation](docs/artifacts/readme-real-cad/geometry-validation.json) | [DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF) · [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf) · [Report](examples/live-flange-coupling-demo/verification-report.json) · [Reproduce](examples/live-flange-coupling-demo/README.md) | [DXF](examples/a4-mechanical-detail/a4-flanged-hub-detail.DXF) · [A4 PDF](examples/a4-mechanical-detail/a4-flanged-hub-detail-showcase.pdf) · [Report](examples/a4-mechanical-detail/verification-report.json) · [Reproduce](examples/a4-mechanical-detail/README.md) |
 
-This is the result of a live AutoCAD session, not a hand-authored SVG. The MCP
-client loaded the shipped `precise_draw_from_spec` prompt, then ran 18 bounded
-generation phases (162 steps). Its autonomous visual-repair loop used two
-layout-repair plans (4 steps); three separately recorded, operator-authorized
-presentation-only release-QA plans added 10 steps. Every plan was validated and
-dry-run before transactional execution. The final
-rescan indexed 91 entities; structured verification detected 129 semantic
-objects, processed 7 true dimension annotations, and checked 134 constraints
-(127 satisfied, 7 unknown, and none violated). Post-repair geometry validation reported zero
-issues. The release plot was independently checked as a one-page landscape A3
-PDF.
+The built-in `draw-assembly-diagrams` skill resolves user choices, existing
+templates, and drawing evidence before asking only about unresolved material
+decisions. It supports A0-A4, portrait/landscape, and configured custom sheets.
+Model geometry stays true size while frames, title blocks, viewports, and plot
+windows derive from the current sheet spec instead of copied demo coordinates.
 
-For reproducibility, the checked-in MCP client builds the deterministic
-CADPlans used for this recorded run. The demo shows live execution of the
-optimized prompt's guarded workflow, not an unscripted one-shot LLM
-generation.
-
-[DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF)
-· [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf)
-· [Exact prompt](examples/live-flange-coupling-demo/prompt.md)
-· [CADPlan bundle](examples/live-flange-coupling-demo/cadplans.json)
-· [Verification report](examples/live-flange-coupling-demo/verification-report.json)
-· [MCP client](examples/live-flange-coupling-demo/generate_demo.py)
-
-The drawing follows the repository's generic mechanical assembly practice and
-is marked `DEMO - NOT FOR MANUFACTURE`; it does not claim formal ISO, GB, ASME,
-or other standards compliance.
+These examples run deterministic MCP clients through the guarded workflow; they
+are not presented as unscripted one-shot LLM generation. Drawings are marked
+`DEMO - NOT FOR MANUFACTURE` and make no formal ISO, GB, ASME, or other
+standards-compliance claim.
 
 ## Quick start
 
@@ -260,52 +244,48 @@ Select a profile with `CAD_MCP_TOOL_PROFILE=lean|core|full`. Fine-grained
 allow/deny controls are also available through
 `CAD_MCP_TOOLS_INCLUDE` and `CAD_MCP_TOOLS_EXCLUDE`.
 
-## From visual understanding to grounded CAD evidence
+## VLM + scanning: from seeing to real CAD handles
 
-The hero is not an explanatory mockup. It was drawn in a new AutoCAD document
-through a 90-step CADPlan, scanned as 81 real entities, validated with zero
-geometry issues, exported as WMF, and rasterized to the PNG shown above. The
-source DWG, plan, dry-run, validation output, pixel/world mapping, and VLM
-review are retained as reviewable artifacts.
+**Scanning establishes what an object is; VLM helps interpret what the sheet is
+trying to communicate.** best-cad-mcp combines both evidence channels: real
+entities, topology, and dimensions provide exact identity, while a clean raster
+and numbered overlay provide visible semantics. Structured VLM findings still
+pass schema validation, pixel-to-handle grounding, and conflict reconciliation.
 
-A VLM review should return more than a caption. Below are real artifacts from
-the same snapshot: the clean AutoCAD tile inspected by the model and its actual
-handle overlay. They are raster crops produced by the mapping tool, not redrawn
-documentation graphics.
+This is an executed workflow, not a concept mockup. For the A4 sheet, the run
+scanned **35 entities**, detected **37 rule-based semantic candidates**, emitted
+**35 overlay IDs**, and submitted five findings after visual inspection. The
+result was **4 grounded and 1 ambiguous**; only the four grounded findings were
+fused into the SQLite semantic graph. The review did not modify the DWG.
 
-| Clean AutoCAD raster tile | Handle overlay from the same snapshot |
+| Actual AutoCAD PNG inspected by the model | Real handle overlay from the same snapshot |
 | --- | --- |
-| ![Actual front-view tile supplied to visual review](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/readme-cad-real_tiles/readme-cad-real_T002.png) | ![Actual mapped AutoCAD handles over the front-view tile](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/readme-cad-real_tiles/readme-cad-real_T002_overlay.png) |
+| ![A4 source raster used for visual review](docs/images/a4-flanged-hub-detail-vlm.png) | ![Numbered overlay covering 35 real entities](docs/images/a4-flanged-hub-detail-vlm-overlay.png) |
 
-The overlay is registered to the WMF selection-export frame, not to the active
-viewport. AutoCAD's measured proportional frame margin is preserved while the
-old generic viewport padding is excluded. In this capture the mapped front-view
-origin is `(734.870, 331.032)` px and the cyan centerline intersection observed
-in the real raster is `(735, 331)` px: a maximum error of `0.13 px`.
+| Visual finding | Grounding result |
+| --- | --- |
+| Central through-bore, overlay `E014` | `grounded` → real circle handle `2A1` |
+| Upper section region, overlay `E023` | `grounded` → hatch handle `2AA` |
+| Lower section region, overlay `E024` | `grounded` → hatch handle `2AB` |
+| Lower-right title-block region | `grounded` → border handle `296` |
+| Four-hole pattern | retained as `ambiguous`, not fused |
 
-The real `vlm_review_drawing/v3` result was schema-validated and submitted
-without pre-claiming handles. Its four regions are authored from the raster and
-locked to that raster's dimensions and SHA-256; the capture script rejects them
-if AutoCAD produces a different image. Grounding resolved the central bore to handle
-`8A`, the rounded mounting-slot profile to `115`, and the title-block semantic
-group to `236`. The section hatch correctly remained ambiguous because two
-real hatch candidates had a narrow score margin.
+The hole pattern shows why fail-closed reconciliation matters: the model claimed
+four hole handles, while the bbox candidate resolved to a different single
+circle. The system preserved that conflict instead of manufacturing a higher
+success rate. The [observation JSON](examples/a4-mechanical-detail/vlm-review-observed.json)
+is locked to the source image dimensions and SHA-256. The
+[verification report](examples/a4-mechanical-detail/vlm-verification.json)
+retains candidates, grounding, handle explanations, and semantic fusion. The
+[review client](examples/a4-mechanical-detail/review_vlm.py) uses MCP only and
+does not drive COM directly.
 
-```json
-{
-  "central_bore":  {"status": "grounded",  "handles": ["8A"]},
-  "mounting_slot": {"status": "grounded",  "handles": ["115"]},
-  "section_hatch": {"status": "ambiguous", "handles": []},
-  "title_block":   {"status": "grounded",  "handles": ["236"]}
-}
-```
-
-Inspect the [hash-locked visual observation](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/vlm-review-observed.json),
-[submitted VLM return](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/vlm-review-raw.json),
-[grounded result](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/vlm-review-grounded.json),
-[pixel/world alignment check](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/view-alignment-check.json),
-[CADPlan dry-run](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/cadplan-dry-run.json),
-and [zero-issue geometry validation](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/geometry-validation.json).
+The bearing-housing example separately retains its 90-step CADPlan, 81 entities,
+zero-issue geometry validation, and coordinate evidence. Its refreshed mapping
+has a maximum origin error of `1.869 px` within the explicit `2 px` threshold:
+[alignment check](docs/artifacts/readme-real-cad/view-alignment-check.json) ·
+[CADPlan dry-run](docs/artifacts/readme-real-cad/cadplan-dry-run.json) ·
+[geometry validation](docs/artifacts/readme-real-cad/geometry-validation.json).
 
 ### Copy a mechanical drawing from one image
 

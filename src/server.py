@@ -6240,7 +6240,13 @@ def precise_draw_from_spec() -> str:
     """Workflow for precise CAD generation through a guarded plan."""
     return _load_prompt_file("precise_draw_from_spec.md", """## Precise Draw From Spec
 
-1. Define units, semantic objects, and plan-external acceptance criteria.
+0. Inspect explicit choices and existing templates; ask one grouped question
+   batch only for unresolved material decisions. No domain, units, view set, or
+   paper size is implicit. If delegated, record evidence-based assumptions.
+1. Define units, semantic objects, and plan-external acceptance criteria. For
+   sheets, resolve current width/height/orientation (ISO A0-A4 or configured
+   custom), derive all frame/title-block/viewport coordinates from that spec,
+   keep model geometry true size, and verify the actual exported page.
 2. Create a CADPlan using high-level tools, variables, save_as, dependencies,
    supported step expect metadata, and executable postconditions.
 3. validate_cad_plan, then dry_run_cad_plan.
@@ -6262,11 +6268,13 @@ def copy_drawing_from_image() -> str:
     """Prompt for Agent-side VLM extraction of ImageDrawingSpec/v1."""
     return _load_prompt_file("copy_drawing_from_image.md", """## Copy Drawing From Image
 
-Output only ImageDrawingSpec/v1 JSON for a mechanical drawing image. Preserve
-feature-level geometry: chamfers, fillets, holes, slots, patterns, hatches,
-dimensions, tables, and title block content must not be simplified into plain
-rectangles, loose lines, or text. Every item needs confidence, evidence, and
-pixel geometry or a pixel bbox. Put unclear details in uncertainties.
+Output only ImageDrawingSpec/v1 JSON. Use the prepared trace domain, or generic
+when unsupported by evidence; do not force mechanical semantics onto other
+drawing types. Preserve feature-level geometry: chamfers, fillets, holes, slots,
+patterns, hatches, dimensions, tables, and title block content must not be
+simplified into plain rectangles, loose lines, or text. Every item needs
+confidence, evidence, and pixel geometry or a pixel bbox. Put unclear details
+in uncertainties.
 """)
 
 

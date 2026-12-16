@@ -9,6 +9,7 @@ import uuid
 import time
 
 import pytest
+from unittest.mock import patch
 
 pytestmark = pytest.mark.autocad_com
 
@@ -54,9 +55,25 @@ def live_drawing():
         pythoncom.CoUninitialize()
 
 
-def test_live_autocad_block_expansion_and_union_area(live_drawing):
+@pytest.fixture
+def live_query_tools(live_drawing, tmp_path):
+    """Bind the live test to fresh real dependencies, not unit-test globals."""
+    from src.cad_controller import CADController
+    from src.cad_database import CADDatabase
     from src.cad_tools import query_tools
 
+    controller = CADController()
+    controller.acad = live_drawing.Application
+    controller.doc = live_drawing
+    database = CADDatabase(str(tmp_path / "live-block-expansion.db"))
+    with patch.object(query_tools, "ctrl", controller), patch.object(
+        query_tools, "db", database
+    ):
+        yield query_tools
+
+
+def test_live_autocad_block_expansion_and_union_area(live_drawing, live_query_tools):
+    query_tools = live_query_tools
     doc = live_drawing
     suffix = uuid.uuid4().hex[:8]
     column_name = f"KIMI_COLUMN_{suffix}"

@@ -7,6 +7,12 @@ from unittest.mock import MagicMock, patch
 
 
 def install_com_mocks():
+    try:
+        import pythoncom  # noqa: F401
+        import win32com.client  # noqa: F401
+        return
+    except ImportError:
+        pass
     mock_win32com = types.ModuleType("win32com")
     mock_win32com_client = types.ModuleType("win32com.client")
     mock_pythoncom = types.ModuleType("pythoncom")

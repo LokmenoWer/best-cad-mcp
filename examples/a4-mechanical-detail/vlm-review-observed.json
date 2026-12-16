@@ -1,0 +1,134 @@
+{
+  "schema_version": "cad-vlm-observation-envelope/v1",
+  "source_image": {
+    "path": "docs/images/a4-flanged-hub-detail-vlm.png",
+    "width": 2400,
+    "height": 1301,
+    "sha256": "95b698c9fdf094259759c48fb48393c07ebe5963e47204f54fe69426cfca1daf"
+  },
+  "review": {
+    "schema_version": "cad-vlm-review/v1",
+    "review_summary": {
+      "drawing_type": "A4 landscape mechanical part-detail drawing",
+      "recognized_part": "flanged hub",
+      "views": [
+        "front view",
+        "longitudinal section A-A"
+      ],
+      "annotations": [
+        "diametric and aligned dimensions",
+        "centerlines",
+        "four-hole leader",
+        "section hatches",
+        "technical notes",
+        "title block"
+      ],
+      "visible_defect_assessment": "The exported raster shows closed circular geometry, two separated section-material regions, legible callouts, and no obvious view/title-block overlap.",
+      "uncertainty": "This is a visual review of a demo drawing. Material, manufacturing tolerances, and production readiness are not established by the raster."
+    },
+    "findings": [
+      {
+        "finding_id": "a4-vlm-central-bore",
+        "issue_type": "recognized_central_bore",
+        "severity": "info",
+        "confidence": 0.99,
+        "semantic_type": "circular_bore",
+        "overlay_id": "E014",
+        "evidence": {
+          "observation": "The front view contains a clear central circular through-bore surrounded by concentric hub and flange outlines.",
+          "visible_features": [
+            "closed circular stroke",
+            "shared horizontal and vertical cyan centerlines",
+            "DIA 30 dimension across the circle"
+          ],
+          "localization": "E014 is the label drawn on the observed central circle in the mapped overlay."
+        }
+      },
+      {
+        "finding_id": "a4-vlm-four-hole-pattern",
+        "issue_type": "recognized_repeated_hole_pattern",
+        "severity": "info",
+        "confidence": 0.98,
+        "semantic_type": "hole_pattern",
+        "bbox": [
+          532.0,
+          343.0,
+          902.0,
+          713.0
+        ],
+        "claimed_handles": [
+          "2A2",
+          "2A3",
+          "2A4",
+          "2A5"
+        ],
+        "evidence": {
+          "observation": "Exactly four equal circular holes are visible at the corners of a symmetric square around the front-view center.",
+          "visible_features": [
+            "four equal-radius circles",
+            "symmetric horizontal and vertical placement",
+            "4x DIA 8 THRU leader"
+          ],
+          "localization": "The four visible circles correspond to overlay labels E015, E016, E017, and E018; the claimed group contains all four and no unrelated entity."
+        }
+      },
+      {
+        "finding_id": "a4-vlm-upper-section-hatch",
+        "issue_type": "recognized_section_hatch",
+        "severity": "info",
+        "confidence": 0.99,
+        "semantic_type": "hatch",
+        "overlay_id": "E023",
+        "evidence": {
+          "observation": "The upper half of section A-A contains diagonal ANSI31-style hatching inside the stepped material boundary and outside the unhatched bore.",
+          "visible_features": [
+            "parallel diagonal strokes",
+            "closed stepped material boundary",
+            "clear bore exclusion"
+          ],
+          "localization": "E023 is drawn on the observed upper hatched region."
+        }
+      },
+      {
+        "finding_id": "a4-vlm-lower-section-hatch",
+        "issue_type": "recognized_section_hatch",
+        "severity": "info",
+        "confidence": 0.99,
+        "semantic_type": "hatch",
+        "overlay_id": "E024",
+        "evidence": {
+          "observation": "The lower half of section A-A contains the matching diagonal hatch convention inside its stepped material boundary.",
+          "visible_features": [
+            "parallel diagonal strokes",
+            "closed stepped material boundary",
+            "clear separation from the bore"
+          ],
+          "localization": "E024 is drawn on the observed lower hatched region."
+        }
+      },
+      {
+        "finding_id": "a4-vlm-title-block",
+        "issue_type": "recognized_title_block",
+        "severity": "info",
+        "confidence": 0.98,
+        "semantic_type": "title_block",
+        "bbox": [
+          1245.0,
+          1010.0,
+          2060.0,
+          1242.0
+        ],
+        "evidence": {
+          "observation": "The lower-right bordered title block contains the drawing title, drawing number, revision, projection method, units, scale, and demo notice.",
+          "visible_features": [
+            "lower-right placement",
+            "horizontal table rules",
+            "FLANGED HUB - A4 DETAIL title",
+            "UNITS mm and SCALE 1:1 fields"
+          ],
+          "localization": "The bbox was measured on the original 2400 x 1301 global raster and includes the visible title-block border and text rows."
+        }
+      }
+    ]
+  }
+}

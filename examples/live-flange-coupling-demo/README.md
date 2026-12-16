@@ -21,11 +21,9 @@ bolted flange-coupling assembly drawing, then rescans and verifies the result.
 
 The checked-in verification snapshot records:
 
-- 18 bounded generation phases with 162 steps;
-- 2 autonomous layout-repair plans with 4 steps, within the prompt's limit;
-- 3 separately recorded, operator-authorized presentation-only release-QA
-  plans with 10 steps;
+- 19 bounded generation phases with 163 steps;
 - validation and dry-run before every transactional execution;
+- 0 autonomous repair plans and 0 separate release-QA plans required by this run;
 - a final rescan of 91 AutoCAD entities;
 - 129 detected semantic objects and 7 true dimension annotations processed by the binder;
 - 134 checked constraints: 127 satisfied, 7 unknown, and 0 violated;
@@ -50,9 +48,8 @@ the repository root:
 
 The script communicates only through the repository's MCP server. It does not
 contain a standalone AutoCAD COM automation path. The final layout is already
-part of the fresh-generation plans. The two autonomous repairs and three
-separately authorized release-QA plans above document the visual iterations
-used while producing this checked-in run.
+part of the fresh-generation plans. The checked-in run completed without an
+additional visual-repair or release-QA plan.
 
 The native DWG is generated and saved locally but is intentionally not
 published because native DWG metadata records the workstation login name. The

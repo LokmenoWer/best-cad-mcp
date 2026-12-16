@@ -247,7 +247,8 @@ def test_modern_protocol_runs_over_real_stdio(tmp_path):
     ) = asyncio.run(exercise_stdio())
 
     assert protocol == "2026-07-28"
-    assert len(tools.tools) == 116
+    # Keep the protocol fixture aligned with the documented lean profile.
+    assert len(tools.tools) == 118
     assert "import_dxf" in {tool.name for tool in tools.tools}
     assert resources.resources
     assert prompts.prompts

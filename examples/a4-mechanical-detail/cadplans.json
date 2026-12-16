@@ -1,0 +1,809 @@
+{
+  "schema_version": "A4MechanicalDemoPlans/v1",
+  "sheet_spec": {
+    "size": "A4",
+    "orientation": "landscape",
+    "width_mm": 297.0,
+    "height_mm": 210.0,
+    "margin_left_mm": 20.0,
+    "margin_right_mm": 10.0,
+    "margin_bottom_mm": 10.0,
+    "margin_top_mm": 10.0,
+    "title_block_width_mm": 130.0,
+    "title_block_height_mm": 35.0
+  },
+  "plans": [
+    {
+      "plan_id": "a4-sheet-v1",
+      "description": "Create the resolved A4 landscape frame and derived title block.",
+      "units": "mm",
+      "risk_level": "medium",
+      "requires_confirmation": true,
+      "variables": {
+        "sheet_width": 297.0,
+        "sheet_height": 210.0,
+        "frame_left": 20.0,
+        "frame_bottom": 10.0,
+        "frame_right": 287.0,
+        "frame_top": 200.0,
+        "title_left": 157.0,
+        "title_top": 45.0
+      },
+      "steps": [
+        {
+          "step_id": "layer_01",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-BORDER",
+            "color": 7,
+            "linetype": "Continuous"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "layer_02",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-OBJECT",
+            "color": 7,
+            "linetype": "Continuous"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "layer_03",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-CENTER",
+            "color": 4,
+            "linetype": "CENTER"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "layer_04",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-HATCH",
+            "color": 8,
+            "linetype": "Continuous"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "layer_05",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-DIM",
+            "color": 7,
+            "linetype": "Continuous"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "layer_06",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-TEXT",
+            "color": 7,
+            "linetype": "Continuous"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "layer_07",
+          "op": "create_layer",
+          "args": {
+            "name": "A4-NOTE",
+            "color": 5,
+            "linetype": "Continuous"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "outer_sheet",
+          "op": "draw_rectangle",
+          "args": {
+            "x1": 0.0,
+            "y1": 0.0,
+            "x2": "$sheet_width",
+            "y2": "$sheet_height",
+            "layer": "A4-BORDER"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$outer_sheet",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$outer_sheet"
+            }
+          ]
+        },
+        {
+          "step_id": "inner_frame",
+          "op": "draw_rectangle",
+          "args": {
+            "x1": "$frame_left",
+            "y1": "$frame_bottom",
+            "x2": "$frame_right",
+            "y2": "$frame_top",
+            "layer": "A4-BORDER"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$inner_frame",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$inner_frame"
+            }
+          ]
+        },
+        {
+          "step_id": "title_block",
+          "op": "draw_rectangle",
+          "args": {
+            "x1": "$title_left",
+            "y1": "$frame_bottom",
+            "x2": "$frame_right",
+            "y2": "$title_top",
+            "layer": "A4-BORDER"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$title_block",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$title_block"
+            }
+          ]
+        },
+        {
+          "step_id": "title_rule_upper",
+          "op": "draw_line",
+          "args": {
+            "start_x": "$title_left",
+            "start_y": 38.0,
+            "end_x": "$frame_right",
+            "end_y": 38.0,
+            "layer": "A4-BORDER"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "title_rule_middle",
+          "op": "draw_line",
+          "args": {
+            "start_x": "$title_left",
+            "start_y": 28.0,
+            "end_x": "$frame_right",
+            "end_y": 28.0,
+            "layer": "A4-BORDER"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "title_rule_lower",
+          "op": "draw_line",
+          "args": {
+            "start_x": "$title_left",
+            "start_y": 19.0,
+            "end_x": "$frame_right",
+            "end_y": 19.0,
+            "layer": "A4-BORDER"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "sheet_title",
+          "op": "draw_text",
+          "args": {
+            "text": "FLANGED HUB - A4 DETAIL",
+            "insert_x": 162.0,
+            "insert_y": 40.0,
+            "height": 3.2,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$sheet_title",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$sheet_title"
+            }
+          ]
+        },
+        {
+          "step_id": "title_number",
+          "op": "draw_text",
+          "args": {
+            "text": "DWG: BCM-A4-001",
+            "insert_x": 162.0,
+            "insert_y": 31.0,
+            "height": 2.5,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "title_demo",
+          "op": "draw_text",
+          "args": {
+            "text": "DEMO - NOT FOR MANUFACTURE",
+            "insert_x": 162.0,
+            "insert_y": 22.0,
+            "height": 2.3,
+            "layer": "A4-NOTE"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "title_units",
+          "op": "draw_text",
+          "args": {
+            "text": "UNITS: mm  |  SCALE 1:1",
+            "insert_x": 162.0,
+            "insert_y": 13.0,
+            "height": 2.3,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "title_revision",
+          "op": "draw_text",
+          "args": {
+            "text": "REV A  |  THIRD ANGLE",
+            "insert_x": 238.0,
+            "insert_y": 31.0,
+            "height": 2.2,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        }
+      ],
+      "constraints": []
+    },
+    {
+      "plan_id": "a4-front-v1",
+      "description": "Draw the true-size flanged-hub front view and four-hole pattern.",
+      "units": "mm",
+      "risk_level": "medium",
+      "requires_confirmation": true,
+      "variables": {},
+      "steps": [
+        {
+          "step_id": "front_outer",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 70.0,
+            "center_y": 125.0,
+            "radius": 40.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$front_outer",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$front_outer"
+            }
+          ]
+        },
+        {
+          "step_id": "front_shoulder",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 70.0,
+            "center_y": 125.0,
+            "radius": 30.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "front_bore",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 70.0,
+            "center_y": 125.0,
+            "radius": 15.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$front_bore",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$front_bore"
+            }
+          ]
+        },
+        {
+          "step_id": "front_hole_1",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 46.0,
+            "center_y": 101.0,
+            "radius": 4.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "front_hole_2",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 46.0,
+            "center_y": 149.0,
+            "radius": 4.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "front_hole_3",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 94.0,
+            "center_y": 101.0,
+            "radius": 4.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "front_hole_4",
+          "op": "draw_circle",
+          "args": {
+            "center_x": 94.0,
+            "center_y": 149.0,
+            "radius": 4.0,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "front_axis_h",
+          "op": "draw_line",
+          "args": {
+            "start_x": 22.0,
+            "start_y": 125.0,
+            "end_x": 118.0,
+            "end_y": 125.0,
+            "layer": "A4-CENTER"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "front_axis_v",
+          "op": "draw_line",
+          "args": {
+            "start_x": 70.0,
+            "start_y": 77.0,
+            "end_x": 70.0,
+            "end_y": 173.0,
+            "layer": "A4-CENTER"
+          },
+          "writes": true,
+          "depends_on": []
+        }
+      ],
+      "constraints": [
+        {
+          "type": "concentric",
+          "handles": [
+            "$front_outer",
+            "$front_bore"
+          ]
+        },
+        {
+          "type": "symmetric",
+          "description": "Four holes are symmetric about both front-view axes."
+        }
+      ]
+    },
+    {
+      "plan_id": "a4-section-v1",
+      "description": "Draw and hatch the aligned longitudinal section around the through bore.",
+      "units": "mm",
+      "risk_level": "medium",
+      "requires_confirmation": true,
+      "variables": {},
+      "steps": [
+        {
+          "step_id": "section_upper",
+          "op": "draw_polyline",
+          "args": {
+            "points": [
+              150,
+              165,
+              162,
+              165,
+              162,
+              150,
+              220,
+              150,
+              220,
+              135,
+              150,
+              135
+            ],
+            "closed": true,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$section_upper",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$section_upper"
+            }
+          ]
+        },
+        {
+          "step_id": "section_lower",
+          "op": "draw_polyline",
+          "args": {
+            "points": [
+              150,
+              85,
+              162,
+              85,
+              162,
+              100,
+              220,
+              100,
+              220,
+              115,
+              150,
+              115
+            ],
+            "closed": true,
+            "layer": "A4-OBJECT"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$section_lower",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$section_lower"
+            }
+          ]
+        },
+        {
+          "step_id": "hatch_upper",
+          "op": "add_hatch",
+          "args": {
+            "pattern_name": "ANSI31",
+            "associativity": true,
+            "layer": "A4-HATCH"
+          },
+          "writes": true,
+          "depends_on": [
+            "section_upper"
+          ],
+          "save_as": "$hatch_upper",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$hatch_upper"
+            }
+          ]
+        },
+        {
+          "step_id": "hatch_upper_boundary",
+          "op": "hatch_add_boundary",
+          "args": {
+            "handle": "$hatch_upper",
+            "boundary_handles": [
+              "$section_upper"
+            ]
+          },
+          "writes": true,
+          "depends_on": [
+            "hatch_upper"
+          ]
+        },
+        {
+          "step_id": "hatch_lower",
+          "op": "add_hatch",
+          "args": {
+            "pattern_name": "ANSI31",
+            "associativity": true,
+            "layer": "A4-HATCH"
+          },
+          "writes": true,
+          "depends_on": [
+            "section_lower"
+          ],
+          "save_as": "$hatch_lower",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$hatch_lower"
+            }
+          ]
+        },
+        {
+          "step_id": "hatch_lower_boundary",
+          "op": "hatch_add_boundary",
+          "args": {
+            "handle": "$hatch_lower",
+            "boundary_handles": [
+              "$section_lower"
+            ]
+          },
+          "writes": true,
+          "depends_on": [
+            "hatch_lower"
+          ]
+        },
+        {
+          "step_id": "section_axis",
+          "op": "draw_line",
+          "args": {
+            "start_x": 142.0,
+            "start_y": 125.0,
+            "end_x": 228.0,
+            "end_y": 125.0,
+            "layer": "A4-CENTER"
+          },
+          "writes": true,
+          "depends_on": []
+        }
+      ],
+      "constraints": []
+    },
+    {
+      "plan_id": "a4-annotations-v1",
+      "description": "Add real dimensions, leaders, view labels, and technical notes.",
+      "units": "mm",
+      "risk_level": "medium",
+      "requires_confirmation": true,
+      "variables": {},
+      "steps": [
+        {
+          "step_id": "dim_outer_diameter",
+          "op": "add_diametric_dimension",
+          "args": {
+            "chord1_x": 41.7157287525381,
+            "chord1_y": 153.2842712474619,
+            "chord2_x": 98.2842712474619,
+            "chord2_y": 96.7157287525381,
+            "leader_length": 8.0,
+            "layer": "A4-DIM"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$dim_outer_diameter",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$dim_outer_diameter"
+            }
+          ]
+        },
+        {
+          "step_id": "dim_outer_text",
+          "op": "set_dimension_text_override",
+          "args": {
+            "handle": "$dim_outer_diameter",
+            "text": "DIA 80"
+          },
+          "writes": true,
+          "depends_on": [
+            "dim_outer_diameter"
+          ]
+        },
+        {
+          "step_id": "dim_bore_diameter",
+          "op": "add_diametric_dimension",
+          "args": {
+            "chord1_x": 55.0,
+            "chord1_y": 125.0,
+            "chord2_x": 85.0,
+            "chord2_y": 125.0,
+            "leader_length": 5.0,
+            "layer": "A4-DIM"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$dim_bore_diameter",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$dim_bore_diameter"
+            }
+          ]
+        },
+        {
+          "step_id": "dim_bore_text",
+          "op": "set_dimension_text_override",
+          "args": {
+            "handle": "$dim_bore_diameter",
+            "text": "DIA 30"
+          },
+          "writes": true,
+          "depends_on": [
+            "dim_bore_diameter"
+          ]
+        },
+        {
+          "step_id": "dim_overall_length",
+          "op": "add_linear_dimension",
+          "args": {
+            "x1": 150.0,
+            "y1": 85.0,
+            "x2": 220.0,
+            "y2": 85.0,
+            "text_x": 185.0,
+            "text_y": 67.0,
+            "layer": "A4-DIM"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$dim_overall_length",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$dim_overall_length"
+            }
+          ]
+        },
+        {
+          "step_id": "flange_callout",
+          "op": "add_mleader",
+          "args": {
+            "text": "FLANGE THK 12",
+            "points": [
+              [
+                156.0,
+                160.0,
+                0.0
+              ],
+              [
+                225.0,
+                185.0,
+                0.0
+              ]
+            ],
+            "layer": "A4-DIM"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$flange_callout",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$flange_callout"
+            }
+          ]
+        },
+        {
+          "step_id": "hole_callout",
+          "op": "add_mleader",
+          "args": {
+            "text": "4x DIA 8 THRU",
+            "points": [
+              [
+                96.8,
+                151.8,
+                0.0
+              ],
+              [
+                125.0,
+                180.0,
+                0.0
+              ]
+            ],
+            "layer": "A4-DIM"
+          },
+          "writes": true,
+          "depends_on": [],
+          "save_as": "$hole_callout",
+          "postconditions": [
+            {
+              "type": "exists",
+              "target": "$hole_callout"
+            }
+          ]
+        },
+        {
+          "step_id": "front_label",
+          "op": "draw_text",
+          "args": {
+            "text": "FRONT VIEW",
+            "insert_x": 54.0,
+            "insert_y": 75.0,
+            "height": 3.0,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "section_label",
+          "op": "draw_text",
+          "args": {
+            "text": "SECTION A-A",
+            "insert_x": 166.0,
+            "insert_y": 75.0,
+            "height": 3.0,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "notes_heading",
+          "op": "draw_text",
+          "args": {
+            "text": "TECHNICAL NOTES",
+            "insert_x": 25.0,
+            "insert_y": 57.0,
+            "height": 3.0,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "notes_body",
+          "op": "draw_mtext",
+          "args": {
+            "text": "1. DEMO - NOT FOR MANUFACTURE.\\P2. BREAK SHARP EDGES.\\P3. VERIFY BORE ALIGNMENT BEFORE ASSEMBLY.",
+            "insert_x": 25.0,
+            "insert_y": 51.0,
+            "width": 125.0,
+            "height": 2.5,
+            "layer": "A4-TEXT"
+          },
+          "writes": true,
+          "depends_on": []
+        },
+        {
+          "step_id": "sheet_capability",
+          "op": "draw_text",
+          "args": {
+            "text": "A4 LANDSCAPE / TRUE-SIZE MODEL / VALIDATED CADPLAN",
+            "insert_x": 25.0,
+            "insert_y": 190.0,
+            "height": 3.0,
+            "layer": "A4-NOTE"
+          },
+          "writes": true,
+          "depends_on": []
+        }
+      ],
+      "constraints": []
+    }
+  ]
+}

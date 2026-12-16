@@ -1,38 +1,43 @@
 ---
 name: draw-assembly-diagrams
 description: >-
-  Create, inspect, understand, validate, repair, visually ground, copy from a
-  single image, and export standards-aware AutoCAD mechanical and assembly
-  drawings through best-cad-mcp. Use when working with DWG/DXF/PDF CAD
-  deliverables, external drawing images, ImageDrawingSpec image tracing,
-  CAD-IR, semantic graphs, constraints, dimension binding, validation reports,
-  VLM-to-handle grounding, pixel/world mapping, model-private spatial
-  annotations, prompt resources, safe CADPlan dry-runs/execution, BOMs,
-  balloons/item numbers, sectioned or exploded assemblies, dimensions, blocks,
-  hatches, layouts, and precise handle-based edits. Requires best-cad-mcp
-  runtime preflight, scanned SQLite metadata when a DWG exists, explicit
-  dry-run before planned modification, image-trace fidelity checks before
-  executing copied drawings, modular assembly-standard references, and no
-  standalone AutoCAD COM scripts.
+  Create, inspect, understand, validate, repair, visually ground, trace from an
+  image, lay out, and export AutoCAD drawings through best-cad-mcp. Use for
+  part/detail and assembly drawings, mechanical, architectural, electrical,
+  schematic, generic 2D, and 3D work involving DWG/DXF/PDF deliverables,
+  external drawing images, CAD-IR, semantic graphs, constraints, dimension
+  binding, validation, VLM grounding, CADPlan, dimensions, blocks, hatches,
+  BOMs, title blocks, viewports, and precise handle edits. Supports ISO A0-A4,
+  portrait/landscape, configured custom sheets, and user/template-driven
+  decisions without assuming a fixed paper size, domain, units, or view set.
+  Requires runtime preflight, read-only discovery, explicit dry-run before
+  planned modification, and no standalone AutoCAD COM scripts.
 ---
 
-# Draw Assembly Diagrams
+# CAD Drawing Workflows
 
 Use this skill as the operating guide for best-cad-mcp. Treat AutoCAD as the
 source of truth once a DWG exists, external images as hypotheses until converted
 to validated `ImageDrawingSpec/v1`, SQLite as model-private CAD memory,
 prompt/resources as reusable guidance, and CADPlan as the guarded path for
-multi-step generation or repair.
+multi-step generation or repair. Keep the legacy skill name for compatibility;
+route the actual request by deliverable rather than treating every drawing as a
+mechanical assembly.
 
 ## Reference Routing
 
 Read only the references needed for the task:
 
-- Assembly drawing, BOM, item-numbering, section, exploded view, or
-  standards-compliance work: read `references/assembly/index.md`.
-- When no project/company/national standard is specified, use
-  `references/assembly/standards/generic-mechanical.md` as the default
-  mechanical assembly standard module.
+- New drawing, materially ambiguous deliverable, or missing output preferences:
+  read `references/request-decisions.md`.
+- Border, title block, paper-space layout, viewport, sheet scale, or PDF export:
+  read `references/sheet-layout.md`. Resolve the current sheet spec instead of
+  assuming a size or copying coordinates from another example.
+- Mechanical assembly drawing, BOM, item-numbering, section, exploded view, or
+  assembly standards work: read `references/assembly/index.md`.
+- Only for a mechanical assembly with no more specific standard, use
+  `references/assembly/standards/generic-mechanical.md`. Do not apply assembly
+  rules to part details, architecture, electrical, schematic, or generic work.
 - `references/assembly-drawing-requirements.md` is a compatibility entrypoint;
   prefer the modular assembly references above for new work.
 - Prompt content should come from repository prompt files through MCP prompt
@@ -40,6 +45,20 @@ Read only the references needed for the task:
   `precise_draw_from_spec` for text/spec generation, `vlm_review_drawing` for
   visual review of an existing/exported CAD view, and `repair_drawing` for
   validation-led fixes.
+
+## Resolve Requirements Before Planning
+
+1. Extract explicit choices and inspect any existing drawing/template read-only.
+2. Follow `references/request-decisions.md`: ask one grouped question batch only
+   for unresolved decisions that materially change the deliverable. Include
+   sheet size/orientation when a sheet is required but not established.
+3. Carry the resulting domain, units, standard, scale, sheet spec, views,
+   annotations, output scope, and decision sources into acceptance criteria.
+4. When the user delegates the choices or interaction is unavailable, use
+   evidence-based recommendations and label assumptions. No fixed paper size,
+   mechanical domain, millimetre unit, orientation, or view set is implicit.
+5. Do not repeat resolved questions. Modification/save/export permission remains
+   separate from drawing preferences.
 
 ## Hard Boundaries
 
@@ -70,36 +89,50 @@ Read only the references needed for the task:
 
 ## Choose The Workflow
 
+- New part/detail, assembly, architectural, electrical, schematic, generic 2D,
+  or 3D drawing from text/spec: resolve requirements, create/open only the
+  authorized drawing, establish units/layers/styles, load only applicable domain
+  references, build a CADPlan, validate and dry-run, execute, rescan, and verify.
+- New sheet, border, title block, viewport arrangement, reformat to another
+  paper size, or PDF release: resolve the current sheet spec with
+  `references/sheet-layout.md`, derive all coordinates and scales from it, then
+  verify both CAD layout and exported page dimensions.
 - Existing DWG inspection: scan, build CAD-IR, summarize, infer domain, detect
   semantics, bind dimensions, extract/check constraints, validate, then export
   mapped views when visual evidence matters.
 - Existing DWG repair: inspect first, ground ambiguous visual observations,
   propose a validation or constraint repair plan, validate and dry-run, then
   execute only with modification permission.
-- New precise drawing from text/spec: create/open a drawing, set layers/styles,
-  load the needed assembly standard module, build a CADPlan, validate and
-  dry-run, execute, rescan, validate, and export.
-- One-image mechanical drawing trace/copy: use `prepare_image_trace`, ask an
-  Agent-side VLM with `copy_drawing_from_image` for `ImageDrawingSpec/v1`, run
+- One-image drawing trace/copy: choose an evidence-supported domain and units,
+  use `prepare_image_trace`, ask an Agent-side VLM with
+  `copy_drawing_from_image` for `ImageDrawingSpec/v1`, run
   `validate_image_drawing_spec`, `submit_image_drawing_spec`,
   `compile_image_spec_to_cad_plan`, and
   `validate_image_fidelity_contract`, then continue through CADPlan
-  validation/dry-run/execution and visual diff.
+  validation/dry-run/execution and visual diff. The v1 compiler is optimized
+  for mechanical drawings; preserve other domains as uncertain rather than
+  silently redrawing them with mechanical semantics.
 - One-off edit with a known handle: call `explain_entity(handle)`, run the
   precise handle-based edit tool, rescan/query the handle, then validate if
   geometry changed.
 - Visual/VLM review of an existing CAD view: export a mapped clean image plus
   overlay and sidecar JSON, ground pixel bboxes or overlay IDs to handles,
   explain candidates, then repair by plan or direct handle edit.
+- Export-only or save-only request: inspect the source and requested target,
+  avoid unrelated drawing edits, and verify the actual output. Sheet exports
+  still follow the current sheet spec.
 
-## One-Image Mechanical Trace
+## One-Image Drawing Trace
 
 Use this sequence whenever the user provides one external image and asks to
 copy, trace, recreate, or convert it to CAD:
 
-1. `prepare_image_trace(image_path, domain="mechanical")`.
+1. Resolve `trace_domain` from the request and visible evidence; use `generic`
+   when no specific domain is supported. Call
+   `prepare_image_trace(image_path, domain=trace_domain)`.
 2. Give the normalized image and tile index to the Agent-side VLM using the
-   `copy_drawing_from_image` prompt.
+   `copy_drawing_from_image` prompt and require the same resolved domain in the
+   returned spec.
 3. Require strict `ImageDrawingSpec/v1` JSON with top-level
    `schema_version`, `domain`, `units`, `calibration_candidates`, `features`,
    `geometry`, `annotations`, `relations`, `tables`, and `uncertainties`.
@@ -107,8 +140,10 @@ copy, trace, recreate, or convert it to CAD:
    `pixel_bbox` or `pixel_geometry`.
 5. `validate_image_drawing_spec(spec, image_id)`.
 6. `submit_image_drawing_spec(image_id, spec, source_model=..., prompt_version=...)`.
-7. `compile_image_spec_to_cad_plan(image_id=..., units="mm",
-   scale_mode="dimension_first")`.
+7. Set `trace_units` to the confirmed calibration/user unit, or `"unknown"`
+   when unresolved. Call `compile_image_spec_to_cad_plan(image_id=...,
+   units=trace_units, scale_mode="dimension_first")`; retain every calibration
+   warning and never present an unknown/default-width trace as true scale.
 8. `validate_image_fidelity_contract(spec, cad_plan)`.
 9. `validate_cad_plan(plan)`.
 10. `dry_run_cad_plan(plan)`.
@@ -117,7 +152,8 @@ copy, trace, recreate, or convert it to CAD:
 12. `execute_cad_plan(plan, allow_modify=True, transactional=True)`.
 13. `scan_all_entities`, `build_drawing_ir`, and `validate_geometry`.
 14. `export_view_image_with_mapping(include_overlay=True,
-    overlay_granularity="both")`.
+    overlay_granularity="adaptive")`; add tiles for dense sheets and use a more
+    detailed overlay only for a focused region that needs primitive grounding.
 15. Compare the original image and generated export with the VLM. Convert
     confirmed misses into a repair CADPlan. Limit automatic repair loops to two
     passes unless the user explicitly asks to keep iterating.
@@ -316,6 +352,12 @@ deliverable needs visible assumptions.
 Before reporting completion:
 
 - Runtime preflight passed, or any preflight blocker is explicitly reported.
+- Material choices came from the user, existing drawing/template, selected
+  standard, or explicitly recorded assumptions; no unresolved choice was filled
+  from an unrelated example.
+- For every sheet, the selected size, orientation, paper dimensions, derived
+  frame/title-block/view coordinates, viewport scale, and export media agree.
+  Non-A3 and custom sheets have been checked against their own dimensions.
 - For image trace, `prepare_image_trace`, VLM `ImageDrawingSpec/v1`,
   `validate_image_drawing_spec`, `submit_image_drawing_spec`,
   `compile_image_spec_to_cad_plan`, and `validate_image_fidelity_contract`
@@ -324,7 +366,8 @@ Before reporting completion:
   created.
 - Existing drawing scanned and summarized when applicable.
 - CAD-IR built without leaking scoped internal keys.
-- Semantic objects detected for mechanical assemblies when applicable.
+- Semantic objects detected with the evidence-supported domain when applicable;
+  mechanical-only semantics were not forced onto other drawing types.
 - Dimensions bound; constraints extracted/checked; uncertain dimension binding
   called out.
 - Validation report generated and important issues handled or reported.
@@ -332,12 +375,12 @@ Before reporting completion:
 - Intended edits executed by handle or CADPlan and followed by rescan.
 - Image trace output visually diffed against the original image after
   execution when visual fidelity is the deliverable.
-- Assembly standard module loaded for BOM, balloons, dimensions, sections, and
-  notes.
-- BOM quantities match visible repeated parts, blocks, arrays, or patterns.
-- Balloons match BOM item numbers.
-- Final export path, layout, key handles, validation evidence, fidelity
-  warnings, and unresolved assumptions are included in the response.
+- For mechanical assemblies, the applicable assembly standard module was
+  loaded; its BOM quantities match visible repeated parts/blocks/arrays and its
+  balloons match BOM item numbers.
+- Final export path, actual sheet/page size and orientation, layout, key
+  handles, validation evidence, fidelity warnings, media fallbacks, and
+  unresolved assumptions are included in the response.
 
 ## Recovery
 
@@ -348,6 +391,9 @@ Before reporting completion:
   blocker instead of improvising external tools.
 - If a tool prompts for input, stop and supply complete arguments or fix the
   wrapper.
+- If actual sheet/export dimensions differ from the sheet spec, stop the release
+  step and replan from the resolved width/height/orientation; do not patch the
+  result with coordinates from another paper size.
 - If image trace validation or fidelity fails, do not draw a lower-fidelity
   substitute. Fix the `ImageDrawingSpec`, add uncertainty, or ask the user to
   confirm the ambiguous feature.

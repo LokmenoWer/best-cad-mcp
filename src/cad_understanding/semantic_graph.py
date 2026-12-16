@@ -296,7 +296,9 @@ def _axis_grid_pattern_quality(centers: List[Tuple[float, float]],
     if len(xs) < 2 or len(ys) < 2 or len(xs) * len(ys) != len(centers):
         return None
     occupied = set()
-    for x, y in centers:
+    for center in centers:
+        # Scanned CAD points are commonly XYZ; pattern layout is WCS XY.
+        x, y = center[0], center[1]
         x_index = min(range(len(xs)), key=lambda index: abs(xs[index] - x))
         y_index = min(range(len(ys)), key=lambda index: abs(ys[index] - y))
         if abs(xs[x_index] - x) > tolerance or abs(ys[y_index] - y) > tolerance:

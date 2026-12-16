@@ -12,14 +12,13 @@
 读取 DWG、理解结构化几何、预演受控修改、验证结果并导出视觉证据；
 模型的工作状态保存在图纸之外，不往 DWG 里塞隐藏标记。
 
-[English](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.md) · [真实演示](#真实-autocad-演示) · [快速开始](#快速开始) · [安全工作流](#受控工作流) · [工具档位](#工具档位) · [安全模型](#安全模型)
+[English](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.md) · [真实示例](#真实-autocad-示例) · [快速开始](#快速开始) · [安全工作流](#受控工作流) · [工具档位](#工具档位) · [安全模型](#安全模型)
 
-![AutoCAD 真实导出的法兰轴承座复杂部件三视图](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/readme-cad-real.png)
+![在真实 AutoCAD 中通过 MCP 生成的法兰联轴器装配图](docs/images/live-flange-coupling-demo.png)
 
-*由经过验证和 dry-run 的 CADPlan 在真实 AutoCAD 模型空间中绘制并导出：主视图、
-俯视图、右侧 A–A 剖视图、中心线、尺寸、特征标注、剖面线和标题栏。可下载
-[源 DWG](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg)，
-或检查[实际执行的 CADPlan](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/cadplan.json)。*
+*真实 AutoCAD · 19 个受控阶段 · 163 个 CADPlan 步骤 · 91 个实体 · 0 个几何问题。
+每个阶段都先校验和 dry-run，再明确执行并复扫。下载 [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf)
+或查看[完整运行证据](examples/live-flange-coupling-demo/verification-report.json)。*
 
 > [!IMPORTANT]
 > best-cad-mcp 仍处于 Beta。它面向“操作员能审阅计划和证据”的本地受控流程，
@@ -40,35 +39,24 @@
 和审阅产物。所有 AutoCAD 工具调用会刻意在单一事件循环线程串行执行，以保持
 COM apartment 安全。
 
-## 真实 AutoCAD 演示
+## 真实 AutoCAD 示例
 
-> **提示词：** 在模型空间按 1:1 真实尺寸创建一张 A3 横向螺栓法兰联轴器
-> 装配图，包含纵向半剖主视图、对齐端视图、爆炸示意、真实尺寸、差异化剖面线、
-> 8 项 BOM、匹配的零件引线、技术要求和受控标题栏。
+**不是效果图，也不是手工 SVG。**下面三张图均来自本机真实 AutoCAD，经本地 MCP
+生成、复扫并导出；计划、提示词和验证报告一起公开。
 
-![在真实 AutoCAD 会话中生成的螺栓法兰联轴器装配图](docs/images/live-flange-coupling-demo.png)
+| 多视图零件 | 复杂装配 | 非 A3 自适应图幅 |
+| --- | --- | --- |
+| [![轴承座三视图](docs/images/readme-cad-real.png)](docs/images/readme-cad-real.png) | [![法兰联轴器装配](docs/images/live-flange-coupling-demo.png)](docs/images/live-flange-coupling-demo.png) | [![A4 法兰轮毂零件图](docs/images/a4-flanged-hub-detail.png)](docs/images/a4-flanged-hub-detail.png) |
+| 主视/俯视/剖视、尺寸、填充和视觉定位。90 步，81 个实体，0 个几何问题。 | 半剖、端视、爆炸示意、8 项 BOM 和匹配引线。19 阶段，163 步，129 个语义候选。 | A4 横向零件图、真实尺寸和剖面线。8 阶段，46 步；PDF 实测 297.039 × 209.903 mm。 |
+| [DWG](docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg) · [CADPlan](docs/artifacts/readme-real-cad/cadplan.json) · [验证](docs/artifacts/readme-real-cad/geometry-validation.json) | [DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF) · [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf) · [报告](examples/live-flange-coupling-demo/verification-report.json) · [复现说明](examples/live-flange-coupling-demo/README.md) | [DXF](examples/a4-mechanical-detail/a4-flanged-hub-detail.DXF) · [A4 PDF](examples/a4-mechanical-detail/a4-flanged-hub-detail-showcase.pdf) · [报告](examples/a4-mechanical-detail/verification-report.json) · [复现说明](examples/a4-mechanical-detail/README.md) |
 
-这是一次真实 AutoCAD 会话的实际结果，不是手工绘制的 SVG。MCP 客户端先加载
-仓库提供的 `precise_draw_from_spec` 提示词，再执行 18 个有界生成阶段（162 步）。
-自动视觉修复闭环使用 2 个布局修复计划（4 步）；随后为发布展示另行记录并授权
-了 3 个仅涉及呈现的 QA 计划（10 步）。每个计划都先完成校验和 dry-run，再以事务
-方式执行。最终复扫索引了 91 个实体；结构化验证识别 129 个语义对象、处理
-7 个真实尺寸标注，并检查 134 条约束（127 条满足、7 条未知、0 条违反）。修复后的几何
-验证未报告问题；最终发布图也已独立确认为单页横向 A3 PDF。
+内置 `draw-assembly-diagrams` skill 会先读取用户选择、现有模板和图纸证据，只询问
+尚未确定的关键参数；图幅支持 A0–A4、横纵向及配置的自定义尺寸。模型保持真实尺寸，
+图框、标题栏、视口和导出窗口从当前图幅派生，而不是复用演示坐标。
 
-为了能够稳定复现，仓库中的 MCP 客户端会构建本次记录所用的确定性 CADPlan。
-这个演示展示的是优化提示词所定义的受控工作流在真实 AutoCAD 中的执行过程，
-而不是一次无脚本的“一句话直出”式 LLM 生成。
-
-[DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF)
-· [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf)
-· [完整提示词](examples/live-flange-coupling-demo/prompt.md)
-· [CADPlan 包](examples/live-flange-coupling-demo/cadplans.json)
-· [验证报告](examples/live-flange-coupling-demo/verification-report.json)
-· [MCP 客户端](examples/live-flange-coupling-demo/generate_demo.py)
-
-该图遵循仓库的通用机械装配实践，并明确标注 `DEMO - NOT FOR MANUFACTURE`；
-它不声明正式符合 ISO、GB、ASME 或其他制图标准。
+这些示例使用可复现的确定性 MCP 客户端执行受控工作流，不宣称是无脚本的一次性
+LLM 直出。图纸标记 `DEMO - NOT FOR MANUFACTURE`，不声明正式符合 ISO、GB、ASME
+或其他制图标准。
 
 ## 快速开始
 
@@ -236,47 +224,41 @@ compute_effective_area(
 通过 `CAD_MCP_TOOL_PROFILE=lean|core|full` 选择档位；还可以用
 `CAD_MCP_TOOLS_INCLUDE` 和 `CAD_MCP_TOOLS_EXCLUDE` 做细粒度控制。
 
-## 从视觉理解到可定位的 CAD 证据
+## VLM + 扫描：从“看见”到真实 CAD 句柄
 
-首页图不是说明性模型或合成示意图。它由 90 步 CADPlan 在新建 AutoCAD 图纸中
-绘制，扫描得到 81 个真实实体，几何验证为 0 个问题，再由 AutoCAD 导出 WMF 并
-栅格化成上方 PNG。源 DWG、计划、dry-run、验证结果、像素/世界坐标映射和 VLM
-审阅均作为可复核证据保留。
+**扫描回答对象是谁，VLM 帮助理解图面在表达什么。**best-cad-mcp 把两种证据放在
+同一个闭环里：真实实体/拓扑/尺寸提供精确身份，干净栅格与编号覆盖层提供可见语义；
+VLM 返回结构化发现后，还必须经过 schema 校验、像素到句柄定位和冲突复核。
 
-VLM 审阅不应只返回一句自然语言描述。下面两张图来自同一个真实 snapshot：左侧
-是模型实际检查的 AutoCAD 栅格 tile，右侧是映射工具产生的真实句柄覆盖图，并非
-为 README 重画的示意图。
+这不是概念演示。我对本次 A4 图纸实际执行了完整流程：扫描 **35 个实体**，检测
+**37 个规则语义候选**，为 **35 个实体**生成覆盖层标识，再读取真实 PNG 并提交
+5 个发现。结果为 **4 个 grounded、1 个 ambiguous**；只有 4 个已定位发现被融合进
+SQLite 语义图，整个审阅过程不修改 DWG。
 
-| 真实 AutoCAD 栅格 tile | 同一 snapshot 的句柄覆盖图 |
+| 模型实际读取的 AutoCAD PNG | 同一 snapshot 的真实句柄覆盖层 |
 | --- | --- |
-| ![用于真实视觉审阅的主视图 tile](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/readme-cad-real_tiles/readme-cad-real_T002.png) | ![主视图 tile 上映射出的真实 AutoCAD 句柄](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/readme-cad-real_tiles/readme-cad-real_T002_overlay.png) |
+| ![A4 图纸视觉审阅原图](docs/images/a4-flanged-hub-detail-vlm.png) | ![35 个实体的编号覆盖层](docs/images/a4-flanged-hub-detail-vlm-overlay.png) |
 
-覆盖图按 WMF 选择集导出画框配准，而不是套用当前视口。实现保留 AutoCAD 实测的
-微小等比例画框边距，并排除旧的通用视口留白。本次真实截图中，映射后的主视图
-原点为 `(734.870, 331.032)` px，PNG 上实际观察到的青色中心线交点为
-`(735, 331)` px，最大误差仅 `0.13 px`。
+| 视觉发现 | 定位结果 |
+| --- | --- |
+| 中心通孔，覆盖层 `E014` | `grounded` → 真实圆句柄 `2A1` |
+| 上剖面区域，覆盖层 `E023` | `grounded` → hatch 句柄 `2AA` |
+| 下剖面区域，覆盖层 `E024` | `grounded` → hatch 句柄 `2AB` |
+| 右下角标题栏区域 | `grounded` → 边框句柄 `296` |
+| 四孔阵列 | 保持 `ambiguous`，未融合 |
 
-真实的 `vlm_review_drawing/v3` 返回先通过 schema 校验，再在不预填句柄的情况下
-提交定位。四个区域均直接从栅格图观察得到，并与该图的尺寸和 SHA-256 绑定；如果
-AutoCAD 重新导出了不同图片，采集脚本会拒绝复用这些框。中央孔落到句柄 `8A`，
-圆头安装槽语义轮廓落到 `115`，标题栏语义组落到
-`236`。剖面线对应两个得分接近的真实 hatch，因此正确保留为 `ambiguous`。
+四孔阵列体现了失败关闭的价值：模型声明了四个孔句柄，但 bbox 的候选组却是另一个
+单圆；两种定位证据不一致，因此系统保留歧义，而不是为了“成功率”强行接受。完整
+[观察 JSON](examples/a4-mechanical-detail/vlm-review-observed.json) 与源图尺寸和
+SHA-256 绑定，[验证报告](examples/a4-mechanical-detail/vlm-verification.json) 保留
+候选、定位、句柄解释和语义融合结果；[审阅客户端](examples/a4-mechanical-detail/review_vlm.py)
+只调用 MCP，不直接操作 COM。
 
-```json
-{
-  "central_bore":  {"status": "grounded",  "handles": ["8A"]},
-  "mounting_slot": {"status": "grounded",  "handles": ["115"]},
-  "section_hatch": {"status": "ambiguous", "handles": []},
-  "title_block":   {"status": "grounded",  "handles": ["236"]}
-}
-```
-
-可继续检查[与原图哈希绑定的视觉观测](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/vlm-review-observed.json)、
-[提交的 VLM 返回](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/vlm-review-raw.json)、
-[定位后的结果](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/vlm-review-grounded.json)、
-[像素/世界坐标对齐检查](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/view-alignment-check.json)、
-[CADPlan dry-run](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/cadplan-dry-run.json)
-和[零问题几何验证](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/artifacts/readme-real-cad/geometry-validation.json)。
+轴承座示例另行保留了 90 步 CADPlan、81 个实体、零问题几何验证和坐标对齐证据。
+本次重跑的像素/世界原点最大误差为 `1.869 px`，处于明确设置的 `2 px` 阈值内：
+[对齐检查](docs/artifacts/readme-real-cad/view-alignment-check.json) ·
+[CADPlan dry-run](docs/artifacts/readme-real-cad/cadplan-dry-run.json) ·
+[几何验证](docs/artifacts/readme-real-cad/geometry-validation.json)。
 
 ### 从单张图片临摹机械图
 
