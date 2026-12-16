@@ -1477,6 +1477,7 @@ def get_tool_help(tool_name: Optional[str] = None) -> str:
                       "select_by_cpolygon", "select_at_point",
                       "highlight_entity", "highlight_entities",
                       "highlight_query_results", "get_entity_statistics",
+                      "get_effective_entities", "compute_effective_area",
                       "execute_query", "get_all_tables", "get_table_schema",
                       "get_entity_topology", "get_topology_summary"],
         "文件与系统": ["undo", "redo", "regen", "send_command",

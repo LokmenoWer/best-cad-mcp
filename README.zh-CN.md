@@ -94,6 +94,12 @@ python -m pip install --upgrade "best-cad-mcp[visual]"
 cad-mcp-doctor --check-autocad --require-visual-export
 ```
 
+如需展开块并计算去除重叠后的有效面积，安装可选 Shapely 几何集成：
+
+```powershell
+python -m pip install --upgrade "best-cad-mcp[geometry]"
+```
+
 保持 AutoCAD 打开，然后配置 MCP 客户端启动 `cad-mcp`。
 
 ### Codex
@@ -148,7 +154,7 @@ cd best-cad-mcp
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -e ".[visual]"
+python -m pip install -e ".[visual,geometry]"
 .\.venv\Scripts\python.exe -m src.doctor --check-autocad
 ```
 
@@ -191,6 +197,30 @@ python -m pip install -e ".[visual]"
 | 机械图 | 多视图、剖视、填充、中心线、尺寸、BOM、气泡序号、布局，以及装配图提示词/技能资源 |
 | 三维与输出 | 三维实体及操作、布局、打印、PDF/DXF/DWF/图片导出，以及工具结果内直接返回图片 |
 
+### 块展开算量与有效面积
+
+`get_effective_entities` 和 `compute_effective_area` 支持显式开启递归 INSERT
+展开，不调用会修改图纸的 `.Explode()`，也不会把虚拟图元写入以 Handle 为键的
+扫描数据库。虚拟记录保留 `root_insert_handle`、`source_handle` 和
+`block_path`；Layer `0` 与 `ByBlock` 属性继承父级 INSERT。动态匿名块按实际
+名称读取定义，路径中保留 `EffectiveName`。循环引用、超深嵌套、布局、外部参照
+和标注块会跳过，并返回结构化统计或警告。
+
+```text
+compute_effective_area(
+  expand_blocks=True,
+  layers=["STRUCT"],
+  exclude_blocks=["*TITLE*"],
+  unit_to_meters=0.001
+)
+```
+
+结果始终包含 `raw_sum_area`；安装 `best-cad-mcp[geometry]` 后还会返回
+`effective_union_area` 和 `overlap_area`。并集按实际位置计算：不同位置的重复
+插入分别计数，模型空间与块内重合轮廓只计一次。闭合多段线（含 bulge）、圆、
+完整椭圆和填充边界按 `chord_tolerance` 离散，面积采用 WCS XY 投影。默认
+`expand_blocks=False`，原有顶层查询行为保持不变。
+
 ### 工具档位
 
 随仓库提供的客户端配置和示例推荐 `core`：它覆盖常规受控工作流，也更容易让
@@ -199,9 +229,9 @@ python -m pip install -e ".[visual]"
 
 | 档位 | 工具数 | 适用场景 |
 | --- | ---: | --- |
-| `lean` | 116 | 常见制图与检查任务的最小可靠工具面 |
-| `core` | 213 | 推荐默认值，覆盖完整受控 CAD 工作流 |
-| `full` | 324 | 全部已注册工具，包括专用和兼容性操作 |
+| `lean` | 118 | 常见制图与检查任务的最小可靠工具面 |
+| `core` | 215 | 推荐默认值，覆盖完整受控 CAD 工作流 |
+| `full` | 326 | 全部已注册工具，包括专用和兼容性操作 |
 
 通过 `CAD_MCP_TOOL_PROFILE=lean|core|full` 选择档位；还可以用
 `CAD_MCP_TOOLS_INCLUDE` 和 `CAD_MCP_TOOLS_EXCLUDE` 做细粒度控制。
@@ -379,7 +409,7 @@ git clone https://github.com/LokmenoWer/best-cad-mcp.git
 cd best-cad-mcp
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev,visual]"
+python -m pip install -e ".[dev,visual,geometry]"
 python -m pytest -q -m "not autocad_com"
 ```
 

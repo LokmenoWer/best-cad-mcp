@@ -3827,6 +3827,28 @@ class CADController:
             return None
 
     @require_document
+    def get_effective_entities(self, expand_blocks: bool = False,
+                               layers: Optional[List[str]] = None,
+                               exclude_blocks: Optional[List[str]] = None,
+                               handles: Optional[List[str]] = None,
+                               max_depth: int = 8, max_entities: int = 5000,
+                               chord_tolerance: float = 0.1) -> Dict[str, Any]:
+        """Read top-level or virtually block-expanded entities without changing the DWG."""
+        from src.cad_block_geometry import BlockExpansionEngine
+        try:
+            return BlockExpansionEngine(self.doc).expand(
+                expand_blocks=expand_blocks,
+                layers=layers,
+                exclude_blocks=exclude_blocks,
+                handles=handles,
+                max_depth=max_depth,
+                max_entities=max_entities,
+                chord_tolerance=chord_tolerance,
+            )
+        except ValueError as exc:
+            return {"success": False, "message": str(exc), "entities": []}
+
+    @require_document
     def scan_model_space(self, max_entities: int = 10000,
                          detail_level: str = DetailLevel.MINIMAL,
                          include_bounding_boxes: bool = True,

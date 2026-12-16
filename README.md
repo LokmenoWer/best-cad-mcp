@@ -106,6 +106,13 @@ python -m pip install --upgrade "best-cad-mcp[visual]"
 cad-mcp-doctor --check-autocad --require-visual-export
 ```
 
+For overlap-free block-aware area quantities, install the optional Shapely
+geometry integration:
+
+```powershell
+python -m pip install --upgrade "best-cad-mcp[geometry]"
+```
+
 Keep AutoCAD open, then configure your MCP client to launch `cad-mcp`.
 
 ### Codex
@@ -163,7 +170,7 @@ cd best-cad-mcp
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -e ".[visual]"
+python -m pip install -e ".[visual,geometry]"
 .\.venv\Scripts\python.exe -m src.doctor --check-autocad
 ```
 
@@ -208,6 +215,34 @@ candidate entity and its geometry before changing it.
 | Mechanical drawings | Orthographic views, sections, hatches, centerlines, dimensions, BOMs, balloons, layouts, and assembly-oriented prompt/skill assets |
 | 3D and output | 3D solids and operations, layouts, plotting, PDF/DXF/DWF/image export, and direct in-result image content |
 
+### Block-aware quantities and effective area
+
+`get_effective_entities` and `compute_effective_area` provide opt-in recursive
+INSERT expansion without calling AutoCAD's mutating `.Explode()` or writing
+virtual rows into the handle-keyed scan database. Virtual records retain
+`root_insert_handle`, `source_handle`, and `block_path`; Layer `0` and `ByBlock`
+properties inherit from the parent INSERT. Dynamic anonymous definitions are
+read through their actual name while `EffectiveName` remains visible in the
+path. Cycles, excessive depth, layouts, xrefs, and dimension blocks are skipped
+with structured statistics or warnings.
+
+```text
+compute_effective_area(
+  expand_blocks=True,
+  layers=["STRUCT"],
+  exclude_blocks=["*TITLE*"],
+  unit_to_meters=0.001
+)
+```
+
+The result includes `raw_sum_area` and, with `best-cad-mcp[geometry]` installed,
+`effective_union_area` plus `overlap_area`. The union is position-aware: repeated
+inserts at different locations stay distinct, while coincident model-space and
+block geometry is counted once. Closed polylines (including bulges), circles,
+full ellipses, and hatch loops are sampled with `chord_tolerance`; areas are
+reported in the WCS XY projection. The default `expand_blocks=False` preserves
+existing top-level query behavior.
+
 ### Tool profiles
 
 The shipped client configs and examples recommend `core` because it keeps tool
@@ -217,9 +252,9 @@ backward compatibility.
 
 | Profile | Tools | Intended use |
 | --- | ---: | --- |
-| `lean` | 116 | Smallest dependable surface for common drawing and inspection tasks |
-| `core` | 213 | Recommended default for full guarded CAD workflows |
-| `full` | 324 | Every registered tool, including specialized and legacy operations |
+| `lean` | 118 | Smallest dependable surface for common drawing and inspection tasks |
+| `core` | 215 | Recommended default for full guarded CAD workflows |
+| `full` | 326 | Every registered tool, including specialized and legacy operations |
 
 Select a profile with `CAD_MCP_TOOL_PROFILE=lean|core|full`. Fine-grained
 allow/deny controls are also available through
@@ -421,7 +456,7 @@ git clone https://github.com/LokmenoWer/best-cad-mcp.git
 cd best-cad-mcp
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev,visual]"
+python -m pip install -e ".[dev,visual,geometry]"
 python -m pytest -q -m "not autocad_com"
 ```
 

@@ -266,6 +266,61 @@ def highlight_query_results(sql_query: str, color: int = 1) -> str:
         return f"查询并高亮失败: {e}"
 
 
+def get_effective_entities(expand_blocks: bool = False,
+                           layers: Optional[List[str]] = None,
+                           exclude_blocks: Optional[List[str]] = None,
+                           handles: Optional[List[str]] = None,
+                           max_depth: int = 8, max_entities: int = 5000,
+                           chord_tolerance: float = 0.1) -> Dict[str, Any]:
+    """Return top-level or read-only recursively expanded entities with WCS paths."""
+    return ctrl.get_effective_entities(
+        expand_blocks=expand_blocks,
+        layers=layers,
+        exclude_blocks=exclude_blocks,
+        handles=handles,
+        max_depth=max_depth,
+        max_entities=max_entities,
+        chord_tolerance=chord_tolerance,
+    )
+
+
+def compute_effective_area(expand_blocks: bool = False,
+                           layers: Optional[List[str]] = None,
+                           exclude_blocks: Optional[List[str]] = None,
+                           handles: Optional[List[str]] = None,
+                           max_depth: int = 8, max_entities: int = 5000,
+                           chord_tolerance: float = 0.1,
+                           unit_to_meters: Optional[float] = None) -> Dict[str, Any]:
+    """Compute raw and overlap-free WCS XY area without modifying the drawing."""
+    from src.cad_block_geometry import summarize_area
+    result = ctrl.get_effective_entities(
+        expand_blocks=expand_blocks,
+        layers=layers,
+        exclude_blocks=exclude_blocks,
+        handles=handles,
+        max_depth=max_depth,
+        max_entities=max_entities,
+        chord_tolerance=chord_tolerance,
+    )
+    if not result.get("success", False):
+        return result
+    try:
+        area = summarize_area(result.get("entities", []), unit_to_meters=unit_to_meters)
+    except ValueError as exc:
+        return {"success": False, "message": str(exc)}
+    return {
+        "success": True,
+        "expand_blocks": expand_blocks,
+        "entity_count": len(result.get("entities", [])),
+        "stats": result.get("stats", {}),
+        "truncated": result.get("truncated", False),
+        "warnings": result.get("warnings", []) + area.pop("warnings", []),
+        "errors": result.get("errors", []),
+        "chord_tolerance": chord_tolerance,
+        **area,
+    }
+
+
 def get_entity_statistics() -> str:
     """获取当前图纸的实体统计信息（从数据库）。"""
     type_stats = db.get_type_stats()

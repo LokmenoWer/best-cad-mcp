@@ -1,7 +1,7 @@
 """
 CAD MCP Server — Comprehensive AutoCAD 2020+ MCP Server.
 
-Registers 324 tools covering:
+Registers 326 tools covering:
   - All drawing primitives (line, circle, arc, ellipse, spline, polyline, polygon, etc.)
   - Complete entity editing (move, rotate, copy, delete, mirror, scale, offset, array, explode)
   - Full layer management (CRUD, freeze/thaw, lock/unlock, isolate)
@@ -3118,6 +3118,79 @@ def highlight_query_results(ctx: Context, sql_query: str,
         color:     高亮颜色 (1-6)
     """
     return query_tools.highlight_query_results(sql_query, color)
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+    ),
+)
+def get_effective_entities(ctx: Context, expand_blocks: bool = False,
+                           layers: Optional[List[str]] = None,
+                           exclude_blocks: Optional[List[str]] = None,
+                           handles: Optional[List[str]] = None,
+                           max_depth: int = 8, max_entities: int = 5000,
+                           chord_tolerance: float = 0.1) -> Dict[str, Any]:
+    """Read entities with optional recursive, non-destructive INSERT expansion.
+
+    Virtual entities retain root_insert_handle and block_path instead of being
+    written to the handle-keyed scan database. Layer "0" and ByBlock properties
+    inherit from their parent INSERT. Layouts, xrefs, and dimension blocks are
+    skipped; exclude_blocks accepts case-insensitive names or wildcard patterns.
+
+    Args:
+        expand_blocks: Opt into recursive block expansion; default is top-level only.
+        layers: Optional effective-layer allowlist.
+        exclude_blocks: Optional block-name/effective-name wildcard exclusions.
+        handles: Optional top-level entity or root INSERT handles to inspect.
+        max_depth: Nested INSERT depth limit (0..32).
+        max_entities: Maximum returned leaf entities (0..100000).
+        chord_tolerance: Maximum curve-to-chord deviation in drawing units.
+    """
+    return query_tools.get_effective_entities(
+        expand_blocks, layers, exclude_blocks, handles,
+        max_depth, max_entities, chord_tolerance,
+    )
+
+
+@mcp.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True,
+        destructiveHint=False,
+        idempotentHint=True,
+    ),
+)
+def compute_effective_area(ctx: Context, expand_blocks: bool = False,
+                           layers: Optional[List[str]] = None,
+                           exclude_blocks: Optional[List[str]] = None,
+                           handles: Optional[List[str]] = None,
+                           max_depth: int = 8, max_entities: int = 5000,
+                           chord_tolerance: float = 0.1,
+                           unit_to_meters: Optional[float] = None) -> Dict[str, Any]:
+    """Compute raw and position-aware union area in the WCS XY projection.
+
+    Closed polylines (including bulges), circles, full ellipses, and hatch loops
+    are included. raw_sum_area always works. effective_union_area de-duplicates
+    geometric overlap and requires the optional Shapely geometry extra. Different
+    INSERT positions remain distinct. Set unit_to_meters=0.001 for millimetres to
+    also receive square-metre results. The live DWG is never exploded or changed.
+
+    Args:
+        expand_blocks: Opt into recursive block expansion; default is top-level only.
+        layers: Optional effective-layer allowlist.
+        exclude_blocks: Optional block-name/effective-name wildcard exclusions.
+        handles: Optional top-level entity or root INSERT handles to measure.
+        max_depth: Nested INSERT depth limit (0..32).
+        max_entities: Maximum leaf entities to measure (0..100000).
+        chord_tolerance: Maximum curve-to-chord deviation in drawing units.
+        unit_to_meters: Optional linear conversion from drawing units to metres.
+    """
+    return query_tools.compute_effective_area(
+        expand_blocks, layers, exclude_blocks, handles,
+        max_depth, max_entities, chord_tolerance, unit_to_meters,
+    )
 
 
 @mcp.tool()
