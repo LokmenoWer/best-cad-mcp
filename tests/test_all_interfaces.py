@@ -1708,7 +1708,7 @@ class TestToolWiring(unittest.TestCase):
         exceptions = {
             '_humanize_tool_name', '_registration_category',
             '_default_tool_description', '_project_version', '_tool_error_value',
-            '_wrap_tool_errors',
+            '_wrap_tool_errors', '_native_business_failure_result',
             '_safe_mcp_tool', '_registered_tools', '_tool_category',
             '_first_description_line', '_build_registered_tool_help',
             '_load_prompt_file', '_env_flag',
@@ -1996,7 +1996,7 @@ class TestActiveXCallShapes(unittest.TestCase):
             table.SetTextHeight.call_args_list,
             [call(1, 4.0), call(2, 3.0), call(4, 2.5)],
         )
-        table.Update.assert_called_once_with()
+        self.assertEqual(table.Update.call_count, 2)
 
     def test_export_pdf_uses_plot_to_file_not_document_export(self):
         doc = MagicMock()
@@ -2004,7 +2004,8 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller = self._controller_with_doc(doc)
 
         with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1):
+             patch("src.cad_controller.os.path.getsize", return_value=1), \
+             patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
             result = controller.export_drawing(r"C:\tmp\out.pdf", "PDF")
 
         self.assertTrue(result["success"], result)
@@ -2020,7 +2021,8 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller = self._controller_with_doc(doc)
 
         with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1):
+             patch("src.cad_controller.os.path.getsize", return_value=1), \
+             patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
             result = controller.export_drawing(r"C:\tmp\out.pdf", "PDF")
 
         self.assertTrue(result["success"], result)
@@ -2039,6 +2041,13 @@ class TestActiveXCallShapes(unittest.TestCase):
         layout.StandardScale = 16
         layout.CustomScale = 0.5
         layout.PlotRotation = 0
+        layout.GetCustomScale.side_effect = lambda: (float(layout.CustomScale), 1.0)
+        layout.SetCustomScale.side_effect = (
+            lambda numerator, denominator: setattr(
+                layout, "CustomScale", float(numerator) / float(denominator)
+            )
+        )
+        layout.GetWindowToPlot.return_value = ((10.0, 10.0), (110.0, 110.0))
         layout.GetCanonicalMediaNames.return_value = [
             "ISO_A3_(297.00_x_420.00_MM)",
             "ISO_full_bleed_A3_(420.00_x_297.00_MM)",
@@ -2063,7 +2072,8 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller = self._controller_with_doc(doc)
 
         with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1):
+             patch("src.cad_controller.os.path.getsize", return_value=1), \
+             patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
             result = controller.export_drawing(
                 r"C:\tmp\out.pdf",
                 "PDF",
@@ -2079,14 +2089,14 @@ class TestActiveXCallShapes(unittest.TestCase):
         self.assertEqual(len(plotted), 1)
         self.assertEqual(
             plotted[0]["media"],
-            "ISO_full_bleed_A3_(420.00_x_297.00_MM)",
+            "ISO_A3_(297.00_x_420.00_MM)",
         )
         self.assertEqual(plotted[0]["plot_type"], 4)
-        self.assertFalse(plotted[0]["center"])
+        self.assertTrue(plotted[0]["center"])
         self.assertFalse(plotted[0]["use_standard_scale"])
         self.assertEqual(plotted[0]["custom_scale"], 1.0)
-        self.assertEqual(plotted[0]["rotation"], 0)
-        window_args = layout.SetWindowToPlot.call_args.args
+        self.assertEqual(plotted[0]["rotation"], 1)
+        window_args = layout.SetWindowToPlot.call_args_list[0].args
         actual_window = [
             list(getattr(value, "value", value))
             for value in window_args

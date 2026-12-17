@@ -436,6 +436,19 @@ finally {
     return None
 
 
+def _pillow_capability() -> Dict[str, Any]:
+    try:
+        import PIL
+        from PIL import Image
+
+        # Prove the module used by raster operations is importable, not merely
+        # that a same-named package happens to exist on disk.
+        getattr(Image, "open")
+        return {"available": True, "version": getattr(PIL, "__version__", "unknown"), "error": ""}
+    except Exception as exc:
+        return {"available": False, "version": "", "error": f"{type(exc).__name__}: {exc}"}
+
+
 def _image_size(filepath: str) -> Tuple[int, int]:
     suffix = Path(filepath).suffix.lower()
     if suffix == ".bmp":
@@ -1416,11 +1429,16 @@ def create_overlay_artifact(clean_image_path: str,
         # SVG is a useful human/record artifact but NO VLM API accepts SVG as
         # image input. Emit it, but flag clearly that it must not be sent to a
         # VLM; coordinate grounding still works via ground_vlm_region.
+        pillow = _pillow_capability()
+        reason = (
+            f"Pillow import failed ({pillow['error']})"
+            if not pillow["available"]
+            else f"Pillow {pillow['version']} is available, but the source is not a readable supported raster"
+        )
         artifact_warnings = [
-            "Raster overlay unavailable (Pillow not installed or source is not a raster image); "
-            "wrote an SVG overlay for human review only. Do NOT send the SVG to a VLM API — "
-            "install Pillow for a PNG overlay, or use ground_vlm_region / map_pixel_region_to_world_bbox "
-            "for coordinate-based grounding without an overlay image."
+            f"Raster overlay unavailable: {reason}; wrote an SVG overlay for human review only. "
+            "Do NOT send the SVG to a VLM API; use ground_vlm_region or "
+            "map_pixel_region_to_world_bbox for coordinate grounding."
         ]
         overlay_path = _write_svg_overlay(path, image_width, image_height, items, warnings=artifact_warnings, overlay_style=style)
 
@@ -1555,6 +1573,7 @@ def get_current_view_context(filepath: Optional[str] = None,
         view = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
         if not isinstance(view, dict) or view.get("error"):
             raise ValueError(view.get("error") if isinstance(view, dict) else "invalid view payload")
+        view_source = "current_autocad_view"
         try:
             info = json.loads(file_tools.get_document_info())
         except Exception:
@@ -1563,11 +1582,13 @@ def get_current_view_context(filepath: Optional[str] = None,
     except Exception as exc:
         view = {"center": [0, 0, 0], "height": 100, "width": 160, "target": [0, 0, 0], "direction": [0, 0, 1]}
         active_space = "model"
+        view_source = "default_fallback"
         warnings.append(f"Could not read current AutoCAD view; used default mapping view: {exc}")
 
     image_width, image_height = image_size or (_image_size(filepath) if filepath else DEFAULT_IMAGE_SIZE)
     context = {
         "space": "paper" if active_space in {"paper", "1"} else "model",
+        "view_source": view_source,
         "ucs": view.get("ucs") or {},
         "view": {
             "target": view.get("target") or view.get("center") or [0, 0, 0],
@@ -1616,22 +1637,44 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
 
     warnings: List[str] = []
     export_message = ""
+    cad_export_attempted = False
+    cad_export_failed = False
+    pillow = _pillow_capability()
     try:
         from src.cad_tools import file_tools
 
         if getattr(file_tools.ctrl, "has_document", False):
+            cad_export_attempted = True
+            # A failed export must never turn an artifact from an earlier run
+            # into fresh visual evidence. The exporter replaces these outputs.
+            stale_paths = [path]
+            if path.suffix.lower() == ".wmf":
+                stale_paths.append(path.with_suffix(".png"))
+            for stale_path in dict.fromkeys(stale_paths):
+                if stale_path.exists():
+                    stale_path.unlink()
             export_message = file_tools.export_view_image(str(path))
+            cad_export_failed = bool(re.search(
+                r"(^\s*ERROR\b|\bfailed\b|\bfailure\b|失败|错误)",
+                str(export_message), re.IGNORECASE,
+            ))
+            if cad_export_failed:
+                warnings.append(f"CAD view export reported failure: {export_message}")
         else:
             warnings.append("AutoCAD controller has no active document; skipped live view export and used metadata-only mapping.")
     except Exception as exc:
+        cad_export_failed = cad_export_attempted
         warnings.append(f"View export failed or AutoCAD is unavailable: {exc}")
+
+    cad_file_exists = path.is_file() and path.stat().st_size > 0
+    cad_artifact_available = cad_file_exists and not cad_export_failed
 
     # Attempt WMF→PNG conversion so VLMs can receive a raster image.
     # Overlay, tile, and coordinate mapping all use the raster path when available.
     raster_path = path
     vlm_ready = False
     vlm_blocked_reason = ""
-    if path.suffix.lower() == ".wmf" and path.exists():
+    if path.suffix.lower() == ".wmf" and cad_artifact_available:
         converted = _try_convert_wmf_to_raster(path)
         if converted:
             raster_path = converted
@@ -1649,7 +1692,7 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
                 "map_pixel_region_to_world_bbox) still works without a VLM-readable image."
             )
     elif path.suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}:
-        vlm_ready = path.exists()
+        vlm_ready = cad_artifact_available
         if not vlm_ready:
             vlm_blocked_reason = f"Expected raster image was not produced at {path}."
 
@@ -1678,11 +1721,13 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     warnings.extend(context.get("warnings", []))
     scanned_extent = _scanned_entity_extent(db)
     mapping_view_source = "current_autocad_view"
-    if path.suffix.lower() == ".wmf" and scanned_extent:
-        # Document.Export(..., "WMF", selection_set) fits the selected entity
-        # extents into a frame with a small proportional margin.  The previous
-        # generic 8% viewport padding caused the large radial VLM offset; zero
-        # padding still leaves a 3-4 px residual at README resolution.
+    if (
+        path.suffix.lower() == ".wmf" and scanned_extent
+        and context.get("view_source") == "default_fallback"
+    ):
+        # Metadata-only snapshots have no viewport transform. In that fallback
+        # only, calibrate from scanned extents. A real WMF export captures the
+        # current viewport, so replacing its transform shifts every overlay.
         wmf_extent = _expand_extent_proportionally(
             scanned_extent,
             AUTOCAD_WMF_SELECTION_FRAME_PADDING_RATIO,
@@ -1787,6 +1832,36 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         )
         warnings.extend(tile_index.get("warnings", []))
 
+    raster_suffixes = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
+    requested_raster = path.suffix.lower() in raster_suffixes
+    cad_export_status = (
+        "success" if cad_export_attempted and cad_artifact_available
+        else "existing_artifact" if cad_file_exists and not cad_export_attempted
+        else "failed" if cad_export_attempted
+        else "not_run"
+    )
+    rasterization_status = "success" if vlm_ready else "failed"
+    overlay_status = (
+        "not_requested" if not include_overlay
+        else "success" if overlay_vlm_ready
+        else "degraded"
+    )
+    transform_confidence = (
+        "low" if image_size_source.startswith("estimated") or image_size_source == "default_fallback"
+        else "normal"
+    )
+    mapping_status = "degraded" if transform_confidence == "low" else "success"
+    overall_status = (
+        "failed" if cad_export_attempted and not cad_artifact_available
+        else "ready" if vlm_ready and mapping_status == "success" and overlay_status != "degraded"
+        else "degraded"
+    )
+    stages = {
+        "cad_export": {"status": cad_export_status, "path": str(path), "message": export_message},
+        "rasterization": {"status": rasterization_status, "path": str(raster_path) if vlm_ready else ""},
+        "overlay": {"status": overlay_status, "path": overlay_path},
+        "mapping": {"status": mapping_status, "transform_confidence": transform_confidence},
+    }
     snapshot = {
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "grounding_geometry_version": GROUNDING_GEOMETRY_VERSION,
@@ -1798,7 +1873,11 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         "vlm_blocked_reason": vlm_blocked_reason,
         "vlm_image_path": str(raster_path) if vlm_ready else "",
         "image_size_source": image_size_source,
-        "transform_confidence": "low" if image_size_source.startswith("estimated") or image_size_source == "default_fallback" else "normal",
+        "transform_confidence": transform_confidence,
+        "status": overall_status,
+        "visual_evidence_generated": bool(vlm_ready and raster_path.is_file()),
+        "stages": stages,
+        "pillow": pillow,
         "overlay_image_path": overlay_path,
         "overlay_vlm_ready": overlay_vlm_ready,
         "context_json_path": "",
@@ -1843,9 +1922,16 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     next_tools = ["get_snapshot_image", "ground_vlm_region", "ground_vlm_overlay_id", "get_visible_entities_in_view", "explain_entity"]
     if not vlm_ready:
         next_tools = ["check_runtime_environment"] + next_tools
+    if (requested_raster and not vlm_ready) or (cad_export_attempted and not cad_artifact_available):
+        return error_result(
+            "View image export did not produce the requested raster image." + readiness,
+            data={"snapshot": snapshot, "status": "failed", "stages": stages},
+            warnings=sorted(set(warnings)),
+            next_tools=next_tools,
+        )
     return ok_result(
-        "Exported view image mapping snapshot." + readiness,
-        data={"snapshot": snapshot},
+        f"Exported view mapping snapshot with status={overall_status}." + readiness,
+        data={"snapshot": snapshot, "status": overall_status, "stages": stages},
         handles=visible_handles,
         warnings=sorted(set(warnings)),
         next_tools=next_tools,

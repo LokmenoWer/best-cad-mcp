@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import re
+import time
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+
+from src.com_errors import classify_com_error
 
 from .result import ToolResult, error_result, ok_result
 
@@ -481,6 +484,45 @@ def _transaction_rollback(enabled: bool) -> Dict[str, Any]:
         return {"enabled": True, "ok": False, "message": f"rollback failed: {exc}"}
 
 
+class PlanStepCOMError(RuntimeError):
+    def __init__(self, message: str, classification: Dict[str, Any],
+                 attempts: List[Dict[str, Any]]):
+        super().__init__(message)
+        self.classification = classification
+        self.attempts = attempts
+
+
+def _invoke_plan_step(fn: Callable[..., Any], args: Dict[str, Any]) -> Tuple[Any, Dict[str, Any]]:
+    attempts: List[Dict[str, Any]] = []
+    for attempt in range(2):
+        try:
+            result = fn(**args)
+            failure = tool_result_failure_message(result)
+            classification = classify_com_error(failure) if failure else None
+            attempts.append({
+                "attempt": attempt + 1,
+                "error": classification,
+            })
+            if failure and classification and classification["retryable"] and attempt == 0:
+                time.sleep(0.5)
+                continue
+            return result, {
+                "attempts": attempts,
+                "attempt_count": attempt + 1,
+                "retried": attempt > 0,
+            }
+        except PlanStepCOMError:
+            raise
+        except Exception as exc:
+            classification = classify_com_error(exc)
+            attempts.append({"attempt": attempt + 1, "error": classification})
+            if attempt == 0 and classification["retryable"]:
+                time.sleep(0.5)
+                continue
+            raise PlanStepCOMError(str(exc), classification, attempts) from exc
+    raise RuntimeError("unreachable CADPlan retry state")
+
+
 def execute_cad_plan(plan: Dict[str, Any],
                      allow_modify: bool = False,
                      transactional: bool = True,
@@ -511,6 +553,8 @@ def execute_cad_plan(plan: Dict[str, Any],
         transaction_status["warning"] = "Execution will continue without a confirmed AutoCAD undo mark."
     failed_step = None
     failed_result = None
+    failed_com_error: Optional[Dict[str, Any]] = None
+    com_retry: Optional[Dict[str, Any]] = None
     rollback_status: Optional[Dict[str, Any]] = None
     try:
         for index, step in enumerate(normalized["steps"]):
@@ -521,10 +565,11 @@ def execute_cad_plan(plan: Dict[str, Any],
             args, unresolved = _resolve_value(step.get("args", {}) or {}, state, allow_future=False)
             if unresolved:
                 raise RuntimeError(f"Unresolved variables at step {step.get('step_id')}: {unresolved}")
-            result = fn(**args)
+            result, com_retry = _invoke_plan_step(fn, args)
             failure_message = tool_result_failure_message(result)
             if failure_message:
                 failed_result = result
+                failed_com_error = classify_com_error(failure_message)
                 raise RuntimeError(
                     f"{op} returned failure: {_compact_failure_message(failure_message)}"
                 )
@@ -543,9 +588,19 @@ def execute_cad_plan(plan: Dict[str, Any],
                 "result": result,
                 "outputs": output,
                 "postconditions": step_postconditions,
+                "com_retry": com_retry,
             })
     except Exception as exc:
         failed_step = step if "step" in locals() else None
+        if isinstance(exc, PlanStepCOMError):
+            failed_com_error = exc.classification
+            com_retry = {
+                "attempts": exc.attempts,
+                "attempt_count": len(exc.attempts),
+                "retried": len(exc.attempts) > 1,
+            }
+        elif failed_com_error is None:
+            failed_com_error = classify_com_error(exc)
         if rollback_on_error:
             rollback_status = _transaction_rollback(transactional)
         return error_result(
@@ -555,6 +610,8 @@ def execute_cad_plan(plan: Dict[str, Any],
                 "completed_steps": results,
                 "failed_step": failed_step,
                 "failed_result": failed_result,
+                "com_error": failed_com_error,
+                "com_retry": com_retry,
                 "rollback_status": rollback_status,
                 "transaction_status": transaction_status,
                 "postconditions": postcondition_results,

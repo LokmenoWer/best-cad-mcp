@@ -57,14 +57,26 @@ def save_drawing(filepath: Optional[str] = None) -> str:
     return f"保存失败: {r['message']}"
 
 
-def close_drawing(save: bool = False) -> str:
-    """关闭当前图纸。
+def close_drawing(save: bool = False, filepath: Optional[str] = None) -> str:
+    """关闭当前图纸，或按完整路径关闭一个指定的只读/普通文档。"""
+    r = ctrl.close_drawing(save, filepath=filepath)
+    return format_success(
+        r["message"],
+        closed_document=r.get("closed_document"),
+        remaining_document_count=r.get("remaining_document_count"),
+    ) if r.get("success") else f"关闭图纸失败: {r['message']}"
 
-    Args:
-        save: 关闭前是否保存
-    """
-    r = ctrl.close_drawing(save)
-    return r["message"]
+
+def list_open_documents() -> str:
+    """枚举 AutoCAD 实际打开的所有文档，含完整路径、只读和活动状态。"""
+    import json
+    return json.dumps(ctrl.list_open_documents(), ensure_ascii=False, indent=2, default=str)
+
+
+def get_drawing_lock_status(filepath: str) -> str:
+    """返回指定文件的 AutoCAD 打开状态、DWL 证据及 Windows 占用状态。"""
+    import json
+    return json.dumps(ctrl.get_drawing_lock_status(filepath), ensure_ascii=False, indent=2, default=str)
 
 
 def draw_line(start_x: float, start_y: float, end_x: float, end_y: float,

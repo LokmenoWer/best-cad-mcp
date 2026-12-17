@@ -112,6 +112,14 @@ def test_wmf_selection_export_mapping_uses_calibrated_frame_margin(
         lambda path: png_path,
     )
     monkeypatch.setattr(view_grounding, "_image_size", lambda path: (400, 200))
+    monkeypatch.setattr(
+        view_grounding, "get_current_view_context",
+        lambda *args, **kwargs: {
+            "view": {"center": [0, 0, 0], "height": 100, "width": 160, "direction": [0, 0, 1]},
+            "view_source": "default_fallback", "ucs": {}, "viewport": {},
+            "warnings": [], "limitations": [],
+        },
+    )
 
     snapshot = export_view_image_with_mapping(
         filepath=str(wmf_path),
@@ -134,6 +142,40 @@ def test_wmf_selection_export_mapping_uses_calibrated_frame_margin(
         398.511166,
         199.255583,
     ]
+
+
+def test_wmf_live_viewport_transform_takes_precedence_over_scanned_extents(tmp_path, monkeypatch):
+    db = make_db(tmp_path)
+    db.upsert_entity(
+        "FRAME", "Polyline", "AcDbPolyline",
+        geometry={"vertices": [[0, 0, 0], [200, 0, 0], [200, 100, 0], [0, 100, 0]]},
+        bbox=(0, 0, 200, 100),
+    )
+    wmf_path = tmp_path / "live-view.wmf"
+    png_path = tmp_path / "live-view.png"
+    wmf_path.write_bytes(b"wmf")
+    png_path.write_bytes(b"png")
+    monkeypatch.setattr(view_grounding, "_try_convert_wmf_to_raster", lambda path: png_path)
+    monkeypatch.setattr(view_grounding, "_image_size", lambda path: (400, 200))
+    monkeypatch.setattr(
+        view_grounding, "get_current_view_context",
+        lambda *args, **kwargs: {
+            "view": {
+                "center": [100, 50, 0], "target": [100, 50, 0],
+                "height": 100, "width": 200, "direction": [0, 0, 1],
+            },
+            "view_source": "current_autocad_view", "ucs": {}, "viewport": {},
+            "warnings": [], "limitations": [],
+        },
+    )
+
+    snapshot = export_view_image_with_mapping(
+        filepath=str(wmf_path), include_overlay=False,
+        include_entity_bboxes=True, database=db,
+    )["data"]["snapshot"]
+
+    assert snapshot["mapping_view_source"] == "current_autocad_view"
+    assert snapshot["entity_screen_bboxes"]["FRAME"] == [0.0, 0.0, 400.0, 200.0]
 
 
 def test_export_includes_som_primitive_overlay_and_tile_index(tmp_path, monkeypatch):

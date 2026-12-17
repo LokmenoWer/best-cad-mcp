@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import types
+from unittest.mock import MagicMock
+
+import pytest
+
+
+# Interface tests intentionally exercise every tool. Production defaults to core;
+# profile-specific tests override this variable explicitly.
+os.environ.setdefault("CAD_MCP_TOOL_PROFILE", "full")
 
 
 def _ensure_windows_com_stubs() -> None:
@@ -31,3 +40,31 @@ def _ensure_windows_com_stubs() -> None:
 
 
 _ensure_windows_com_stubs()
+
+
+@pytest.fixture(autouse=True)
+def _isolate_non_live_tests_from_real_autocad(request):
+    """Keep the offline suite deterministic when AutoCAD is actually running."""
+    if request.node.get_closest_marker("autocad_com"):
+        yield
+        return
+    from src.cad_controller import get_controller
+
+    controller = get_controller()
+    previous = (
+        getattr(controller, "acad", None), getattr(controller, "doc", None),
+        getattr(controller, "last_com_error", None),
+    )
+    mock_has_document = None
+    if isinstance(controller, MagicMock):
+        mock_has_document = controller.has_document
+        controller.has_document = False
+    controller.acad = None
+    controller.doc = None
+    controller.last_com_error = None
+    try:
+        yield
+    finally:
+        controller.acad, controller.doc, controller.last_com_error = previous
+        if mock_has_document is not None:
+            controller.has_document = mock_has_document

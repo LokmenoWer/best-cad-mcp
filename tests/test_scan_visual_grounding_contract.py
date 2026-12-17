@@ -242,12 +242,16 @@ def test_query_scan_persists_paths_for_export_and_region_grounding(
         "ccw", "cw"
     }
 
-    exported = export_view_image_with_mapping(
-        filepath=str(tmp_path / "scan-contract.wmf"),
-        include_overlay=True,
-        overlay_granularity="both",
-        database=database,
-    )
+    with (
+        patch("src.cad_tools.file_tools.ctrl", MagicMock(has_document=False)),
+        patch("src.cad_tools.view_tools.ctrl", MagicMock(has_document=False)),
+    ):
+        exported = export_view_image_with_mapping(
+            filepath=str(tmp_path / "scan-contract.wmf"),
+            include_overlay=True,
+            overlay_granularity="both",
+            database=database,
+        )
 
     assert exported["ok"], exported
     snapshot = exported["data"]["snapshot"]
