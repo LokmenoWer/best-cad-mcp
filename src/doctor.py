@@ -6,7 +6,11 @@ import argparse
 import json
 from typing import Any, Dict, List
 
-from src.cad_tools import utility_tools
+from src.console import configure_utf8_stdio
+
+configure_utf8_stdio()
+
+from src.cad_tools import utility_tools  # noqa: E402
 
 
 def _format_check(check: Dict[str, Any]) -> str:

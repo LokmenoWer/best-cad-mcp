@@ -8,7 +8,8 @@ db = get_database()
 
 
 def create_layer(name: str, color: int = 7,
-                 linetype: str = "Continuous") -> str:
+                 linetype: str = "Continuous",
+                 lineweight: int | None = None) -> str:
     """创建新图层或修改已有图层的颜色。
 
     Args:
@@ -16,7 +17,11 @@ def create_layer(name: str, color: int = 7,
         color:    颜色索引 (1=红, 2=黄, 3=绿, 4=青, 5=蓝, 6=洋红, 7=白/黑)
         linetype: 线型名称 (Continuous, Dashed, Center, Hidden, etc.)
     """
-    r = ctrl.create_layer(name, color, linetype)
+    r = (
+        ctrl.create_layer(name, color, linetype)
+        if lineweight is None
+        else ctrl.create_layer(name, color, linetype, lineweight=lineweight)
+    )
     if r["success"]:
         color_note = ""
         if r.get("color_set") is False:
@@ -24,7 +29,9 @@ def create_layer(name: str, color: int = 7,
         if r.get("existing"):
             return f"图层 '{name}' 已存在{color_note}"
         return format_success(f"已创建图层 '{name}'{color_note}",
-                              color=color, linetype=linetype)
+                              color=color, linetype=linetype,
+                              lineweight=r.get("lineweight"),
+                              lineweight_mode=r.get("lineweight_mode"))
     return f"创建图层失败: {r['message']}"
 
 

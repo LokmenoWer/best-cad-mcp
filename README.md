@@ -236,9 +236,9 @@ backward compatibility.
 
 | Profile | Tools | Intended use |
 | --- | ---: | --- |
-| `lean` | 118 | Smallest dependable surface for common drawing and inspection tasks |
-| `core` | 215 | Recommended default for full guarded CAD workflows |
-| `full` | 326 | Every registered tool, including specialized and legacy operations |
+| `lean` | 120 | Smallest dependable surface for common drawing and inspection tasks |
+| `core` | 217 | Recommended default for full guarded CAD workflows |
+| `full` | 328 | Every registered tool, including specialized and legacy operations |
 
 Select a profile with `CAD_MCP_TOOL_PROFILE=lean|core|full`. Fine-grained
 allow/deny controls are also available through

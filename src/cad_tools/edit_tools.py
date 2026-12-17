@@ -269,16 +269,30 @@ def set_entity_properties(handle: str,
         # Update database
         ent = db.get_entity(handle)
         if ent:
-            for key, val in r.get("changed", {}).items():
-                if key in ent:
-                    ent[key] = val
+            properties = dict(ent.get("properties") or {})
+            native = r.get("native_readback") or {}
+            for key, val in native.items():
+                properties[key] = val
+            bbox = None
+            if all(ent.get(key) is not None for key in (
+                "bbox_min_x", "bbox_min_y", "bbox_max_x", "bbox_max_y"
+            )):
+                bbox = tuple(ent[key] for key in (
+                    "bbox_min_x", "bbox_min_y", "bbox_max_x", "bbox_max_y"
+                ))
             db.upsert_entity(handle, ent["name"], ent["type"],
-                             layer=ent.get("layer","0"),
-                             color=ent.get("color",256),
-                             linetype=ent.get("linetype","ByLayer"),
-                             properties=ent.get("properties") or {},
-                             geometry=ent.get("geometry",{}))
-    return r["message"]
+                             layer=native.get("layer", ent.get("layer", "0")),
+                             color=native.get("color", ent.get("color", 256)),
+                             linetype=native.get("linetype", ent.get("linetype", "ByLayer")),
+                             lineweight=native.get("lineweight", ent.get("lineweight")),
+                             properties=properties,
+                             geometry=ent.get("geometry", {}), bbox=bbox)
+    if r.get("success"):
+        return format_success(
+            r["message"], handle=handle, changed=r.get("changed"),
+            native_readback=r.get("native_readback"),
+        )
+    return f"ERROR: {r['message']}"
 
 
 def get_entity_properties(handle: str) -> str:

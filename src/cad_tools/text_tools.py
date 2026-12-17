@@ -121,7 +121,16 @@ def add_leader(points: List[Any], annotation: Optional[str] = None,
 
 
 def add_mleader(text: str, points: List[Any],
-                layer: Optional[str] = None) -> str:
+                layer: Optional[str] = None,
+                text_height: Optional[float] = None,
+                arrow_type: Optional[int] = None,
+                arrow_size: Optional[float] = None,
+                attachment_side: Optional[str] = None,
+                attachment_type: Optional[int] = None,
+                landing_length: Optional[float] = None,
+                text_direction: Optional[Any] = None,
+                text_rotation_deg: Optional[float] = None,
+                style_name: Optional[str] = None) -> str:
     """绘制多重引线（带文字内容）。
 
     Args:
@@ -138,11 +147,27 @@ def add_mleader(text: str, points: List[Any],
     if layer:
         ctrl.create_layer(layer)
         ctrl.set_current_layer(layer)
-    ml = ctrl.add_mleader(text, pts)
+    options = {
+        "text_height": text_height, "arrow_type": arrow_type,
+        "arrow_size": arrow_size, "attachment_side": attachment_side,
+        "attachment_type": attachment_type, "landing_length": landing_length,
+        "text_direction": text_direction, "text_rotation_deg": text_rotation_deg,
+        "style_name": style_name,
+    }
+    ml = ctrl.add_mleader(
+        text, pts, **{name: value for name, value in options.items() if value is not None}
+    )
     handle, error = _extract_handle_or_error(ml, "绘制多重引线")
     if error:
-        return error
-    return format_success(f"已绘制多重引线 '{text}'", handle=handle)
+        return f"ERROR: {error}"
+    bbox = ctrl.get_bounding_box(handle)
+    if not bbox.get("success"):
+        return f"ERROR: 多重引线已创建但包围盒读取失败: {bbox.get('message', bbox)}"
+    return format_success(
+        f"已绘制多重引线 '{text}'", handle=handle, bbox=bbox.get("bbox"),
+        width=bbox.get("width"), height=bbox.get("height"),
+        next_tools="get_bounding_box",
+    )
 
 
 def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
@@ -165,12 +190,22 @@ def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
         ctrl.set_current_layer(layer)
     table = ctrl.add_table((insert_x, insert_y, insert_z), rows, columns,
                            row_height, column_width)
-    return format_success(f"已插入 {rows}×{columns} 表格",
-                          handle=table.Handle)
+    handle = str(table.Handle)
+    layout = ctrl.get_table_layout(handle, check_collisions=True)
+    if not layout.get("success"):
+        return f"ERROR: 表格已创建但布局读取失败: {layout.get('message', layout)}"
+    return format_success(
+        f"已插入 {rows}×{columns} 表格", handle=handle,
+        actual_row_heights=layout.get("actual_row_heights"),
+        bbox=layout.get("bbox"), collision_count=layout.get("collision_count"),
+        collisions=layout.get("collisions"),
+    )
 
 
 def edit_table_cell(table_handle: str, row: int, col: int,
-                    text: str) -> str:
+                    text: str, auto_row_height: Optional[bool] = None,
+                    minimum_row_height: Optional[float] = None,
+                    check_collisions: bool = True) -> str:
     """编辑表格中指定单元格的文字。
 
     Args:
@@ -179,16 +214,18 @@ def edit_table_cell(table_handle: str, row: int, col: int,
         col:          列号（从0开始）
         text:         要设置的文字
     """
-    try:
-        ctrl._ensure_connected()
-        if not ctrl.has_document:
-            return "??: ??????"
-        ctrl.doc = ctrl.acad.ActiveDocument
-        ent = ctrl.doc.HandleToObject(table_handle)
-        ent.SetCellValue(row, col, text)
-        return format_success(f"已设置表格[{row},{col}] = '{text}'")
-    except Exception as e:
-        return f"编辑表格失败: {e}"
+    result = ctrl.edit_table_cell(
+        table_handle, row, col, text, auto_row_height=auto_row_height,
+        minimum_row_height=minimum_row_height, check_collisions=check_collisions,
+    )
+    if not result.get("success"):
+        return f"ERROR: {result.get('message', '编辑表格失败')}"
+    return format_success(
+        f"已设置表格[{row},{col}] = '{text}'", handle=table_handle,
+        actual_row_heights=result.get("actual_row_heights"),
+        bbox=result.get("bbox"), collision_count=result.get("collision_count"),
+        collisions=result.get("collisions"),
+    )
 
 
 def format_table(table_handle: str,
@@ -196,7 +233,12 @@ def format_table(table_handle: str,
                  row_heights: Optional[List[float]] = None,
                  title_text_height: Optional[float] = None,
                  header_text_height: Optional[float] = None,
-                 data_text_height: Optional[float] = None) -> str:
+                 data_text_height: Optional[float] = None,
+                 auto_row_height: Optional[bool] = None,
+                 minimum_row_height: Optional[float] = None,
+                 cell_margin_horizontal: Optional[float] = None,
+                 cell_margin_vertical: Optional[float] = None,
+                 check_collisions: bool = True) -> str:
     """Format an existing table by handle without recreating its contents."""
     result = ctrl.format_table(
         table_handle,
@@ -205,12 +247,22 @@ def format_table(table_handle: str,
         title_text_height=title_text_height,
         header_text_height=header_text_height,
         data_text_height=data_text_height,
+        auto_row_height=auto_row_height,
+        minimum_row_height=minimum_row_height,
+        cell_margin_horizontal=cell_margin_horizontal,
+        cell_margin_vertical=cell_margin_vertical,
+        check_collisions=check_collisions,
     )
     if not result.get("success"):
-        return result.get("message", "Failed to format table.")
+        return f"ERROR: {result.get('message', 'Failed to format table.')}"
     return format_success(
         f"Formatted table {table_handle}",
         handle=table_handle,
+        actual_row_heights=result.get("actual_row_heights"),
+        actual_column_widths=result.get("actual_column_widths"),
+        row_height_matches=result.get("row_height_matches"),
+        bbox=result.get("bbox"), width=result.get("width"), height=result.get("height"),
+        collision_count=result.get("collision_count"), collisions=result.get("collisions"),
     )
 
 

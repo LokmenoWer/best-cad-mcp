@@ -24,6 +24,12 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from src.console import configure_utf8_stdio  # noqa: E402
+
+configure_utf8_stdio()
+
 DEMO_DIR = Path(__file__).resolve().parent
 PROMPT_PATH = DEMO_DIR / "prompt.md"
 PLAN_PATH = DEMO_DIR / "cadplans.json"

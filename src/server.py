@@ -1,7 +1,7 @@
 """
 CAD MCP Server — Comprehensive AutoCAD 2020+ MCP Server.
 
-Registers 326 tools covering:
+Registers 328 tools covering:
   - All drawing primitives (line, circle, arc, ellipse, spline, polyline, polygon, etc.)
   - Complete entity editing (move, rotate, copy, delete, mirror, scale, offset, array, explode)
   - Full layer management (CRUD, freeze/thaw, lock/unlock, isolate)
@@ -49,11 +49,16 @@ from logging.handlers import RotatingFileHandler
 import functools
 import inspect
 import uuid
+from datetime import datetime, timezone
 
 # Ensure the project root is on the path for src imports
 _project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
+
+from src.console import configure_utf8_stdio
+
+configure_utf8_stdio()
 
 from mcp.server.mcpserver import Context, Image as _MCPImage, MCPServer
 from mcp.shared.exceptions import MCPError
@@ -91,6 +96,24 @@ class _CADContextLogFilter(logging.Filter):
         return True
 
 
+class _JSONLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "timestamp": datetime.fromtimestamp(record.created, timezone.utc).isoformat(),
+            "logger": record.name,
+            "level": record.levelname,
+            "workspace_id": getattr(record, "cad_workspace_id", "-"),
+            "drawing_id": getattr(record, "cad_drawing_id", "-"),
+            "thread_id": getattr(record, "cad_thread_id", "-"),
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+        if record.stack_info:
+            payload["stack"] = self.formatStack(record.stack_info)
+        return json.dumps(payload, ensure_ascii=False, default=str)
+
+
 def _configure_logging() -> None:
     log_path = os.environ.get("CAD_MCP_LOG_PATH") or os.path.join(os.getcwd(), "cad_mcp.log")
     os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
@@ -98,11 +121,7 @@ def _configure_logging() -> None:
     backup_count = _env_int("CAD_MCP_LOG_BACKUP_COUNT", 5, 1, 100)
     level_name = os.environ.get("CAD_MCP_LOG_LEVEL", "INFO").upper()
     level = getattr(logging, level_name, logging.INFO)
-    formatter = logging.Formatter(
-        "%(asctime)s - %(name)s - %(levelname)s - "
-        "ws=%(cad_workspace_id)s drawing=%(cad_drawing_id)s "
-        "thread=%(cad_thread_id)s - %(message)s"
-    )
+    formatter = _JSONLogFormatter()
     context_filter = _CADContextLogFilter()
     handlers = [
         RotatingFileHandler(
@@ -111,7 +130,7 @@ def _configure_logging() -> None:
             backupCount=backup_count,
             encoding="utf-8",
         ),
-        logging.StreamHandler(),
+        logging.StreamHandler(sys.stderr),
     ]
     for handler in handlers:
         handler.setFormatter(formatter)
@@ -756,6 +775,24 @@ def _tool_error_value(fn, exc: Exception, call_id: str) -> Any:
     )
 
 
+def _native_business_failure_result(fn, result: Any) -> Any:
+    """Propagate structured ok=false as MCP is_error without changing direct calls."""
+    if not isinstance(result, dict) or result.get("ok") is not False:
+        return result
+    error_text = json.dumps(result, ensure_ascii=False, default=str)
+    return_annotation = inspect.signature(fn).return_annotation
+    structured = (
+        {"result": result}
+        if str(return_annotation).startswith("typing.Dict")
+        else result
+    )
+    return CallToolResult(
+        content=[TextContent(type="text", text=error_text)],
+        structured_content=structured,
+        is_error=True,
+    )
+
+
 def _wrap_tool_errors(fn):
     if inspect.iscoroutinefunction(fn):
         @functools.wraps(fn)
@@ -813,7 +850,7 @@ _raw_mcp_tool = mcp.tool
 # narrowing the surface never points an agent at a tool that is not
 # registered.
 #
-#   CAD_MCP_TOOL_PROFILE = core (recommended) | lean | full (default)
+#   CAD_MCP_TOOL_PROFILE = core (default) | lean | full
 #   CAD_MCP_TOOLS_INCLUDE = comma/space separated tool names to force on
 #   CAD_MCP_TOOLS_EXCLUDE = comma/space separated tool names to force off
 #
@@ -886,15 +923,13 @@ def _split_env_names(var_name: str) -> set:
 
 
 def _tool_profile() -> str:
-    # Code default is "full" for backward compatibility; the shipped MCP
-    # client configs (.mcp.json / .codex/config.toml) opt into "core" so the
-    # out-of-the-box client surface is curated. Override with
-    # CAD_MCP_TOOL_PROFILE.
-    profile = (os.environ.get("CAD_MCP_TOOL_PROFILE") or "full").strip().lower()
+    # Keep the code default aligned with the shipped clients: curated core for
+    # routine work; full remains an explicit compatibility choice.
+    profile = (os.environ.get("CAD_MCP_TOOL_PROFILE") or "core").strip().lower()
     if profile in {"all", "everything", "max"}:
         return "full"
     if profile not in {"core", "lean", "full"}:
-        return "full"
+        return "core"
     return profile
 
 
@@ -932,11 +967,18 @@ def _safe_mcp_tool(name=None, title=None, description=None, annotations=None,
         # controller intentionally preserves the v1 serial event-loop model.
         # Register an async facade so v2 invokes the synchronous CAD body on
         # the server event-loop thread while leaving direct Python calls sync.
-        registered = wrapped
-        if not inspect.iscoroutinefunction(wrapped):
+        if inspect.iscoroutinefunction(wrapped):
             @functools.wraps(wrapped)
             async def registered(*args, **kwargs):
-                return wrapped(*args, **kwargs)
+                outcome = await wrapped(*args, **kwargs)
+                return _native_business_failure_result(fn, outcome)
+
+            registered.__signature__ = inspect.signature(wrapped)
+        else:
+            @functools.wraps(wrapped)
+            async def registered(*args, **kwargs):
+                outcome = wrapped(*args, **kwargs)
+                return _native_business_failure_result(fn, outcome)
 
             registered.__signature__ = inspect.signature(wrapped)
 
@@ -1114,13 +1156,26 @@ def save_drawing(ctx: Context, filepath: Optional[str] = None) -> str:
 
 
 @mcp.tool()
-def close_drawing(ctx: Context, save: bool = False) -> str:
+def close_drawing(ctx: Context, save: bool = False,
+                  filepath: Optional[str] = None) -> str:
     """关闭当前图纸。
 
     Args:
         save: 关闭前是否保存
     """
-    return drawing_tools.close_drawing(save)
+    return drawing_tools.close_drawing(save, filepath=filepath)
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True))
+def list_open_documents(ctx: Context) -> str:
+    """枚举真实打开的 AutoCAD 文档及完整路径、只读和活动状态。"""
+    return drawing_tools.list_open_documents()
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True))
+def get_drawing_lock_status(ctx: Context, filepath: str) -> str:
+    """查询图纸的 AutoCAD 打开状态、DWL 证据和 Windows 文件占用。"""
+    return drawing_tools.get_drawing_lock_status(filepath)
 
 
 @mcp.tool()
@@ -2054,7 +2109,8 @@ def fillet_polyline(ctx: Context, handle: str, radius: float) -> str:
 
 @mcp.tool()
 def create_layer(ctx: Context, name: str, color: int = 7,
-                 linetype: str = "Continuous") -> str:
+                 linetype: str = "Continuous",
+                 lineweight: Optional[int] = None) -> str:
     """创建新图层或修改已有图层的颜色。
 
     图层是 CAD 组织图形的基本单位。创建图层后，绘图工具可指定 layer 参数。
@@ -2064,7 +2120,7 @@ def create_layer(ctx: Context, name: str, color: int = 7,
         color:    颜色索引 (1=红,2=黄,3=绿,4=青,5=蓝,6=洋红,7=白/黑)
         linetype: 线型名称 (Continuous, Dashed, Center, Hidden, Phantom, Divide, Border)
     """
-    return layer_tools.create_layer(name, color, linetype)
+    return layer_tools.create_layer(name, color, linetype, lineweight=lineweight)
 
 
 @mcp.tool()
@@ -2242,7 +2298,16 @@ def add_leader(ctx: Context, points: PointListInput,
 
 @mcp.tool(description=TOOL_DESCRIPTIONS["add_mleader"])
 def add_mleader(ctx: Context, text: str, points: PointListInput,
-                layer: Optional[str] = None) -> str:
+                layer: Optional[str] = None,
+                text_height: Optional[float] = None,
+                arrow_type: Optional[int] = None,
+                arrow_size: Optional[float] = None,
+                attachment_side: Optional[str] = None,
+                attachment_type: Optional[int] = None,
+                landing_length: Optional[float] = None,
+                text_direction: Optional[Any] = None,
+                text_rotation_deg: Optional[float] = None,
+                style_name: Optional[str] = None) -> str:
     """绘制多重引线（现代化的引线标注，带文字和更好的格式）。
 
     Args:
@@ -2250,7 +2315,13 @@ def add_mleader(ctx: Context, text: str, points: PointListInput,
         points: 引线顶点列表 [x1,y1,z1, x2,y2,z2, ...] 或 [[x,y,z], ...]，至少2个点
         layer:  图层名称
     """
-    return text_tools.add_mleader(text, points, layer)
+    return text_tools.add_mleader(
+        text, points, layer, text_height=text_height, arrow_type=arrow_type,
+        arrow_size=arrow_size, attachment_side=attachment_side,
+        attachment_type=attachment_type, landing_length=landing_length,
+        text_direction=text_direction, text_rotation_deg=text_rotation_deg,
+        style_name=style_name,
+    )
 
 
 @mcp.tool(description=TOOL_DESCRIPTIONS["add_table"])
@@ -2278,7 +2349,10 @@ def add_table(ctx: Context, insert_x: float, insert_y: float,
 
 @mcp.tool()
 def edit_table_cell(ctx: Context, table_handle: str, row: int,
-                    col: int, text: str) -> str:
+                    col: int, text: str,
+                    auto_row_height: Optional[bool] = None,
+                    minimum_row_height: Optional[float] = None,
+                    check_collisions: bool = True) -> str:
     """编辑表格中指定单元格的文字内容。
 
     Args:
@@ -2287,7 +2361,10 @@ def edit_table_cell(ctx: Context, table_handle: str, row: int,
         col:          列号（从0开始计数）
         text:         要设置的文字内容
     """
-    return text_tools.edit_table_cell(table_handle, row, col, text)
+    return text_tools.edit_table_cell(
+        table_handle, row, col, text, auto_row_height=auto_row_height,
+        minimum_row_height=minimum_row_height, check_collisions=check_collisions,
+    )
 
 
 @mcp.tool()
@@ -2296,8 +2373,13 @@ def format_table(ctx: Context, table_handle: str,
                  row_heights: Optional[List[float]] = None,
                  title_text_height: Optional[float] = None,
                  header_text_height: Optional[float] = None,
-                 data_text_height: Optional[float] = None) -> str:
-    """Set column widths, row heights, and row-type text heights for a table.
+                 data_text_height: Optional[float] = None,
+                 auto_row_height: Optional[bool] = None,
+                 minimum_row_height: Optional[float] = None,
+                 cell_margin_horizontal: Optional[float] = None,
+                 cell_margin_vertical: Optional[float] = None,
+                 check_collisions: bool = True) -> str:
+    """Format a table and return its real row heights, bbox, and collisions.
 
     Args:
         table_handle: Existing AcDbTable handle.
@@ -2314,6 +2396,11 @@ def format_table(ctx: Context, table_handle: str,
         title_text_height=title_text_height,
         header_text_height=header_text_height,
         data_text_height=data_text_height,
+        auto_row_height=auto_row_height,
+        minimum_row_height=minimum_row_height,
+        cell_margin_horizontal=cell_margin_horizontal,
+        cell_margin_vertical=cell_margin_vertical,
+        check_collisions=check_collisions,
     )
 
 
@@ -2473,25 +2560,31 @@ def get_dimension_styles(ctx: Context) -> str:
 
 
 @mcp.tool()
-def set_current_dimension_style(ctx: Context, name: str) -> str:
+def set_current_dimension_style(ctx: Context, name: str,
+                                linear_scale_factor: Optional[float] = None) -> str:
     """设置当前标注样式。后续创建的标注将使用此样式。
 
     Args:
         name: 标注样式名称（如 "Standard", "ISO-25"）
     """
-    return dimension_tools.set_current_dimension_style(name)
+    return dimension_tools.set_current_dimension_style(
+        name, linear_scale_factor=linear_scale_factor
+    )
 
 
 @mcp.tool()
 def copy_dimension_style(ctx: Context, source_name: str,
-                         new_name: str) -> str:
+                         new_name: str,
+                         linear_scale_factor: Optional[float] = None) -> str:
     """复制标注样式。基于现有样式创建新的标注样式。
 
     Args:
         source_name: 源样式名称
         new_name:    新样式名称
     """
-    return dimension_tools.copy_dimension_style(source_name, new_name)
+    return dimension_tools.copy_dimension_style(
+        source_name, new_name, linear_scale_factor=linear_scale_factor
+    )
 
 
 @mcp.tool(description=TOOL_DESCRIPTIONS["add_qdim"])
@@ -3212,8 +3305,9 @@ def export_pdf(ctx: Context, filepath: str, paper_size: str = "",
                center_plot: bool = False,
                landscape: Optional[bool] = None,
                plot_window: Optional[List[float]] = None,
-               custom_scale: Optional[float] = None) -> str:
-    """将当前图纸导出为 PDF 文件。
+               custom_scale: Optional[float] = None,
+               required_text: Optional[List[str]] = None) -> str:
+    """将当前图纸导出为 PDF 文件，并校验页面、裁切及指定必需文字。
 
     生成的 PDF 可用于打印、分享和归档。
 
@@ -3228,6 +3322,7 @@ def export_pdf(ctx: Context, filepath: str, paper_size: str = "",
         landscape=landscape,
         plot_window=plot_window,
         custom_scale=custom_scale,
+        required_text=required_text,
     )
 
 
@@ -5507,8 +5602,11 @@ def propose_constraint_repair_plan(ctx: Context,
 )
 def validate_geometry(ctx: Context,
                       checks: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Create a geometry validation report from scanned metadata."""
-    return understanding_validators.validate_geometry(checks=checks)
+    """Validate only when the active document path/id matches the scanned scope."""
+    return understanding_validators.validate_geometry(
+        checks=checks,
+        active_document=ctrl.get_document_info(),
+    )
 
 
 @mcp.tool(

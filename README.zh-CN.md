@@ -217,9 +217,9 @@ compute_effective_area(
 
 | 档位 | 工具数 | 适用场景 |
 | --- | ---: | --- |
-| `lean` | 118 | 常见制图与检查任务的最小可靠工具面 |
-| `core` | 215 | 推荐默认值，覆盖完整受控 CAD 工作流 |
-| `full` | 326 | 全部已注册工具，包括专用和兼容性操作 |
+| `lean` | 120 | 常见制图与检查任务的最小可靠工具面 |
+| `core` | 217 | 推荐默认值，覆盖完整受控 CAD 工作流 |
+| `full` | 328 | 全部已注册工具，包括专用和兼容性操作 |
 
 通过 `CAD_MCP_TOOL_PROFILE=lean|core|full` 选择档位；还可以用
 `CAD_MCP_TOOLS_INCLUDE` 和 `CAD_MCP_TOOLS_EXCLUDE` 做细粒度控制。

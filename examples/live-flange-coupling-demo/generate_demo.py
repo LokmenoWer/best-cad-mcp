@@ -24,6 +24,12 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 
 ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from src.console import configure_utf8_stdio  # noqa: E402
+
+configure_utf8_stdio()
+
 DEMO_DIR = Path(__file__).resolve().parent
 PROMPT_PATH = DEMO_DIR / "prompt.md"
 PLAN_PATH = DEMO_DIR / "cadplans.json"
@@ -1909,16 +1915,17 @@ def main(argv: list[str] | None = None) -> int:
                 resume_current_empty=options.resume_current_empty,
             )
         )
+    succeeded = all(
+        value is not False
+        for value in report.get("acceptance", {}).values()
+        if value is not None
+    )
     print(json.dumps({
-        "ok": all(
-            value is not False
-            for value in report.get("acceptance", {}).values()
-            if value is not None
-        ),
+        "ok": succeeded,
         "acceptance": report.get("acceptance", {}),
         "report": str(REPORT_PATH),
     }, ensure_ascii=False, indent=2))
-    return 0
+    return 0 if succeeded else 1
 
 
 if __name__ == "__main__":
