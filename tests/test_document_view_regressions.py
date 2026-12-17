@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -168,10 +169,8 @@ def test_explicit_raster_target_missing_is_failure_with_four_stages(tmp_path):
 
 
 def test_failed_live_export_does_not_reuse_stale_raster_as_visual_evidence(tmp_path):
-    from PIL import Image
-
     target = tmp_path / "stale.png"
-    Image.new("RGB", (32, 20), "white").save(target)
+    target.write_bytes(b"stale raster from an earlier export")
     with patch("src.cad_tools.file_tools.ctrl") as ctrl, patch(
         "src.cad_tools.file_tools.export_view_image",
         return_value="导出失败: simulated COM failure",
@@ -208,6 +207,10 @@ def test_svg_only_snapshot_is_explicitly_degraded_and_pillow_detection_is_accura
     assert snapshot["stages"]["rasterization"]["status"] == "failed"
     assert snapshot["overlay_image_path"].endswith(".svg")
     assert snapshot["visual_evidence_generated"] is False
-    assert pillow["available"] is True
-    assert pillow["version"]
+    expected_pillow = importlib.util.find_spec("PIL") is not None
+    assert pillow["available"] is expected_pillow
+    if expected_pillow:
+        assert pillow["version"]
+    else:
+        assert pillow["error"]
     assert not any("install Pillow" in warning for warning in result["warnings"])
