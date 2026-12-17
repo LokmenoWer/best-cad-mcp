@@ -21,6 +21,18 @@ function Write-Result([bool]$Ok, [string]$Stage, [string]$Message) {
     } | ConvertTo-Json -Compress
 }
 
+function Get-Sha256Hex([string]$Path) {
+    $stream = [IO.File]::OpenRead($Path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = $sha.ComputeHash($stream)
+        return ([BitConverter]::ToString($bytes)).Replace("-", "")
+    } finally {
+        $sha.Dispose()
+        $stream.Dispose()
+    }
+}
+
 $script:Installed = [IO.Path]::GetFullPath($InstallPath)
 $source = [IO.Path]::GetFullPath($NewExe)
 $backup = "$script:Installed.bak"
@@ -66,8 +78,8 @@ try {
     }
     Copy-Item -LiteralPath $source -Destination $staged -Force
     Move-Item -LiteralPath $staged -Destination $script:Installed -Force
-    $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-    $installedHash = (Get-FileHash -LiteralPath $script:Installed -Algorithm SHA256).Hash
+    $sourceHash = Get-Sha256Hex $source
+    $installedHash = Get-Sha256Hex $script:Installed
     if ($sourceHash -ne $installedHash) { throw "Installed executable hash mismatch." }
 
     $stage = "restart"
