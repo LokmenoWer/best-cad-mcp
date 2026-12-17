@@ -20,6 +20,8 @@ import os
 import shutil
 import time
 from typing import Optional, List, Tuple, Dict, Any
+from src.cad_tools.pdf_validation import validate_pdf_export
+from src.com_errors import classify_com_error
 from src.cad_utils import (
     DetailLevel,
     com_get,
@@ -37,6 +39,16 @@ except ImportError:  # pragma: no cover - Windows-only runtime dependency
     winreg = None
 
 logger = logging.getLogger(__name__)
+
+
+class PDFExportValidationError(RuntimeError):
+    def __init__(self, report: Dict[str, Any]):
+        self.report = report
+        super().__init__(
+            "PDF post-export validation failed: "
+            + ", ".join(report.get("errors", ["unknown_error"]))
+        )
+
 
 # ── Coordinate helpers ──────────────────────────────────────────
 
@@ -66,8 +78,15 @@ def require_document(func):
     def wrapper(self, *args, **kwargs):
         self._ensure_connected()
         if self.acad is None:
-            return {"success": False,
-                    "message": "Unable to connect to AutoCAD. Make sure AutoCAD is running."}
+            classification = getattr(self, "last_com_error", None) or {
+                "category": "not_running", "retryable": False,
+            }
+            return {
+                "success": False,
+                "message": "Unable to connect to AutoCAD. Make sure AutoCAD is running.",
+                "error_category": classification.get("category"),
+                "com_error": classification,
+            }
         if self.acad.Documents.Count == 0:
             return {"success": False,
                     "message": "No drawing is open. Create or open a drawing first."}
@@ -94,6 +113,7 @@ class CADController:
             return
         self.acad = None
         self.doc = None
+        self.last_com_error: Optional[Dict[str, Any]] = None
         self._initialized = True
         logger.info("CAD控制器已初始化")
 
@@ -145,25 +165,25 @@ class CADController:
         raise RuntimeError("No registered AutoCAD Application ProgID was found")
 
     def connect(self, visible: bool = True) -> bool:
-        """Connect to AutoCAD. Returns True on success."""
-        deadline = time.time() + 6.0
-        last_error = None
-        while True:
-            try:
-                self.acad = self._get_active_autocad()
-                if visible:
-                    self.acad.Visible = True
-                if self.acad.Documents.Count > 0:
-                    self.doc = self.acad.ActiveDocument
-                logger.info("已连接到 AutoCAD")
-                return True
-            except Exception as e:
-                last_error = e
-                if time.time() >= deadline:
-                    break
-                time.sleep(0.5)
-        logger.error(f"连接AutoCAD失败: {last_error}")
-        return False
+        """Attach once and classify connection failure without blind retries."""
+        try:
+            self.acad = self._get_active_autocad()
+            if visible:
+                self.acad.Visible = True
+            if self.acad.Documents.Count > 0:
+                self.doc = self.acad.ActiveDocument
+            self.last_com_error = None
+            logger.info("已连接到 AutoCAD")
+            return True
+        except Exception as exc:
+            self.last_com_error = classify_com_error(exc)
+            self.acad = None
+            self.doc = None
+            logger.error(
+                "连接AutoCAD失败 category=%s hresult=%s error=%s",
+                self.last_com_error["category"], self.last_com_error["hresult"], exc,
+            )
+            return False
 
     def _ensure_connected(self):
         """Lazy-connect if not already connected."""
@@ -546,7 +566,7 @@ class CADController:
                 self._ensure_export_parent(target)
             old_vars = self._set_file_dialog_vars(0)
             self._prepare_application_for_file_operation()
-            for attempt in range(5):
+            for attempt in range(2):
                 try:
                     self._refresh_active_document()
                     self._wait_quiescent(timeout=3.0)
@@ -573,15 +593,17 @@ class CADController:
                     return result
                 except Exception as e:
                     attempts.append(str(e))
-                    if attempt >= 4:
+                    self.last_com_error = classify_com_error(e)
+                    if attempt >= 1 or not self.last_com_error["retryable"]:
                         raise
                     self._refresh_active_document()
-                    time.sleep(0.5 + (attempt * 0.5))
+                    time.sleep(0.5)
         except Exception as e:
             return {
                 "success": False,
                 "message": f"Save failed: {e}",
                 "attempts": attempts,
+                "com_error": self.last_com_error or classify_com_error(e),
             }
         finally:
             try:
@@ -599,11 +621,13 @@ class CADController:
                        center_plot: bool = False,
                        landscape: Optional[bool] = None,
                        plot_window: Optional[List[float]] = None,
-                       custom_scale: Optional[float] = None) -> Dict[str, Any]:
+                       custom_scale: Optional[float] = None,
+                       required_text: Optional[List[str]] = None) -> Dict[str, Any]:
         format_type = format_type.upper()
         valid = {"DWG", "DXF", "PDF", "DWF", "DGN", "FBX", "IGS", "SAT", "STL", "WMF", "BMP"}
         if format_type not in valid:
             return {"success": False, "message": f"不支持格式: {format_type}。支持: {valid}"}
+        validation: Optional[Dict[str, Any]] = None
         try:
             if format_type == "BMP":
                 raise RuntimeError("BMP export through AutoCAD COM can block in this environment; use WMF instead.")
@@ -612,7 +636,7 @@ class CADController:
             elif format_type == "DXF":
                 self._export_with_selection_set(filepath, "DXF")
             elif format_type == "PDF":
-                self._export_pdf(
+                validation = self._export_pdf(
                     filepath,
                     paper_size=paper_size,
                     fit_to_extents=fit_to_extents,
@@ -620,12 +644,22 @@ class CADController:
                     landscape=landscape,
                     plot_window=plot_window,
                     custom_scale=custom_scale,
+                    required_text=required_text,
                 )
             elif format_type == "DWF":
                 self._export_dwf(filepath)
             else:
                 self._export_with_selection_set(filepath, format_type)
-            return {"success": True, "message": f"已导出为 {format_type}: {filepath}"}
+            result = {"success": True, "message": f"已导出为 {format_type}: {filepath}"}
+            if validation is not None:
+                result["validation"] = validation
+            return result
+        except PDFExportValidationError as exc:
+            return {
+                "success": False,
+                "message": f"导出失败: {exc}",
+                "validation": exc.report,
+            }
         except Exception as e:
             return {"success": False, "message": f"导出失败: {e}"}
 
@@ -656,7 +690,8 @@ class CADController:
         if "ISO" in upper:
             score += 5
         if "FULL_BLEED" in upper or "FULL BLEED" in upper:
-            score += 2
+            # Prefer printable media so fit-to-extents retains physical margins.
+            score -= 25
         if dims and landscape is not None:
             portrait_pos = upper.find(str(dims[0]))
             landscape_pos = upper.find(str(dims[1]))
@@ -675,14 +710,34 @@ class CADController:
             "CenterPlot",
             "UseStandardScale",
             "StandardScale",
-            "CustomScale",
             "PlotRotation",
         ):
             try:
                 previous[name] = getattr(layout, name)
             except Exception:
                 pass
+        try:
+            ratio = layout.GetCustomScale()
+            if ratio is not None and len(ratio) >= 2:
+                previous["CustomScaleRatio"] = (float(ratio[0]), float(ratio[1]))
+        except Exception:
+            pass
+        try:
+            window = layout.GetWindowToPlot()
+            previous["PlotWindow"] = [
+                float(window[0][0]), float(window[0][1]),
+                float(window[1][0]), float(window[1][1]),
+            ]
+        except Exception:
+            pass
         return previous
+
+    @staticmethod
+    def _set_pdf_layout_value(layout, name: str, value: Any) -> None:
+        try:
+            setattr(layout, name, value)
+        except Exception as exc:
+            raise RuntimeError(f"PDF layout {name}={value!r} failed: {exc}") from exc
 
     def _configure_pdf_layout(self, layout, *, paper_size: str,
                               fit_to_extents: bool, center_plot: bool,
@@ -705,7 +760,7 @@ class CADController:
             )
             if ranked and ranked[0][0] >= 0:
                 selected_media = ranked[0][1]
-                layout.CanonicalMediaName = selected_media
+                self._set_pdf_layout_value(layout, "CanonicalMediaName", selected_media)
 
         if plot_window:
             if len(plot_window) != 4:
@@ -714,24 +769,42 @@ class CADController:
             if x2 <= x1 or y2 <= y1:
                 raise ValueError("plot_window must have positive width and height.")
             # AcPlotType.acWindow = 4.
-            layout.PlotType = 4
-            layout.SetWindowToPlot(
-                to_variant_array([x1, y1]),
-                to_variant_array([x2, y2]),
-            )
+            # AutoCAD 2020 can reject acWindow while the layout still holds an
+            # invalid/default window. Store the requested bounds first.
+            try:
+                layout.SetWindowToPlot(
+                    to_variant_array([x1, y1]),
+                    to_variant_array([x2, y2]),
+                )
+            except Exception as exc:
+                raise RuntimeError(f"PDF SetWindowToPlot({plot_window!r}) failed: {exc}") from exc
+            self._set_pdf_layout_value(layout, "PlotType", 4)
         elif fit_to_extents:
             # AcPlotType.acExtents = 1; AcPlotScale.acScaleToFit = 0.
-            layout.PlotType = 1
+            self._set_pdf_layout_value(layout, "PlotType", 1)
         if custom_scale is not None:
-            if float(custom_scale) <= 0:
-                raise ValueError("custom_scale must be positive.")
-            layout.UseStandardScale = False
-            layout.CustomScale = float(custom_scale)
+            scale = float(custom_scale)
+            if not math.isfinite(scale) or scale <= 0:
+                raise ValueError("custom_scale must be finite and positive.")
+            self._set_pdf_layout_value(layout, "UseStandardScale", False)
+            try:
+                layout.SetCustomScale(scale, 1.0)
+                actual_scale = layout.GetCustomScale()
+                if actual_scale is not None and len(actual_scale) >= 2:
+                    actual = float(actual_scale[0]) / float(actual_scale[1])
+                    if not math.isclose(actual, scale, rel_tol=0.0, abs_tol=1e-9):
+                        raise RuntimeError(
+                            f"custom scale readback mismatch: requested={scale:g}, actual={actual:g}"
+                        )
+            except Exception as exc:
+                raise RuntimeError(f"PDF SetCustomScale({scale:g}, 1) failed: {exc}") from exc
         elif plot_window or fit_to_extents:
-            layout.UseStandardScale = True
-            layout.StandardScale = 0
-        if center_plot:
-            layout.CenterPlot = True
+            self._set_pdf_layout_value(layout, "UseStandardScale", True)
+            self._set_pdf_layout_value(layout, "StandardScale", 0)
+        if center_plot or (plot_window and custom_scale is not None):
+            # A fixed-scale window must be centered on the physical page;
+            # preserving an inherited origin shifts it into the printable edge.
+            self._set_pdf_layout_value(layout, "CenterPlot", True)
         if landscape is not None:
             dims = {
                 "A0": (841, 1189),
@@ -747,22 +820,56 @@ class CADController:
                 landscape_pos = media_upper.find(str(dims[1]))
                 if portrait_pos >= 0 and landscape_pos >= 0:
                     media_is_landscape = landscape_pos < portrait_pos
-            layout.PlotRotation = 0 if media_is_landscape == bool(landscape) else 1
+            self._set_pdf_layout_value(layout, "PlotRotation", 0 if media_is_landscape == bool(landscape) else 1)
 
     @staticmethod
     def _restore_pdf_layout(layout, previous: Dict[str, Any]) -> None:
         for name, value in previous.items():
             try:
-                setattr(layout, name, value)
+                if name == "CustomScaleRatio":
+                    layout.SetCustomScale(float(value[0]), float(value[1]))
+                elif name == "PlotWindow":
+                    layout.SetWindowToPlot(
+                        to_variant_array(value[:2]), to_variant_array(value[2:]),
+                    )
+                else:
+                    setattr(layout, name, value)
             except Exception:
                 pass
+
+    @staticmethod
+    def _pdf_layout_readback(layout) -> Dict[str, Any]:
+        result: Dict[str, Any] = {
+            name.lower(): com_get(layout, name, None)
+            for name in (
+                "CanonicalMediaName", "PlotType", "CenterPlot", "UseStandardScale",
+                "StandardScale", "PlotRotation", "PaperUnits",
+            )
+        }
+        try:
+            ratio = layout.GetCustomScale()
+            result["custom_scale_ratio"] = [float(ratio[0]), float(ratio[1])]
+            result["custom_scale"] = float(ratio[0]) / float(ratio[1])
+        except Exception:
+            result["custom_scale_ratio"] = None
+            result["custom_scale"] = None
+        try:
+            window = layout.GetWindowToPlot()
+            result["plot_window"] = [
+                float(window[0][0]), float(window[0][1]),
+                float(window[1][0]), float(window[1][1]),
+            ]
+        except Exception:
+            result["plot_window"] = None
+        return result
 
     def _export_pdf(self, filepath: str, *, paper_size: str = "",
                     fit_to_extents: bool = False,
                     center_plot: bool = False,
                     landscape: Optional[bool] = None,
                     plot_window: Optional[List[float]] = None,
-                    custom_scale: Optional[float] = None) -> None:
+                    custom_scale: Optional[float] = None,
+                    required_text: Optional[List[str]] = None) -> Dict[str, Any]:
         self._ensure_export_parent(filepath)
         plotters = [
             "DWG To PDF.pc3",
@@ -795,20 +902,17 @@ class CADController:
                 for mode in ("plotter_arg", "active_layout"):
                     try:
                         if layout is not None:
-                            try:
-                                layout.ConfigName = plotter
-                                layout.RefreshPlotDeviceInfo()
-                                self._configure_pdf_layout(
-                                    layout,
-                                    paper_size=paper_size,
-                                    fit_to_extents=fit_to_extents,
-                                    center_plot=center_plot,
-                                    landscape=landscape,
-                                    plot_window=plot_window,
-                                    custom_scale=custom_scale,
-                                )
-                            except Exception:
-                                pass
+                            layout.ConfigName = plotter
+                            layout.RefreshPlotDeviceInfo()
+                            self._configure_pdf_layout(
+                                layout,
+                                paper_size=paper_size,
+                                fit_to_extents=fit_to_extents,
+                                center_plot=center_plot,
+                                landscape=landscape,
+                                plot_window=plot_window,
+                                custom_scale=custom_scale,
+                            )
                         try:
                             if os.path.exists(filepath):
                                 os.remove(filepath)
@@ -822,7 +926,23 @@ class CADController:
                             raise RuntimeError(f"PlotToFile returned False for {plotter} ({mode})")
                         self._wait_for_export_file(filepath, "PDF")
                         self._wait_quiescent(timeout=5.0)
-                        return
+                        exported_path = next(
+                            candidate
+                            for candidate in self._export_file_candidates(filepath, "PDF")
+                            if os.path.exists(candidate) and os.path.getsize(candidate) > 0
+                        )
+                        validation = validate_pdf_export(
+                            exported_path,
+                            paper_size=paper_size,
+                            landscape=landscape,
+                            required_text=required_text,
+                        )
+                        validation["plot_configuration"] = self._pdf_layout_readback(layout)
+                        if not validation.get("ok"):
+                            raise PDFExportValidationError(validation)
+                        return validation
+                    except PDFExportValidationError:
+                        raise
                     except Exception as e:
                         last_error = e
             raise RuntimeError(last_error or "no PDF plotter available")
@@ -981,17 +1101,162 @@ class CADController:
             f"Checked: {', '.join(candidates)}"
         )
 
-    @require_document
-    def close_drawing(self, save: bool = False) -> Dict[str, Any]:
+    @staticmethod
+    def _normalized_document_path(value: Any) -> str:
+        raw = str(value or "").strip()
+        return os.path.normcase(os.path.abspath(raw)) if raw else ""
+
+    def list_open_documents(self) -> Dict[str, Any]:
+        """Enumerate real Application.Documents, including read-only copies."""
+        self._ensure_connected()
+        if self.acad is None:
+            return {
+                "success": False,
+                "message": "AutoCAD is not running.",
+                "com_error": self.last_com_error,
+                "documents": [],
+            }
+        documents: List[Dict[str, Any]] = []
         try:
-            self.doc.Close(save)
-            if self.acad.Documents.Count > 0:
+            active = self.acad.ActiveDocument if self.acad.Documents.Count else None
+            for index in range(int(self.acad.Documents.Count)):
+                doc = self.acad.Documents.Item(index)
+                full_name = str(com_get(doc, "FullName", "") or "")
+                documents.append({
+                    "document_index": index,
+                    "name": str(com_get(doc, "Name", "") or ""),
+                    "full_name": self._normalized_document_path(full_name),
+                    "read_only": bool(com_get(doc, "ReadOnly", False)),
+                    "saved": bool(com_get(doc, "Saved", False)),
+                    "active": doc == active,
+                })
+            return {"success": True, "documents": documents, "count": len(documents)}
+        except Exception as exc:
+            self.last_com_error = classify_com_error(exc)
+            return {
+                "success": False,
+                "message": f"Document enumeration failed: {exc}",
+                "com_error": self.last_com_error,
+                "documents": documents,
+            }
+
+    def get_drawing_lock_status(self, filepath: str) -> Dict[str, Any]:
+        path = os.path.abspath(os.fspath(filepath))
+        normalized = self._normalized_document_path(path)
+        listed = self.list_open_documents()
+        open_documents = [
+            item for item in listed.get("documents", [])
+            if item.get("full_name") == normalized
+        ]
+        result: Dict[str, Any] = {
+            "success": True,
+            "path": normalized,
+            "exists": os.path.exists(path),
+            "open_in_autocad": bool(open_documents),
+            "open_documents": open_documents,
+            "dwl_files": [
+                str(candidate) for candidate in (path + ".dwl", os.path.splitext(path)[0] + ".dwl",
+                                                 path + ".dwl2", os.path.splitext(path)[0] + ".dwl2")
+                if os.path.exists(candidate)
+            ],
+            "locked": False,
+            "lock_source": None,
+        }
+        result["dwl_files"] = list(dict.fromkeys(result["dwl_files"]))
+        if result["exists"]:
+            try:
+                descriptor = os.open(path, os.O_RDWR | getattr(os, "O_BINARY", 0))
+                os.close(descriptor)
+            except OSError as exc:
+                if getattr(exc, "winerror", None) in {32, 33} or getattr(exc, "errno", None) in {13, 26, 32, 33}:
+                    result["locked"] = True
+                    result["lock_source"] = "windows_sharing_violation"
+                else:
+                    result["lock_probe_error"] = str(exc)
+        if open_documents and not result["locked"]:
+            result["lock_source"] = "autocad_open_document"
+        result["can_replace"] = bool(
+            result["exists"] and not result["locked"] and not open_documents
+            and not result["dwl_files"] and listed.get("success")
+        )
+        return result
+
+    def close_drawing(self, save: bool = False,
+                      filepath: Optional[str] = None) -> Dict[str, Any]:
+        """Close the active document or exactly one document selected by full path."""
+        self._ensure_connected()
+        if self.acad is None or int(com_get(self.acad.Documents, "Count", 0) or 0) == 0:
+            return {"success": False, "message": "No drawing is open.", "error_code": "no_open_document"}
+        target = self.acad.ActiveDocument
+        if filepath:
+            normalized = self._normalized_document_path(filepath)
+            target = None
+            for index in range(int(self.acad.Documents.Count)):
+                candidate = self.acad.Documents.Item(index)
+                if self._normalized_document_path(com_get(candidate, "FullName", "")) == normalized:
+                    target = candidate
+                    break
+            if target is None:
+                return {
+                    "success": False,
+                    "message": f"No open document matches full path: {normalized}",
+                    "error_code": "document_path_not_open",
+                    "documents": self.list_open_documents().get("documents", []),
+                }
+        closed_info = {
+            "name": str(com_get(target, "Name", "") or ""),
+            "full_name": self._normalized_document_path(com_get(target, "FullName", "")),
+            "read_only": bool(com_get(target, "ReadOnly", False)),
+        }
+        if save and closed_info["read_only"]:
+            return {
+                "success": False,
+                "message": "Read-only document was not saved or closed; close it with save=False.",
+                "error_code": "read_only_document",
+                "document": closed_info,
+            }
+        try:
+            target.Close(bool(save))
+        except Exception as exc:
+            self.last_com_error = classify_com_error(exc)
+            return {
+                "success": False,
+                "message": f"关闭失败: {exc}",
+                "com_error": self.last_com_error,
+                "document": closed_info,
+            }
+
+        # Close has already succeeded. A transient COM failure while selecting
+        # the next active document must not reverse that fact in the result.
+        post_close_error: Optional[Dict[str, Any]] = None
+        remaining: List[Dict[str, Any]] = []
+        try:
+            self._refresh_active_document()
+            if self.acad is not None and self.acad.Documents.Count:
                 self.doc = self.acad.ActiveDocument
             else:
                 self.doc = None
-            return {"success": True, "message": "已关闭图纸"}
-        except Exception as e:
-            return {"success": False, "message": f"关闭失败: {e}"}
+            listed = self.list_open_documents()
+            if not listed.get("success"):
+                raise RuntimeError(listed.get("message", "document enumeration failed"))
+            remaining = listed.get("documents", [])
+        except Exception as exc:
+            post_close_error = classify_com_error(exc)
+            self.last_com_error = post_close_error
+        result: Dict[str, Any] = {
+            "success": True,
+            "message": f"已关闭图纸: {closed_info['full_name'] or closed_info['name']}",
+            "closed_document": closed_info,
+            "remaining_document_count": len(remaining) if post_close_error is None else None,
+            "documents": remaining,
+            "close_verified": post_close_error is None,
+        }
+        if post_close_error is not None:
+            result["warnings"] = [
+                "Close completed, but post-close document refresh/enumeration failed."
+            ]
+            result["post_close_com_error"] = post_close_error
+        return result
 
     # ── Document Information ─────────────────────────────────
 
@@ -1377,8 +1642,17 @@ class CADController:
         return leader
 
     @require_document
-    def add_mleader(self, text: str, points: List[Tuple[float,float,float]]) -> Any:
-        """Add a multileader."""
+    def add_mleader(self, text: str, points: List[Tuple[float,float,float]],
+                    text_height: Optional[float] = None,
+                    arrow_type: Optional[int] = None,
+                    arrow_size: Optional[float] = None,
+                    attachment_side: Optional[str] = None,
+                    attachment_type: Optional[int] = None,
+                    landing_length: Optional[float] = None,
+                    text_direction: Optional[Any] = None,
+                    text_rotation_deg: Optional[float] = None,
+                    style_name: Optional[str] = None) -> Any:
+        """Add a multileader with explicit, read-backable presentation controls."""
         try:
             flat = []
             for p in points:
@@ -1389,6 +1663,47 @@ class CADController:
                 mleader = next((item for item in mleader if hasattr(item, "Handle")), mleader[0])
             mleader.ContentType = 2  # MText content
             mleader.TextString = text
+            assignments: List[Tuple[str, Any]] = []
+            if style_name is not None:
+                assignments.append(("StyleName", str(style_name)))
+            if text_height is not None:
+                if float(text_height) <= 0:
+                    raise ValueError("text_height must be positive")
+                assignments.append(("TextHeight", float(text_height)))
+            if arrow_type is not None:
+                assignments.append(("ArrowheadType", int(arrow_type)))
+            if arrow_size is not None:
+                if float(arrow_size) < 0:
+                    raise ValueError("arrow_size must be non-negative")
+                assignments.append(("ArrowheadSize", float(arrow_size)))
+            if attachment_side is not None or attachment_type is not None:
+                side = str(attachment_side or "both").lower()
+                property_names = {
+                    "left": ["TextLeftAttachmentType"],
+                    "right": ["TextRightAttachmentType"],
+                    "both": ["TextLeftAttachmentType", "TextRightAttachmentType"],
+                }.get(side)
+                if not property_names:
+                    raise ValueError("attachment_side must be left, right, or both")
+                for property_name in property_names:
+                    assignments.append((property_name, int(attachment_type or 0)))
+            if landing_length is not None:
+                if float(landing_length) < 0:
+                    raise ValueError("landing_length must be non-negative")
+                assignments.append(("DoglegLength", float(landing_length)))
+            if text_direction is not None:
+                direction_map = {"left_to_right": 0, "right_to_left": 1, "ltr": 0, "rtl": 1}
+                direction = direction_map.get(str(text_direction).lower(), text_direction)
+                assignments.append(("TextDirection", int(direction)))
+            if text_rotation_deg is not None:
+                assignments.append(("TextRotation", float(text_rotation_deg) * math.pi / 180.0))
+            for property_name, value in assignments:
+                if not com_set(mleader, property_name, value):
+                    raise RuntimeError(f"MLeader property is not writable: {property_name}")
+            try:
+                mleader.Update()
+            except Exception:
+                pass
             return mleader
         except Exception as e:
             return {"success": False, "message": f"多重引线失败: {e}"}
@@ -1401,24 +1716,178 @@ class CADController:
         table = self.doc.ModelSpace.AddTable(pt, rows, cols, row_height, col_width)
         return table
 
+    @staticmethod
+    def _boxes_overlap(first: Optional[List[float]], second: Optional[List[float]]) -> bool:
+        if not first or not second:
+            return False
+        return not (
+            first[2] <= second[0] or second[2] <= first[0]
+            or first[3] <= second[1] or second[3] <= first[1]
+        )
+
+    def _table_layout(self, table, handle: str,
+                      check_collisions: bool = True) -> Dict[str, Any]:
+        warnings: List[str] = []
+        row_heights: List[Optional[float]] = []
+        column_widths: List[Optional[float]] = []
+        try:
+            for row in range(int(com_get(table, "Rows", 0) or 0)):
+                try:
+                    row_heights.append(float(table.GetRowHeight(row)))
+                except Exception:
+                    row_heights.append(None)
+            for column in range(int(com_get(table, "Columns", 0) or 0)):
+                try:
+                    column_widths.append(float(table.GetColumnWidth(column)))
+                except Exception:
+                    column_widths.append(None)
+        except Exception as exc:
+            warnings.append(f"Table dimensions could not be fully read: {exc}")
+        bbox = self._scan_bbox(table)
+        collisions: List[Dict[str, Any]] = []
+        if check_collisions and bbox:
+            try:
+                model_space = self.doc.ModelSpace
+                for index in range(int(com_get(model_space, "Count", 0) or 0)):
+                    try:
+                        entity = model_space.Item(index)
+                        entity_handle = str(com_get(entity, "Handle", "") or "")
+                        object_name = str(com_get(entity, "ObjectName", "") or "")
+                        if entity_handle == str(handle) or object_name not in {
+                            "AcDbText", "AcDbMText", "AcDbTable", "AcDbBlockReference"
+                        }:
+                            continue
+                        other_bbox = self._scan_bbox(entity)
+                        if not self._boxes_overlap(bbox, other_bbox):
+                            continue
+                        identity = " ".join([
+                            str(com_get(entity, "TextString", "") or ""),
+                            str(com_get(entity, "Name", "") or ""),
+                            str(com_get(entity, "EffectiveName", "") or ""),
+                            str(com_get(entity, "Layer", "") or ""),
+                        ]).casefold()
+                        if "技术要求" in identity or "technical requirement" in identity:
+                            role = "technical_requirements"
+                        elif "title" in identity or "标题" in identity:
+                            role = "title_block"
+                        elif "bom" in identity or "明细" in identity:
+                            role = "bill_of_materials"
+                        elif object_name == "AcDbTable":
+                            role = "table"
+                        else:
+                            role = "annotation"
+                        collisions.append({
+                            "handle": entity_handle,
+                            "entity_type": object_name,
+                            "role": role,
+                            "bbox": other_bbox,
+                        })
+                    except Exception as exc:
+                        warnings.append(f"Nearby entity {index} collision read failed: {exc}")
+            except Exception as exc:
+                warnings.append(f"Table collision scan failed: {exc}")
+        return {
+            "actual_row_heights": row_heights,
+            "actual_column_widths": column_widths,
+            "bbox": bbox,
+            "width": bbox[2] - bbox[0] if bbox else None,
+            "height": bbox[3] - bbox[1] if bbox else None,
+            "collisions": collisions,
+            "collision_count": len(collisions),
+            "layout_warnings": warnings,
+        }
+
+    def _set_auto_row_height(self, table, enabled: bool) -> bool:
+        for property_name in ("AutoRowHeight", "AutomaticRowHeight"):
+            if com_set(table, property_name, bool(enabled)):
+                return True
+        return False
+
+    @staticmethod
+    def _set_table_cell_margins(table, horizontal: Optional[float],
+                                vertical: Optional[float]) -> None:
+        for row in range(int(com_get(table, "Rows", 0) or 0)):
+            for col in range(int(com_get(table, "Columns", 0) or 0)):
+                if horizontal is not None:
+                    for margin in (0, 1):
+                        table.SetMargin(row, col, margin, float(horizontal))
+                if vertical is not None:
+                    for margin in (2, 3):
+                        table.SetMargin(row, col, margin, float(vertical))
+
+    @require_document
+    def get_table_layout(self, handle: str,
+                         check_collisions: bool = True) -> Dict[str, Any]:
+        try:
+            table = self.doc.HandleToObject(handle)
+            return {
+                "success": True,
+                "handle": str(handle),
+                **self._table_layout(table, handle, check_collisions=check_collisions),
+            }
+        except Exception as exc:
+            return {"success": False, "message": f"Failed to read table {handle}: {exc}"}
+
+    @require_document
+    def edit_table_cell(self, handle: str, row: int, col: int, text: str,
+                        auto_row_height: Optional[bool] = None,
+                        minimum_row_height: Optional[float] = None,
+                        check_collisions: bool = True) -> Dict[str, Any]:
+        try:
+            table = self.doc.HandleToObject(handle)
+            previous_height = float(table.GetRowHeight(row))
+            table.SetCellValue(int(row), int(col), str(text))
+            try:
+                table.Update()
+            except Exception:
+                pass
+            auto_supported = True
+            if auto_row_height is not None:
+                auto_supported = self._set_auto_row_height(table, auto_row_height)
+                if not auto_row_height:
+                    target_height = max(previous_height, float(minimum_row_height or previous_height))
+                    table.SetRowHeight(int(row), target_height)
+                    try:
+                        table.Update()
+                    except Exception:
+                        pass
+            layout = self._table_layout(table, handle, check_collisions=check_collisions)
+            return {
+                "success": True,
+                "message": f"Edited table cell [{row},{col}]",
+                "handle": str(handle),
+                "auto_row_height_supported": auto_supported,
+                **layout,
+            }
+        except Exception as exc:
+            return {"success": False, "message": f"Failed to edit table {handle}: {exc}"}
+
     @require_document
     def format_table(self, handle: str,
                      column_widths: Optional[List[float]] = None,
                      row_heights: Optional[List[float]] = None,
                      title_text_height: Optional[float] = None,
                      header_text_height: Optional[float] = None,
-                     data_text_height: Optional[float] = None) -> Dict[str, Any]:
-        """Apply explicit dimensions and text heights to an existing table."""
+                     data_text_height: Optional[float] = None,
+                     auto_row_height: Optional[bool] = None,
+                     minimum_row_height: Optional[float] = None,
+                     cell_margin_horizontal: Optional[float] = None,
+                     cell_margin_vertical: Optional[float] = None,
+                     check_collisions: bool = True) -> Dict[str, Any]:
+        """Format content first, enforce heights last, then return real layout."""
         try:
             table = self.doc.HandleToObject(handle)
             widths = list(column_widths or [])
             heights = list(row_heights or [])
             if any(float(value) <= 0 for value in widths + heights):
                 raise ValueError("Table column widths and row heights must be positive.")
+            if minimum_row_height is not None and float(minimum_row_height) <= 0:
+                raise ValueError("minimum_row_height must be positive.")
+            auto_supported = True
+            if auto_row_height is not None:
+                auto_supported = self._set_auto_row_height(table, auto_row_height)
             for index, value in enumerate(widths):
                 table.SetColumnWidth(index, float(value))
-            for index, value in enumerate(heights):
-                table.SetRowHeight(index, float(value))
             # AutoCAD AcRowType: title=1, header=2, data=4.
             for row_type, value in (
                 (1, title_text_height),
@@ -1429,16 +1898,53 @@ class CADController:
                     if float(value) <= 0:
                         raise ValueError("Table text heights must be positive.")
                     table.SetTextHeight(row_type, float(value))
+            if cell_margin_horizontal is not None or cell_margin_vertical is not None:
+                self._set_table_cell_margins(
+                    table, cell_margin_horizontal, cell_margin_vertical
+                )
             try:
                 table.Update()
             except Exception:
                 pass
+            if minimum_row_height is not None:
+                for row in range(int(com_get(table, "Rows", 0) or 0)):
+                    actual = float(table.GetRowHeight(row))
+                    if actual < float(minimum_row_height):
+                        table.SetRowHeight(row, float(minimum_row_height))
+            effective_heights = [
+                max(float(value), float(minimum_row_height))
+                if minimum_row_height is not None else float(value)
+                for value in heights
+            ]
+            for index, value in enumerate(effective_heights):
+                table.SetRowHeight(index, value)
+            try:
+                table.Update()
+            except Exception:
+                pass
+            layout = self._table_layout(table, handle, check_collisions=check_collisions)
+            actual_heights = layout["actual_row_heights"]
+            matches: Optional[bool] = None
+            if heights:
+                matches = all(
+                    index < len(actual_heights) and actual_heights[index] is not None
+                    and math.isclose(float(actual_heights[index]), float(requested), rel_tol=0.0, abs_tol=1e-6)
+                    for index, requested in enumerate(heights)
+                )
+            success = matches is not False or auto_row_height is not False
+            message = f"Formatted table {handle}"
+            if not success:
+                message += ": requested row heights were not preserved"
             return {
-                "success": True,
-                "message": f"Formatted table {handle}",
+                "success": success,
+                "message": message,
                 "handle": str(handle),
                 "column_widths": widths,
                 "row_heights": heights,
+                "effective_row_heights": effective_heights,
+                "row_height_matches": matches,
+                "auto_row_height_supported": auto_supported,
+                **layout,
             }
         except Exception as exc:
             return {
@@ -2367,6 +2873,7 @@ class CADController:
         try:
             min_pt, max_pt = ent.GetBoundingBox()
             return {"success": True,
+                    "bbox": [min_pt[0], min_pt[1], max_pt[0], max_pt[1]],
                     "min": [min_pt[0], min_pt[1], min_pt[2]],
                     "max": [max_pt[0], max_pt[1], max_pt[2]],
                     "width": max_pt[0] - min_pt[0],
@@ -2415,50 +2922,91 @@ class CADController:
 
     # ── Entity Properties ──────────────────────────────────
 
+    @staticmethod
+    def _lineweight_mode(value: Any) -> str:
+        return {
+            -1: "ByLayer",
+            -2: "ByBlock",
+            -3: "Default",
+        }.get(value, "explicit")
+
+    @classmethod
+    def _validated_lineweight(cls, value: Any) -> int:
+        numeric = int(value)
+        allowed = {
+            -3, -2, -1, 0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40,
+            50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211,
+        }
+        if numeric not in allowed:
+            raise ValueError(f"Unsupported AutoCAD lineweight enum: {numeric}")
+        return numeric
+
     @require_document
     def set_entity_properties(self, handle: str, **kwargs) -> Dict[str, Any]:
-        """Set properties on any entity. Supported: color, layer, linetype,
-        linetypescale, lineweight, visible, transparency."""
+        """Set native properties and verify each requested value by readback."""
         ent = self._get_entity(handle)
         if ent is None:
             return {"success": False, "message": f"未找到实体: {handle}"}
-        changed = {}
+        property_names = {
+            "color": "Color", "layer": "Layer", "linetype": "Linetype",
+            "linetypescale": "LinetypeScale", "lineweight": "Lineweight",
+            "visible": "Visible", "transparency": "Transparency",
+            "material": "Material", "thickness": "Thickness", "elevation": "Elevation",
+        }
+        changed: Dict[str, Any] = {}
+        errors: List[str] = []
         for key, value in kwargs.items():
+            property_name = property_names.get(key)
+            if not property_name:
+                errors.append(f"Unsupported property: {key}")
+                continue
             try:
-                if key == "color":
-                    com_set(ent, "Color", int(value))
-                    changed[key] = int(value)
-                elif key == "layer":
-                    ent.Layer = str(value)
-                    changed[key] = str(value)
-                elif key == "linetype":
-                    ent.Linetype = str(value)
-                    changed[key] = str(value)
-                elif key == "linetypescale":
-                    ent.LinetypeScale = float(value)
-                    changed[key] = float(value)
-                elif key == "lineweight":
-                    ent.Lineweight = float(value)
-                    changed[key] = float(value)
+                native_value = value
+                if key == "lineweight":
+                    native_value = self._validated_lineweight(value)
+                elif key in {"color"}:
+                    native_value = int(value)
+                elif key in {"linetypescale", "transparency", "thickness", "elevation"}:
+                    native_value = float(value)
                 elif key == "visible":
-                    ent.Visible = bool(value)
-                    changed[key] = bool(value)
-                elif key == "transparency":
-                    ent.Transparency = float(value)
-                    changed[key] = float(value)
-                elif key == "material":
-                    ent.Material = str(value)
-                    changed[key] = str(value)
-                elif key == "thickness":
-                    ent.Thickness = float(value)
-                    changed[key] = float(value)
-                elif key == "elevation":
-                    ent.Elevation = float(value)
-                    changed[key] = float(value)
-            except Exception as e:
-                logger.warning(f"设置属性 {key} 失败: {e}")
-        return {"success": True, "message": f"已修改 {len(changed)} 个属性",
-                "changed": changed}
+                    native_value = bool(value)
+                elif key in {"layer", "linetype", "material"}:
+                    native_value = str(value)
+                if not com_set(ent, property_name, native_value):
+                    raise RuntimeError(f"{property_name} is not writable")
+                changed[key] = native_value
+            except Exception as exc:
+                logger.warning("设置属性 %s 失败: %s", key, exc)
+                errors.append(f"{key}: {exc}")
+        if changed:
+            try:
+                ent.Update()
+            except Exception:
+                pass
+        native_readback: Dict[str, Any] = {}
+        verified_changed = dict(changed)
+        for key in changed:
+            property_name = property_names[key]
+            actual = com_get(ent, property_name, None)
+            native_readback[key] = actual
+            expected = changed[key]
+            equal = (
+                actual is not None and math.isclose(float(actual), float(expected), rel_tol=0.0, abs_tol=1e-9)
+                if key in {"color", "linetypescale", "lineweight", "transparency", "thickness", "elevation"}
+                else actual == expected
+            )
+            if actual is None or not equal:
+                verified_changed.pop(key, None)
+                errors.append(f"{key} readback mismatch: requested={expected}, actual={actual}")
+        if "lineweight" in native_readback:
+            native_readback["lineweight_mode"] = self._lineweight_mode(native_readback["lineweight"])
+        return {
+            "success": not errors,
+            "message": f"已修改 {len(verified_changed)} 个属性" if not errors else "属性写入或原生回读失败: " + "; ".join(errors),
+            "changed": verified_changed,
+            "errors": errors,
+            "native_readback": native_readback,
+        }
 
     @require_document
     def get_entity_properties(self, handle: str, *,
@@ -2495,6 +3043,17 @@ class CADController:
                 "lineweight": com_get(ent, "Lineweight", None),
                 "visible": com_get(ent, "Visible", None),
             }
+            lineweight = props.get("lineweight")
+            props["lineweight_mode"] = self._lineweight_mode(lineweight)
+            props["effective_lineweight"] = lineweight
+            if lineweight == -1:
+                try:
+                    layer = self.doc.Layers.Item(props["layer"])
+                    props["layer_lineweight"] = com_get(layer, "Lineweight", None)
+                    props["effective_lineweight"] = props["layer_lineweight"]
+                except Exception:
+                    props["layer_lineweight"] = None
+                    props["effective_lineweight"] = None
             # Extended properties
             try:
                 props["has_extension_dictionary"] = ent.HasExtensionDictionary
@@ -2678,6 +3237,8 @@ class CADController:
                     "rows": ent.Rows,
                     "columns": ent.Columns,
                 })
+            if "dimension" in obj_name.lower():
+                props.update(self._scan_dimension_properties(ent))
             props["type"] = obj_name
             if max_detail_items is not None:
                 for key, value in list(props.items()):
@@ -2859,17 +3420,19 @@ class CADController:
 
     # ── Selection ──────────────────────────────────────────
 
-    def _retry_com_call(self, func, attempts: int = 10, delay: float = 0.35):
-        last_error = None
-        for attempt in range(attempts):
+    def _retry_com_call(self, func, attempts: int = 2, delay: float = 0.5):
+        # attempts is retained for call compatibility; policy permits exactly
+        # one delayed retry and only for a temporarily-busy COM server.
+        del attempts
+        for attempt in range(2):
             try:
                 return func()
-            except Exception as e:
-                last_error = e
-                if attempt == attempts - 1:
-                    break
+            except Exception as exc:
+                self.last_com_error = classify_com_error(exc)
+                if attempt == 1 or not self.last_com_error["retryable"]:
+                    raise
                 time.sleep(delay)
-        raise last_error
+        raise RuntimeError("unreachable COM retry state")
 
     @require_document
     def create_selection_set(self, name: str) -> Any:
@@ -3138,7 +3701,8 @@ class CADController:
 
     @require_document
     def create_layer(self, name: str, color_idx: int = 7,
-                     linetype: str = "Continuous") -> Dict[str, Any]:
+                     linetype: str = "Continuous",
+                     lineweight: Optional[int] = None) -> Dict[str, Any]:
         try:
             try:
                 layer = self.doc.Layers.Item(name)
@@ -3146,9 +3710,16 @@ class CADController:
                 color_warning = None
                 if color_idx != 7:
                     color_set, color_warning = self._set_layer_color(layer, color_idx)
+                if lineweight is not None:
+                    layer.Lineweight = self._validated_lineweight(lineweight)
+                actual_lineweight = com_get(layer, "Lineweight", None)
+                if lineweight is not None and actual_lineweight != int(lineweight):
+                    raise RuntimeError(f"Layer lineweight readback mismatch: {actual_lineweight}")
                 return {"success": True, "message": f"图层 '{name}' 已存在",
                         "existing": True, "color_set": color_set,
-                        "color_warning": color_warning}
+                        "color_warning": color_warning,
+                        "lineweight": actual_lineweight,
+                        "lineweight_mode": self._lineweight_mode(actual_lineweight)}
             except Exception:
                 layer = self.doc.Layers.Add(name)
                 color_set, color_warning = self._set_layer_color(layer, color_idx)
@@ -3156,9 +3727,16 @@ class CADController:
                     layer.Linetype = linetype
                 except Exception:
                     pass
+                if lineweight is not None:
+                    layer.Lineweight = self._validated_lineweight(lineweight)
+                actual_lineweight = com_get(layer, "Lineweight", None)
+                if lineweight is not None and actual_lineweight != int(lineweight):
+                    raise RuntimeError(f"Layer lineweight readback mismatch: {actual_lineweight}")
                 return {"success": True, "message": f"已创建图层 '{name}'",
                         "existing": False, "color_set": color_set,
-                        "color_warning": color_warning}
+                        "color_warning": color_warning,
+                        "lineweight": actual_lineweight,
+                        "lineweight_mode": self._lineweight_mode(actual_lineweight)}
         except Exception as e:
             return {"success": False, "message": f"创建图层失败: {e}"}
 
@@ -3424,31 +4002,133 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"设置文字样式失败: {e}"}
 
+    @staticmethod
+    def _dim_style_info(style) -> Dict[str, Any]:
+        return {
+            "name": com_get(style, "Name", ""),
+            "handle": com_get(style, "Handle", ""),
+            "linear_scale_factor": com_get(style, "LinearScaleFactor", None),
+            "measurement_scale": com_get(style, "MeasurementScale", None),
+            "text_height": com_get(style, "TextHeight", None),
+            "arrow_size": com_get(style, "ArrowSize", None),
+            "units_format": com_get(style, "UnitsFormat", None),
+            "decimal_separator": com_get(style, "DecimalSeparator", None),
+        }
+
+    def _get_dim_style(self, name: str):
+        try:
+            return self.doc.DimStyles.Item(name)
+        except Exception:
+            for index in range(int(com_get(self.doc.DimStyles, "Count", 0) or 0)):
+                style = self.doc.DimStyles.Item(index)
+                if str(com_get(style, "Name", "")).casefold() == str(name).casefold():
+                    return style
+            raise KeyError(f"Dimension style not found: {name}")
+
     @require_document
     def get_dim_styles(self) -> List[Dict[str, Any]]:
         styles = []
         for i in range(self.doc.DimStyles.Count):
-            s = self.doc.DimStyles.Item(i)
-            styles.append({"name": s.Name, "handle": s.Handle})
+            styles.append(self._dim_style_info(self.doc.DimStyles.Item(i)))
         return styles
 
     @require_document
-    def copy_dim_style(self, source_name: str, new_name: str) -> Dict[str, Any]:
+    def copy_dim_style(self, source_name: str, new_name: str,
+                       linear_scale_factor: Optional[float] = None) -> Dict[str, Any]:
+        phase = "get_source_style"
         try:
-            src = self.doc.DimStyles.Item(source_name)
+            src = self._get_dim_style(source_name)
+            source_scale = com_get(src, "LinearScaleFactor", None)
+            requested_scale = source_scale if linear_scale_factor is None else float(linear_scale_factor)
+            requested_scale = float(requested_scale)
+            if not math.isfinite(requested_scale) or requested_scale <= 0:
+                raise ValueError("LinearScaleFactor must be finite and positive")
+            previous_style = com_get(self.doc, "ActiveDimStyle", None)
+            # DimStyles.Add inherits the active source style and current DIMLFAC.
+            # This avoids AutoCAD 2020 rejecting writes on its temporary Add proxy.
+            phase = "activate_source_style"
+            self.doc.ActiveDimStyle = src
+            phase = "set_dimlfac"
+            self.doc.SetVariable("DIMLFAC", requested_scale)
+            phase = "add_style"
             new_style = self.doc.DimStyles.Add(new_name)
-            new_style.CopyFrom(src)
-            return {"success": True, "message": f"已复制标注样式: {source_name} → {new_name}"}
+            phase = "readback"
+            info = self._dim_style_info(new_style)
+            if info.get("linear_scale_factor") is None:
+                info["linear_scale_factor"] = float(self.doc.GetVariable("DIMLFAC"))
+                info["linear_scale_factor_source"] = "document_DIMLFAC"
+            else:
+                info["linear_scale_factor_source"] = "style_property"
+            if not math.isclose(float(info["linear_scale_factor"]), requested_scale, rel_tol=0.0, abs_tol=1e-9):
+                new_style.LinearScaleFactor = requested_scale
+                info = self._dim_style_info(new_style)
+            if previous_style is not None:
+                self.doc.ActiveDimStyle = previous_style
+            actual_scale = float(info["linear_scale_factor"])
+            if not math.isclose(actual_scale, requested_scale, rel_tol=0.0, abs_tol=1e-9):
+                raise RuntimeError(
+                    f"LinearScaleFactor readback mismatch: requested={requested_scale}, actual={actual_scale}"
+                )
+            return {
+                "success": True,
+                "message": f"已复制标注样式: {source_name} → {new_name}; DIMLFAC={actual_scale:g}",
+                "style": info,
+            }
         except Exception as e:
-            return {"success": False, "message": f"复制标注样式失败: {e}"}
+            if "previous_style" in locals() and previous_style is not None:
+                try:
+                    self.doc.ActiveDimStyle = previous_style
+                except Exception:
+                    pass
+            return {"success": False, "message": f"复制标注样式失败({phase}): {e}", "phase": phase}
 
     @require_document
-    def set_current_dim_style(self, name: str) -> Dict[str, Any]:
+    def set_current_dim_style(self, name: str,
+                              linear_scale_factor: Optional[float] = None) -> Dict[str, Any]:
         try:
-            self.doc.ActiveDimStyle = self.doc.DimStyles.Item(name)
-            return {"success": True, "message": f"当前标注样式: {name}"}
+            style = self._get_dim_style(name)
+            if linear_scale_factor is not None:
+                requested_scale = float(linear_scale_factor)
+                if not math.isfinite(requested_scale) or requested_scale <= 0:
+                    raise ValueError("LinearScaleFactor must be finite and positive")
+                try:
+                    style.LinearScaleFactor = requested_scale
+                except Exception:
+                    self.doc.SetVariable("DIMLFAC", requested_scale)
+                    style.CopyFrom(self.doc)
+            self.doc.ActiveDimStyle = style
+            info = self._dim_style_info(style)
+            scale = info.get("linear_scale_factor")
+            if scale is not None:
+                self.doc.SetVariable("DIMLFAC", float(scale))
+            active_info = self._dim_style_info(self.doc.ActiveDimStyle)
+            if active_info.get("linear_scale_factor") is None:
+                active_info["linear_scale_factor"] = float(self.doc.GetVariable("DIMLFAC"))
+                active_info["linear_scale_factor_source"] = "document_DIMLFAC"
+            else:
+                active_info["linear_scale_factor_source"] = "style_property"
+            if linear_scale_factor is not None and not math.isclose(
+                float(active_info["linear_scale_factor"]), float(linear_scale_factor),
+                rel_tol=0.0, abs_tol=1e-9,
+            ):
+                raise RuntimeError("Active dimension style LinearScaleFactor readback mismatch")
+            return {"success": True, "message": f"当前标注样式: {name}", "style": active_info}
         except Exception as e:
             return {"success": False, "message": f"设置标注样式失败: {e}"}
+
+    @require_document
+    def get_dimension_properties(self, handle: str) -> Dict[str, Any]:
+        ent = self._get_entity(handle)
+        if ent is None:
+            return {"success": False, "message": f"未找到标注实体: {handle}", "handle": handle}
+        try:
+            return {
+                "success": True,
+                "handle": handle,
+                **self._scan_dimension_properties(ent),
+            }
+        except Exception as exc:
+            return {"success": False, "message": f"获取标注信息失败: {exc}", "handle": handle}
 
     # ── View Operations ────────────────────────────────────
 
@@ -3848,6 +4528,82 @@ class CADController:
         except ValueError as exc:
             return {"success": False, "message": str(exc), "entities": []}
 
+    def _scan_dimension_properties(self, ent) -> Dict[str, Any]:
+        """Read native dimension values without inferring them from identity or bounds."""
+        scalar_fields = {
+            "measurement": "Measurement",
+            "text_override": "TextOverride",
+            "style_name": "StyleName",
+            "linear_scale_factor": "LinearScaleFactor",
+            "rotation": "Rotation",
+        }
+        point_fields = {
+            "text_position": "TextPosition",
+            "extension_line_1_point": "XLine1Point",
+            "extension_line_2_point": "XLine2Point",
+            "dimension_line_point": "DimLinePoint",
+            "definition_point": "DefPoint",
+            "center": "Center",
+            "chord_point": "ChordPoint",
+            "chord_point_1": "ChordPoint1",
+            "chord_point_2": "ChordPoint2",
+        }
+        result: Dict[str, Any] = {}
+        for output_name, com_name in scalar_fields.items():
+            value = com_get(ent, com_name, None)
+            if value is not None:
+                result[output_name] = value
+        for output_name, com_name in point_fields.items():
+            point = self._scan_point(com_get(ent, com_name, None))
+            if point is not None:
+                result[output_name] = point
+
+        measurement = result.get("measurement")
+        try:
+            numeric_measurement = float(measurement)
+            if math.isfinite(numeric_measurement):
+                result["measurement"] = numeric_measurement
+            else:
+                result.pop("measurement", None)
+        except (TypeError, ValueError, OverflowError):
+            result.pop("measurement", None)
+
+        scale = result.get("linear_scale_factor")
+        if scale is None and result.get("style_name"):
+            try:
+                style = self.doc.DimStyles.Item(result["style_name"])
+                scale = com_get(style, "LinearScaleFactor", None)
+            except Exception:
+                scale = None
+        if scale is None:
+            try:
+                scale = self.doc.GetVariable("DIMLFAC")
+            except Exception:
+                scale = None
+        try:
+            numeric_scale = float(scale)
+            if math.isfinite(numeric_scale) and numeric_scale > 0:
+                result["linear_scale_factor"] = numeric_scale
+            else:
+                result.pop("linear_scale_factor", None)
+        except (TypeError, ValueError, OverflowError):
+            result.pop("linear_scale_factor", None)
+
+        associated: List[str] = []
+        for name in ("AssociatedHandles", "AssociativeHandles", "TargetHandles"):
+            raw_handles = com_get(ent, name, None)
+            if raw_handles is None:
+                continue
+            if isinstance(raw_handles, (str, int)):
+                raw_handles = [raw_handles]
+            try:
+                associated.extend(str(handle) for handle in raw_handles if str(handle))
+            except TypeError:
+                continue
+        if associated:
+            result["associated_handles"] = list(dict.fromkeys(associated))
+        return result
+
     @require_document
     def scan_model_space(self, max_entities: int = 10000,
                          detail_level: str = DetailLevel.MINIMAL,
@@ -3883,6 +4639,7 @@ class CADController:
                     "type": obj_name,
                     "name": obj_name.replace("AcDb", ""),
                     "layer": com_get(ent, "Layer", "0"),
+                    "lineweight": com_get(ent, "Lineweight", None),
                 }
                 capture_entity_geometry = bool(
                     capture_visual_geometry
@@ -3895,6 +4652,10 @@ class CADController:
                 if read_common_properties or capture_entity_geometry:
                     info["color"] = com_get(ent, "Color", 256)
                     info["linetype"] = com_get(ent, "Linetype", "ByLayer")
+                if "dimension" in obj_name.lower():
+                    dimension_properties = self._scan_dimension_properties(ent)
+                    info.update(dimension_properties)
+                    info["properties"] = dict(dimension_properties)
                 if include_bounding_boxes:
                     bbox = self._scan_bbox(ent)
                     if bbox is not None:

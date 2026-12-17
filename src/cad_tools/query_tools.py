@@ -14,7 +14,7 @@ def _sync_db_active_drawing() -> None:
         if isinstance(info, dict) and "error" not in info:
             db.activate_drawing(
                 name=info.get("name", "active"),
-                path=info.get("full_name") or info.get("path", ""),
+                path=info.get("full_name") or "",
             )
     except Exception:
         pass
@@ -24,8 +24,8 @@ def _scan_entity_record(ent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if "error" in ent:
         return None
     metadata_keys = {
-        "index", "handle", "name", "type", "layer", "color", "linetype",
-        "bbox", "bounds", "error",
+        "index", "handle", "name", "type", "layer", "color", "linetype", "lineweight",
+        "bbox", "bounds", "error", "properties",
     }
     geometry = {
         key: value for key, value in ent.items()
@@ -36,6 +36,13 @@ def _scan_entity_record(ent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         bbox = tuple(bbox[:4])
     else:
         bbox = None
+    properties = dict(ent.get("properties") or {})
+    lineweight = ent.get("lineweight")
+    if lineweight is not None:
+        properties["lineweight"] = lineweight
+        properties["lineweight_mode"] = {-1: "ByLayer", -2: "ByBlock", -3: "Default"}.get(
+            lineweight, "explicit"
+        )
     return {
         "handle": ent.get("handle", ""),
         "name": ent.get("name", ent.get("type", "Unknown")),
@@ -43,6 +50,8 @@ def _scan_entity_record(ent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "layer": ent.get("layer", "0"),
         "color": ent.get("color", 256),
         "linetype": ent.get("linetype", "ByLayer"),
+        "lineweight": lineweight,
+        "properties": properties,
         "geometry": geometry,
         "bbox": bbox,
     }

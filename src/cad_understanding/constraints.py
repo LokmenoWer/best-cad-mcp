@@ -15,7 +15,6 @@ from .common import (
     decode_json,
     ensure_understanding_schema,
     entity_geometry,
-    entity_text,
     entity_type,
     get_db,
     is_closed_polyline,
@@ -130,25 +129,15 @@ def _read_constraints(database: CADDatabase,
 def _dimension_value(entity: Dict[str, Any]) -> Optional[float]:
     geom = entity_geometry(entity)
     props = decode_json(entity.get("properties"))
-    for key in ("measurement", "actual_measurement", "value", "distance", "radius", "diameter"):
+    for key in ("measurement", "actual_measurement"):
         for source in (geom, props):
             try:
                 value = source.get(key)
-                if value is not None:
+                if value is not None and math.isfinite(float(value)):
                     return float(value)
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 pass
-    text = entity_text(entity)
-    numeric = ""
-    for char in text:
-        if char.isdigit() or char in ".-":
-            numeric += char
-        elif numeric:
-            break
-    try:
-        return float(numeric) if numeric else None
-    except Exception:
-        return None
+    return None
 
 
 def extract_dimension_constraints(database: Optional[CADDatabase] = None) -> ToolResult:

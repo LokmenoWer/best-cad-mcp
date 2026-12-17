@@ -92,6 +92,31 @@ def _stable_id(prefix: str, value: str) -> str:
     return f"{prefix}_{digest}"
 
 
+def normalize_drawing_path(path: Any) -> str:
+    """Return a case-normalized absolute identity for a local DWG path."""
+    raw = str(path or "").strip()
+    if not raw:
+        return ""
+    return os.path.normcase(str(Path(os.path.expandvars(raw)).expanduser().resolve(strict=False)))
+
+
+def drawing_file_fingerprint(path: Any) -> str:
+    normalized = normalize_drawing_path(path)
+    if not normalized:
+        return "unsaved"
+    try:
+        stat = os.stat(normalized)
+        return f"size={stat.st_size};mtime_ns={stat.st_mtime_ns}"
+    except OSError:
+        return "path-only"
+
+
+def make_drawing_id(name: str, path: str = "") -> str:
+    normalized = normalize_drawing_path(path)
+    identity = normalized or str(name or "active").strip().lower()
+    return _stable_id("dwg", f"{identity}|{drawing_file_fingerprint(normalized)}")
+
+
 def _env_first(*names: str, default: str = "") -> str:
     for name in names:
         value = os.environ.get(name)
@@ -147,7 +172,7 @@ def _default_context() -> CADWorkspaceContext:
     drawing_path = _env_first("CAD_MCP_DRAWING_PATH", default="")
     drawing_id = _env_first(
         "CAD_MCP_DRAWING_ID",
-        default=_stable_id("dwg", (drawing_path or drawing_name).lower()),
+        default=make_drawing_id(drawing_name, drawing_path),
     )
     return CADWorkspaceContext(
         workspace_id=workspace_id,
@@ -256,6 +281,8 @@ class CADDatabase:
             new_workspace_id = _stable_id("ws", new_root.lower())
         new_drawing_name = drawing_name if drawing_name is not None else old.drawing_name
         new_drawing_path = drawing_path if drawing_path is not None else old.drawing_path
+        if new_drawing_path:
+            new_drawing_path = normalize_drawing_path(new_drawing_path)
         new_drawing_id = drawing_id or old.drawing_id
         if (drawing_name is not None or drawing_path is not None) and drawing_id is None:
             new_drawing_id = self._make_drawing_id(new_drawing_name, new_drawing_path)
@@ -472,8 +499,7 @@ class CADDatabase:
 
     @staticmethod
     def _make_drawing_id(name: str, path: str = "") -> str:
-        identity = (path or name or "active").lower()
-        return _stable_id("dwg", identity)
+        return make_drawing_id(name, path)
 
     def _scope_key(self, *parts: str) -> str:
         return _KEY_SEPARATOR.join(str(part or "") for part in parts)
@@ -1658,7 +1684,8 @@ class CADDatabase:
                       bbox: Optional[Tuple[float,float,float,float]] = None,
                       derive_topology: bool = True,
                       derive_bbox: bool = True,
-                      topology_detail: str = "full") -> bool:
+                      topology_detail: str = "full",
+                      lineweight: Optional[int] = None) -> bool:
         try:
             if not handle:
                 return False
@@ -1673,15 +1700,16 @@ class CADDatabase:
                 c = conn.cursor()
                 c.execute('''
                     INSERT INTO cad_entities
-                        (handle, name, type, layer, color, linetype,
+                        (handle, name, type, layer, color, linetype, lineweight,
                          properties, geometry, bbox_min_x, bbox_min_y,
                          bbox_max_x, bbox_max_y, workspace_id, drawing_id,
                          native_handle)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(handle) DO UPDATE SET
                         name=excluded.name, type=excluded.type,
                         layer=excluded.layer, color=excluded.color,
                         linetype=excluded.linetype,
+                        lineweight=COALESCE(excluded.lineweight, cad_entities.lineweight),
                         properties=excluded.properties,
                         geometry=excluded.geometry,
                         bbox_min_x=excluded.bbox_min_x,
@@ -1692,7 +1720,7 @@ class CADDatabase:
                         drawing_id=excluded.drawing_id,
                         native_handle=excluded.native_handle
                 ''', (
-                    scoped_handle, name, entity_type, layer, color, linetype,
+                    scoped_handle, name, entity_type, layer, color, linetype, lineweight,
                     json.dumps(properties or {}, ensure_ascii=False),
                     json.dumps(geometry or {}, ensure_ascii=False),
                     bbox[0] if bbox else None, bbox[1] if bbox else None,
@@ -1742,6 +1770,7 @@ class CADDatabase:
                     ent.get("layer", "0"),
                     ent.get("color", 256),
                     ent.get("linetype", "ByLayer"),
+                    ent.get("lineweight"),
                     json.dumps(ent.get("properties") or {}, ensure_ascii=False),
                     json.dumps(geometry, ensure_ascii=False),
                     bbox[0] if bbox else None,
@@ -1764,15 +1793,16 @@ class CADDatabase:
             self._ensure_context_rows(conn, ctx)
             conn.executemany('''
                 INSERT INTO cad_entities
-                    (handle, name, type, layer, color, linetype,
+                    (handle, name, type, layer, color, linetype, lineweight,
                      properties, geometry, bbox_min_x, bbox_min_y,
                      bbox_max_x, bbox_max_y, workspace_id, drawing_id,
                      native_handle)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(handle) DO UPDATE SET
                     name=excluded.name, type=excluded.type,
                     layer=excluded.layer, color=excluded.color,
                     linetype=excluded.linetype,
+                    lineweight=COALESCE(excluded.lineweight, cad_entities.lineweight),
                     properties=excluded.properties,
                     geometry=excluded.geometry,
                     bbox_min_x=excluded.bbox_min_x,

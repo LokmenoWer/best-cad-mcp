@@ -1,4 +1,5 @@
 """CAD MCP Tools — Dimensioning: linear, aligned, angular, radial, diametric, ordinate."""
+import math
 from typing import Any, Optional, List, Tuple
 from src.cad_controller import get_controller, to_variant_point
 from src.cad_database import get_database
@@ -34,6 +35,42 @@ def _extract_handle_or_error(result: Any, action: str) -> Tuple[Optional[str], O
     return str(handle), None
 
 
+def _dimension_readback(handle: str, action: str, message: str,
+                        drawing_measurement: Optional[float] = None,
+                        apply_linear_scale: bool = True) -> str:
+    """Verify a newly created dimension against native AutoCAD properties."""
+    readback = ctrl.get_dimension_properties(handle)
+    if not readback.get("success", False):
+        return format_error(f"{action} readback failed: {readback.get('message', readback)}")
+    scale = float(readback.get("linear_scale_factor") or 1.0)
+    measurement = readback.get("measurement")
+    expected = None
+    if drawing_measurement is not None:
+        expected = drawing_measurement * scale if apply_linear_scale else drawing_measurement
+    try:
+        numeric_measurement = float(measurement)
+        if not math.isfinite(numeric_measurement):
+            raise ValueError("non-finite measurement")
+    except (TypeError, ValueError, OverflowError):
+        return format_error(f"{action} readback mismatch: native Measurement is unknown")
+    if expected is not None and not math.isclose(
+        numeric_measurement, expected, rel_tol=0.0,
+        abs_tol=max(1e-6, abs(expected) * 1e-9),
+    ):
+        return format_error(
+            f"{action} readback mismatch: drawing={drawing_measurement:g}, "
+            f"DIMLFAC={scale:g}, expected={expected:g}, actual={measurement}"
+        )
+    return format_success(
+        f"{message} ({numeric_measurement:g} native units)",
+        handle=handle,
+        measurement=numeric_measurement,
+        text_override=readback.get("text_override"),
+        style_name=readback.get("style_name"),
+        linear_scale_factor=scale,
+    )
+
+
 def add_linear_dimension(x1: float, y1: float, x2: float, y2: float,
                          text_x: float, text_y: float,
                          z1: float = 0.0, z2: float = 0.0, text_z: float = 0.0,
@@ -55,9 +92,10 @@ def add_linear_dimension(x1: float, y1: float, x2: float, y2: float,
     handle, error = _extract_handle_or_error(dim, "Add linear dimension")
     if error:
         return error
-    dist = ((x2-x1)**2 + (y2-y1)**2)**0.5
-    return format_success(f"Added linear dimension ({dist:.2f} units)",
-                          handle=handle)
+    dist = math.dist((x1, y1, z1), (x2, y2, z2))
+    return _dimension_readback(
+        handle, "Linear dimension", "Added linear dimension", dist,
+    )
 
 
 def add_rotated_dimension(x1: float, y1: float, x2: float, y2: float,
@@ -80,8 +118,13 @@ def add_rotated_dimension(x1: float, y1: float, x2: float, y2: float,
     handle, error = _extract_handle_or_error(dim, "Add rotated dimension")
     if error:
         return error
-    return format_success(f"Added rotated dimension ({rotation} degrees)",
-                          handle=handle)
+    rotation_rad = math.radians(rotation)
+    projected_distance = abs(
+        (x2 - x1) * math.cos(rotation_rad) + (y2 - y1) * math.sin(rotation_rad)
+    )
+    return _dimension_readback(
+        handle, "Rotated dimension", "Added rotated dimension", projected_distance,
+    )
 
 
 def add_angular_dimension(center_x: float, center_y: float,
@@ -105,7 +148,7 @@ def add_angular_dimension(center_x: float, center_y: float,
     handle, error = _extract_handle_or_error(dim, "Add angular dimension")
     if error:
         return error
-    return format_success("Added angular dimension", handle=handle)
+    return _dimension_readback(handle, "Angular dimension", "Added angular dimension")
 
 
 def add_radial_dimension(center_x: float, center_y: float,
@@ -128,9 +171,10 @@ def add_radial_dimension(center_x: float, center_y: float,
     handle, error = _extract_handle_or_error(dim, "Add radial dimension")
     if error:
         return error
-    import math
-    r = math.sqrt((chord_x-center_x)**2 + (chord_y-center_y)**2)
-    return format_success(f"Added radial dimension (R{r:.2f})", handle=handle)
+    r = math.hypot(chord_x - center_x, chord_y - center_y)
+    return _dimension_readback(
+        handle, "Radial dimension", f"Added radial dimension (R{r:.2f} drawing units)", r,
+    )
 
 
 def add_diametric_dimension(chord1_x: float, chord1_y: float,
@@ -153,9 +197,10 @@ def add_diametric_dimension(chord1_x: float, chord1_y: float,
     handle, error = _extract_handle_or_error(dim, "Add diametric dimension")
     if error:
         return error
-    import math
-    d = math.sqrt((chord2_x-chord1_x)**2 + (chord2_y-chord1_y)**2)
-    return format_success(f"Added diametric dimension (D{d:.2f})", handle=handle)
+    d = math.hypot(chord2_x - chord1_x, chord2_y - chord1_y)
+    return _dimension_readback(
+        handle, "Diametric dimension", f"Added diametric dimension (D{d:.2f} drawing units)", d,
+    )
 
 
 def add_ordinate_dimension(x: float, y: float,
@@ -179,7 +224,7 @@ def add_ordinate_dimension(x: float, y: float,
     if error:
         return error
     axis = "X" if use_x_axis else "Y"
-    return format_success(f"Added {axis} ordinate dimension", handle=handle)
+    return _dimension_readback(handle, "Ordinate dimension", f"Added {axis} ordinate dimension")
 
 
 def get_dimension_styles() -> str:
@@ -196,28 +241,28 @@ def get_dimension_styles() -> str:
             name = s.get("name", "<unnamed>")
         else:
             name = str(s)
-        lines.append(f"  [{i}] {name}")
+        if isinstance(s, dict) and s.get("linear_scale_factor") is not None:
+            lines.append(f"  [{i}] {name} DIMLFAC={s['linear_scale_factor']}")
+        else:
+            lines.append(f"  [{i}] {name}")
     return "\n".join(lines)
 
 
-def copy_dimension_style(source_name: str, new_name: str) -> str:
-    """复制标注样式（基于现有样式创建新样式）。
-
-    Args:
-        source_name: 源样式名称
-        new_name:    新样式名称
-    """
-    r = ctrl.copy_dim_style(source_name, new_name)
+def copy_dimension_style(source_name: str, new_name: str,
+                         linear_scale_factor: Optional[float] = None) -> str:
+    """复制标注样式并显式回写、回读 LinearScaleFactor/DIMLFAC。"""
+    r = ctrl.copy_dim_style(source_name, new_name, linear_scale_factor=linear_scale_factor)
     return r["message"]
 
 
-def set_current_dimension_style(name: str) -> str:
+def set_current_dimension_style(name: str,
+                                linear_scale_factor: Optional[float] = None) -> str:
     """设置当前标注样式。
 
     Args:
         name: 标注样式名称
     """
-    r = ctrl.set_current_dim_style(name)
+    r = ctrl.set_current_dim_style(name, linear_scale_factor=linear_scale_factor)
     return r["message"]
 
 
@@ -460,22 +505,14 @@ def get_dimension_measurement(handle: str) -> str:
     Args:
         handle: 标注实体句柄
     """
-    ent = ctrl._get_entity(handle)
-    if ent is None:
-        return f"错误: 未找到标注实体 {handle}"
-    try:
-        import json
-        info = {
-            "handle": handle,
-            "measurement": getattr(ent, 'Measurement', None),
-            "text_override": getattr(ent, 'TextOverride', ""),
-            "rotation": getattr(ent, 'Rotation', 0) * 180.0 / 3.141592653589793,
-            "style_name": getattr(ent, 'StyleName', ""),
-            "text_position": list(getattr(ent, 'TextPosition', [0, 0, 0])),
-        }
-        return json.dumps(info, indent=2, ensure_ascii=False)
-    except Exception as e:
-        return f"获取标注信息失败: {e}"
+    import json
+    info = ctrl.get_dimension_properties(handle)
+    if not info.get("success", False):
+        return format_error(info.get("message", f"未找到标注实体 {handle}"))
+    info.pop("success", None)
+    if info.get("rotation") is not None:
+        info["rotation"] = float(info["rotation"]) * 180.0 / 3.141592653589793
+    return json.dumps(info, indent=2, ensure_ascii=False)
 
 
 def set_text_alignment(handle: str, alignment: int,

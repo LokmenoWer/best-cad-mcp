@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.cad_database import CADDatabase
+from src.cad_database import (
+    CADDatabase,
+    drawing_file_fingerprint,
+    make_drawing_id,
+    normalize_drawing_path,
+)
 
 from .common import (
     all_blocks,
@@ -170,9 +175,55 @@ def _overlapping_line_issues(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]
     return issues
 
 
+def _document_scope_error(database: CADDatabase,
+                          active_document: Optional[Dict[str, Any]]) -> Optional[ToolResult]:
+    if active_document is None:
+        return None
+    ctx = database.get_context()
+    scanned_path = normalize_drawing_path(ctx.drawing_path)
+    active_raw_path = active_document.get("full_name")
+    if active_raw_path is None:
+        # Backward compatibility for callers that supply only a file-valued
+        # path. AutoCAD's document Path is a directory and is deliberately not
+        # used when full_name is present but empty for an unsaved drawing.
+        active_raw_path = active_document.get("path")
+    active_path = normalize_drawing_path(active_raw_path)
+    scope = {
+        "scanned_path": scanned_path,
+        "active_path": active_path,
+        "scanned_drawing_id": ctx.drawing_id,
+        "expected_drawing_id": make_drawing_id(ctx.drawing_name, scanned_path) if scanned_path else "",
+        "scanned_fingerprint": drawing_file_fingerprint(scanned_path),
+    }
+    if active_document.get("error") or active_document.get("success") is False:
+        return error_result(
+            "Active AutoCAD document identity is unavailable; rescan before validation.",
+            data={"error_code": "active_document_unavailable", "scope": scope},
+            next_tools=["get_document_info", "scan_all_entities", "validate_geometry"],
+        )
+    path_mismatch = bool(scanned_path or active_path) and scanned_path != active_path
+    id_mismatch = bool(scanned_path) and ctx.drawing_id != scope["expected_drawing_id"]
+    if path_mismatch or id_mismatch:
+        return error_result(
+            "Active document and scanned drawing scope differ; rescan the active document before scoring.",
+            data={
+                "error_code": "drawing_scope_mismatch",
+                "scope": scope,
+                "path_mismatch": path_mismatch,
+                "drawing_id_mismatch": id_mismatch,
+            },
+            next_tools=["scan_all_entities", "validate_geometry"],
+        )
+    return None
+
+
 def validate_geometry(checks: Optional[List[str]] = None,
-                      database: Optional[CADDatabase] = None) -> ToolResult:
+                      database: Optional[CADDatabase] = None,
+                      active_document: Optional[Dict[str, Any]] = None) -> ToolResult:
     db = get_db(database)
+    scope_error = _document_scope_error(db, active_document)
+    if scope_error is not None:
+        return scope_error
     ensure_understanding_schema(db)
     entities = all_entities(db)
     blocks = all_blocks(db)
@@ -337,6 +388,11 @@ def validate_geometry(checks: Optional[List[str]] = None,
         "issue_count": len(issues),
         "issues": issues,
         "generated_at": now_iso(),
+        "scope": {
+            "drawing_id": db.get_context().drawing_id,
+            "drawing_path": normalize_drawing_path(db.get_context().drawing_path),
+            "document_fingerprint": drawing_file_fingerprint(db.get_context().drawing_path),
+        },
         "recommended_next_tools": ["propose_repair_plan", "export_view_image_with_mapping"] if issues else ["summarize_drawing"],
     }
     _store_report(db, report)

@@ -16,7 +16,7 @@ def _sync_db_drawing_from_info(info) -> None:
         if isinstance(info, dict) and "error" not in info:
             db.activate_drawing(
                 name=info.get("name", "active"),
-                path=info.get("full_name") or info.get("path", ""),
+                path=info.get("full_name") or "",
             )
     except Exception:
         pass
@@ -35,7 +35,8 @@ def export_pdf(filepath: str, paper_size: str = "",
                center_plot: bool = False,
                landscape: Optional[bool] = None,
                plot_window: Optional[List[float]] = None,
-               custom_scale: Optional[float] = None) -> str:
+               custom_scale: Optional[float] = None,
+               required_text: Optional[List[str]] = None) -> str:
     """将当前图纸导出为 PDF 文件。
 
     Args:
@@ -50,6 +51,7 @@ def export_pdf(filepath: str, paper_size: str = "",
         landscape=landscape,
         plot_window=plot_window,
         custom_scale=custom_scale,
+        required_text=required_text,
     )
     return r["message"]
 

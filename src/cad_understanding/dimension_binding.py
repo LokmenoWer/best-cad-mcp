@@ -43,6 +43,9 @@ def _numeric_from_text(value: Any) -> Optional[float]:
     text = str(value or "").strip()
     if not text:
         return None
+    # Repeated-feature annotations such as 4×%%c37 describe four Ø37 holes;
+    # the leading quantity is not the dimension's expected value.
+    text = re.sub(r"^\s*\d+\s*[x×]\s*", "", text, flags=re.IGNORECASE)
     normalized = (
         text.replace("%%c", "")
         .replace("%%C", "")
@@ -91,12 +94,26 @@ def _dimension_kind(entity: Dict[str, Any],
 def _measurement(entity: Dict[str, Any],
                  geometry: Dict[str, Any],
                  properties: Dict[str, Any]) -> Optional[float]:
-    for key in ("measurement", "actual_measurement", "value", "distance", "length", "radius", "diameter"):
+    # Only native numeric measurement fields are authoritative. In particular,
+    # entity_text() contains handles, names, and layers and must never be parsed
+    # as a dimension value.
+    for key in ("measurement", "actual_measurement"):
         value = _first_value(geometry, properties, entity, keys=[key])
         number = _float(value)
-        if number is not None:
+        if number is not None and math.isfinite(number):
             return number
-    return _numeric_from_text(entity_text(entity))
+    return None
+
+
+def _linear_scale_factor(geometry: Dict[str, Any],
+                         properties: Dict[str, Any]) -> float:
+    value = _first_value(
+        geometry,
+        properties,
+        keys=["linear_scale_factor", "LinearScaleFactor", "dimlfac", "DIMLFAC"],
+    )
+    factor = _float(value)
+    return factor if factor is not None and math.isfinite(factor) and factor > 0 else 1.0
 
 
 def _dimension_points(geometry: Dict[str, Any],
@@ -149,10 +166,17 @@ def extract_dimension_geometry(entity: Dict[str, Any]) -> Dict[str, Any]:
     )
     if not isinstance(associated, list):
         associated = []
+    scale_factor = _linear_scale_factor(geometry, properties)
+    text_position = _first_value(geometry, properties, keys=["text_position", "TextPosition"])
+    style_name = _first_value(geometry, properties, entity, keys=["style_name", "StyleName"])
     return {
         "dimension_handle": str(entity.get("handle")),
         "dimension_type": dimension_type,
         "measurement": measurement,
+        "measurement_status": "known" if measurement is not None else "unknown",
+        "linear_scale_factor": scale_factor,
+        "style_name": str(style_name) if style_name is not None else None,
+        "text_position": point3(text_position),
         "text_value": text_value,
         "text_override": str(text_override) if text_override is not None else None,
         "points": _dimension_points(geometry, properties),
@@ -226,22 +250,42 @@ def _candidate_for_circle(database: CADDatabase,
     if not cr:
         return None
     handle = str(entity.get("handle"))
-    _, radius = cr
-    actual = radius * 2.0 if dimension["dimension_type"] == "diametric" else radius
+    center, radius = cr
+    drawing_actual = radius * 2.0 if dimension["dimension_type"] == "diametric" else radius
+    scale_factor = float(dimension.get("linear_scale_factor") or 1.0)
+    actual = drawing_actual * scale_factor
     expected = dimension.get("text_value") if dimension.get("text_value") is not None else dimension.get("measurement")
-    if dimension["dimension_type"] == "radial" and expected is not None and abs(expected - radius * 2.0) < abs(expected - radius):
-        # A scanned radial dimension may expose diameter as measurement; keep it
-        # plausible but lower confidence.
-        actual = radius * 2.0
+    if dimension["dimension_type"] == "radial" and expected is not None:
+        scaled_radius = radius * scale_factor
+        scaled_diameter = radius * 2.0 * scale_factor
+        if abs(expected - scaled_diameter) < abs(expected - scaled_radius):
+            # Some radial dimensions expose diameter as their displayed value.
+            drawing_actual = radius * 2.0
+            actual = scaled_diameter
     value_score, value_evidence = _score_value(expected, actual, tolerance)
     near_score, near_evidence = _score_bbox_nearness(dimension, entity)
-    assoc_bonus = 0.12 if handle in dimension.get("associated_handles", []) else 0.0
-    score = min(1.0, 0.72 * value_score + 0.28 * near_score + assoc_bonus)
+    associated = handle in dimension.get("associated_handles", [])
+    points = dimension.get("points", {})
+    definition_scores: List[float] = []
+    dimension_center = points.get("center")
+    chord = points.get("chord_point")
+    if dimension_center:
+        center_distance = point_distance(dimension_center, center)
+        definition_scores.append(max(0.0, 1.0 - center_distance / max(radius, 1.0)))
+    if chord:
+        chord_distance = abs(point_distance(chord, center) - radius)
+        definition_scores.append(max(0.0, 1.0 - chord_distance / max(radius, 1.0)))
+    definition_score = sum(definition_scores) / len(definition_scores) if definition_scores else 0.35
+    score = min(1.0, 0.55 * value_score + 0.25 * definition_score + 0.20 * near_score)
+    if associated:
+        score = 1.0
     return {
         "handle": handle,
         "primitive_key": _primitive_key_for_entity(database, handle, ("curve", "circle", "arc")),
         "target_kind": "circle" if "circle" in entity_type(entity) else "arc",
         "actual": actual,
+        "drawing_actual": drawing_actual,
+        "linear_scale_factor": scale_factor,
         "expected": expected,
         "score": round(score, 4),
         "evidence": {
@@ -249,9 +293,11 @@ def _candidate_for_circle(database: CADDatabase,
             "radius": radius,
             "value_score": value_score,
             "value_evidence": value_evidence,
+            "definition_point_score": definition_score,
             "spatial_score": near_score,
             "spatial_evidence": near_evidence,
-            "associated_handle_bonus": assoc_bonus,
+            "associated_handle": associated,
+            "linear_scale_factor": scale_factor,
         },
     }
 
@@ -265,16 +311,22 @@ def _candidate_for_line(database: CADDatabase,
         return None
     handle = str(entity.get("handle"))
     expected = dimension.get("text_value") if dimension.get("text_value") is not None else dimension.get("measurement")
-    value_score, value_evidence = _score_value(expected, length, tolerance)
+    scale_factor = float(dimension.get("linear_scale_factor") or 1.0)
+    actual = length * scale_factor
+    value_score, value_evidence = _score_value(expected, actual, tolerance)
     endpoint_score, endpoint_evidence = _score_extension_points(dimension, entity)
     near_score, near_evidence = _score_bbox_nearness(dimension, entity)
-    assoc_bonus = 0.12 if handle in dimension.get("associated_handles", []) else 0.0
-    score = min(1.0, 0.62 * value_score + 0.23 * endpoint_score + 0.15 * near_score + assoc_bonus)
+    associated = handle in dimension.get("associated_handles", [])
+    score = min(1.0, 0.47 * value_score + 0.38 * endpoint_score + 0.15 * near_score)
+    if associated:
+        score = 1.0
     return {
         "handle": handle,
         "primitive_key": _primitive_key_for_entity(database, handle, ("line", "edge", "segment")),
         "target_kind": "line",
-        "actual": length,
+        "actual": actual,
+        "drawing_actual": length,
+        "linear_scale_factor": scale_factor,
         "expected": expected,
         "score": round(score, 4),
         "evidence": {
@@ -286,7 +338,8 @@ def _candidate_for_line(database: CADDatabase,
             "extension_point_evidence": endpoint_evidence,
             "spatial_score": near_score,
             "spatial_evidence": near_evidence,
-            "associated_handle_bonus": assoc_bonus,
+            "associated_handle": associated,
+            "linear_scale_factor": scale_factor,
         },
     }
 
@@ -312,6 +365,13 @@ def _rank_candidates(database: CADDatabase,
             candidate = _candidate_for_line(database, dimension, entity, tolerance)
         if candidate:
             candidates.append(candidate)
+    associated_handles = set(dimension.get("associated_handles", []))
+    associated_candidates = [
+        candidate for candidate in candidates
+        if candidate.get("handle") in associated_handles
+    ]
+    if associated_candidates:
+        candidates = associated_candidates
     candidates.sort(key=lambda item: -float(item.get("score") or 0.0))
     return candidates
 
@@ -362,7 +422,7 @@ def bind_dimension_to_geometry_data(handle: str,
         "warnings": warnings,
         "evidence": {
             "candidate_count": len(candidates),
-            "binding_rule": "value+spatial+association heuristic",
+            "binding_rule": "native association > definition points > scaled measurement > spatial evidence",
             "tolerance": tolerance,
         },
     }

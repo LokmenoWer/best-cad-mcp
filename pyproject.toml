@@ -1,6 +1,6 @@
 [project]
 name = "best-cad-mcp"
-version = "1.9.0"
+version = "1.9.1"
 description = "Comprehensive Windows AutoCAD MCP server with 300+ specialized tools for handle-first drawing, editing, understanding, validation, visual grounding, plotting, and guarded CAD automation."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,6 +28,7 @@ classifiers = [
 dependencies = [
     "mcp[cli]>=2.0.0,<3.0.0",
     "packaging>=24.2",
+    "pypdf>=5.0,<7.0",
     "pywin32>=311; sys_platform == 'win32'",
     "comtypes>=1.4.0; sys_platform == 'win32'",
     "pyautocad>=0.2.0; sys_platform == 'win32'",
