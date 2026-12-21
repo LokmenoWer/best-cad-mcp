@@ -1,0 +1,59 @@
+{
+  "module": "src/cad_understanding/view_grounding.py",
+  "baseline_commit": "1b92127c8285ec9dd38046be64123ca930c5a418",
+  "baseline_sha256": "f87b2a64fcbb70f77e5aab85748f474c892b1910754d809baec775aa6e7aa31a",
+  "current_sha256": "1f8b1db3f76e18fb5f7a2f405f657409b25bbfdbba680d1f94f560c6ef586947",
+  "platform": "Windows AMD64",
+  "python": "3.13.7",
+  "sqlite": "3.50.4",
+  "settings": {
+    "baseline_ref": "1b92127",
+    "cases": [
+      "mixed"
+    ],
+    "stages": [
+      "primitive_overlays"
+    ],
+    "count": 4000,
+    "vertices": 40,
+    "samples": 3
+  },
+  "method": "One untimed warm-up then alternating timed calls on the same SQLite fixture. Full ordered JSON equality on every invocation.",
+  "cases": {
+    "mixed": {
+      "entities": 4000,
+      "primitives": 15,
+      "query": [
+        24,
+        14,
+        36,
+        30
+      ],
+      "input_sha256": "3e7599d65b9d451a2fc7f0eb63f9c456ea0172c5c500e6ba36f9f8dc470493fa",
+      "primitive_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 6481,
+        "result_sha256": "0418e9fda35270e0f4c4e2150e5e82c2cbf1c030028df89e3805bf572c2b3bf0",
+        "speedup": 1161.741639604353,
+        "baseline": {
+          "connections": 4000,
+          "samples_ms": [
+            18745.3984,
+            18495.1057,
+            19134.0265
+          ],
+          "median_ms": 18745.3984
+        },
+        "current": {
+          "connections": 1,
+          "samples_ms": [
+            17.006,
+            14.8094,
+            16.1356
+          ],
+          "median_ms": 16.1356
+        }
+      }
+    }
+  }
+}

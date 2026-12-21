@@ -90,7 +90,11 @@ placing borders, title blocks, tables, notes, or viewports:
    applicable user/project/company/national standard before generic mechanical
    practice, and design BOM rows and item balloons together. Do not force those
    assembly semantics onto other drawing types.
-4. Produce a bounded `CADPlan` with explicit units, layers, variables,
+4. For a planar ring, bolt circle, hole grid or flange, compare the requested
+   design with a complete scan using `compile_cad_workflow`. Keep `bindings`
+   and `binding_id` together for edits. When the design is already satisfied,
+   verify without executing another batch. Otherwise review the returned plan.
+   For other work produce a bounded `CADPlan` with explicit units, layers, variables,
    `save_as`, dependencies, supported step-level `expect` metadata, and
    executable postconditions. For sheets, populate variables from the resolved
    sheet spec and its derived coordinates. Keep the broader acceptance criteria
@@ -102,7 +106,9 @@ placing borders, title blocks, tables, notes, or viewports:
    before execution.
 6. If modification permission is not already granted by the request, obtain it.
    Then call `execute_cad_plan` with `allow_modify=true` and
-   `transactional=true`. Ask again only when ambiguity, destructive scope, or
+   `transactional=true`. Give each approved execution a unique `request_id`.
+   After a lost response read `get_cad_plan_run` and inspect the drawing before
+   proposing any further writes. Ask again only when ambiguity, destructive scope, or
    material scope expansion requires a new decision.
 7. Verify structurally: call `scan_all_entities`, `build_drawing_ir`,
    `bind_all_dimensions`, `extract_drawing_constraints`,

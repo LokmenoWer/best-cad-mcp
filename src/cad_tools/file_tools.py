@@ -3,6 +3,7 @@ from datetime import datetime
 import math
 from pathlib import Path
 from typing import Optional, List
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
 from src.cad_utils import format_success
@@ -53,7 +54,7 @@ def export_pdf(filepath: str, paper_size: str = "",
         custom_scale=custom_scale,
         required_text=required_text,
     )
-    return r["message"]
+    return _controller_message(r)
 
 
 def import_dxf(filepath: str, allow_modify: bool = False) -> dict:
@@ -71,7 +72,7 @@ def export_dxf(filepath: str) -> str:
         filepath: DXF 文件保存路径
     """
     r = ctrl.export_drawing(filepath, "DXF")
-    return r["message"]
+    return _controller_message(r)
 
 
 def export_dwf(filepath: str) -> str:
@@ -81,7 +82,7 @@ def export_dwf(filepath: str) -> str:
         filepath: DWF 文件保存路径
     """
     r = ctrl.export_drawing(filepath, "DWF")
-    return r["message"]
+    return _controller_message(r)
 
 
 def export_image(filepath: str) -> str:
@@ -92,7 +93,7 @@ def export_image(filepath: str) -> str:
     """
     ext = filepath.split(".")[-1].upper() if "." in filepath else "BMP"
     r = ctrl.export_drawing(filepath, ext)
-    return r["message"]
+    return _controller_message(r)
 
 
 def export_view_image(filepath: Optional[str] = None,
@@ -136,13 +137,13 @@ def export_view_image(filepath: Optional[str] = None,
 def purge_drawing() -> str:
     """清理图纸中未使用的对象（图层、线型、块、文字样式等）。"""
     r = ctrl.purge_all()
-    return r["message"]
+    return _controller_message(r)
 
 
 def audit_drawing() -> str:
     """审计并修复当前图纸中的错误。"""
     r = ctrl.audit()
-    return r["message"]
+    return _controller_message(r)
 
 
 def undo(count: int = 1) -> str:
@@ -152,7 +153,7 @@ def undo(count: int = 1) -> str:
         count: 撤销步数（默认1）
     """
     r = ctrl.undo(min(count, 100))
-    return r["message"]
+    return _controller_message(r)
 
 
 def begin_undo_group(name: str = "MCP") -> dict:
@@ -180,7 +181,7 @@ def redo(count: int = 1) -> str:
         count: 重做步数（默认1）
     """
     r = ctrl.redo(min(count, 100))
-    return r["message"]
+    return _controller_message(r)
 
 
 def regen(which: str = "all") -> str:
@@ -190,7 +191,7 @@ def regen(which: str = "all") -> str:
         which: "all"=所有视口, "active"=仅活动视口
     """
     r = ctrl.regen(which)
-    return r["message"]
+    return _controller_message(r)
 
 
 def send_command(command: str) -> str:
@@ -202,7 +203,7 @@ def send_command(command: str) -> str:
         command: AutoCAD 命令字符串（如 "LINE 0,0 10,10 "）
     """
     r = ctrl.send_command(command)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_variable(variable_name: str) -> str:
@@ -212,6 +213,8 @@ def get_variable(variable_name: str) -> str:
         variable_name: 系统变量名称（如 INSUNITS, LTSCALE, DIMSCALE...）
     """
     val = ctrl.get_variable(variable_name)
+    if isinstance(val, dict):
+        return _controller_message(val)
     return f"{variable_name} = {val}"
 
 
@@ -230,7 +233,7 @@ def set_variable(variable_name: str, value: str) -> str:
         r = ctrl.set_variable(variable_name, numeric)
     except ValueError:
         r = ctrl.set_variable(variable_name, value)
-    return r["message"]
+    return _controller_message(r)
 
 
 def measure_distance(x1: float, y1: float, x2: float, y2: float,

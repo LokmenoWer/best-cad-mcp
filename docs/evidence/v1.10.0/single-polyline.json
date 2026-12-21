@@ -1,0 +1,112 @@
+{
+  "module": "src/cad_understanding/view_grounding.py",
+  "baseline_commit": "1b92127c8285ec9dd38046be64123ca930c5a418",
+  "current_sha256": "1f8b1db3f76e18fb5f7a2f405f657409b25bbfdbba680d1f94f560c6ef586947",
+  "python": "3.13.7",
+  "sqlite": "3.50.4",
+  "settings": {
+    "baseline_ref": "1b92127",
+    "cases": [
+      "polyline"
+    ],
+    "stages": [
+      "primitive_overlays"
+    ],
+    "count": 60,
+    "vertices": 40,
+    "samples": 31
+  },
+  "method": "One untimed warm-up then alternating timed calls on the same SQLite fixture. Full ordered JSON equality on every invocation.",
+  "cases": {
+    "polyline": {
+      "entities": 1,
+      "primitives": 79,
+      "query": [
+        25,
+        175,
+        47,
+        225
+      ],
+      "primitive_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 42464,
+        "result_sha256": "e8a8334b0b15913ccc3cd122dea479fd3beb10ac0205b5e004c3de5d1cba7beb",
+        "speedup": 1.096720290019259,
+        "baseline": {
+          "connections": 1,
+          "samples_ms": [
+            7.0562,
+            8.3084,
+            7.934,
+            7.967,
+            13.7746,
+            9.6533,
+            7.6908,
+            7.8868,
+            7.3418,
+            7.5019,
+            7.3894,
+            6.6702,
+            9.1248,
+            9.0404,
+            6.9568,
+            8.098,
+            7.4384,
+            7.1775,
+            6.1735,
+            8.1224,
+            6.9409,
+            6.2826,
+            9.4495,
+            8.1123,
+            8.1022,
+            7.5854,
+            7.1338,
+            9.2569,
+            7.7446,
+            5.6237,
+            8.1438
+          ],
+          "median_ms": 7.7446
+        },
+        "current": {
+          "connections": 1,
+          "samples_ms": [
+            6.8717,
+            7.1302,
+            9.5141,
+            7.5227,
+            9.2816,
+            8.4108,
+            8.3182,
+            6.7904,
+            12.8732,
+            7.4029,
+            7.1085,
+            5.9126,
+            9.455,
+            5.025,
+            6.437,
+            10.3053,
+            7.0616,
+            5.1064,
+            6.7526,
+            5.8409,
+            9.8497,
+            9.6431,
+            6.1995,
+            6.6832,
+            5.5623,
+            6.4487,
+            7.6475,
+            6.653,
+            8.4657,
+            4.8229,
+            5.2053
+          ],
+          "median_ms": 7.0616
+        }
+      }
+    }
+  }
+}

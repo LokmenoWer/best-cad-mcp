@@ -1,8 +1,10 @@
 """CAD MCP Tools — Preferences, Plot, UCS, Views, Utility, Materials, Linetypes, Hyperlinks, XData, and Advanced Entity Operations."""
 from typing import Optional, List, Dict, Any
 import json
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import format_success
 
 ctrl = get_controller()
@@ -24,7 +26,7 @@ def add_hyperlink(handle: str, url: str, description: str = "",
         named_location:  目标中的命名位置（可选）
     """
     r = ctrl.add_hyperlink(handle, url, description, named_location)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_hyperlinks(handle: str) -> str:
@@ -45,7 +47,7 @@ def remove_hyperlink(handle: str, index: int = 0) -> str:
         index:  超链接索引（默认0=第一个）
     """
     r = ctrl.remove_hyperlink(handle, index)
-    return r["message"]
+    return _controller_message(r)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -131,7 +133,7 @@ def set_xdata(handle: str, app_name: str,
     # First pair must be 1001 with the app name
     full_pairs = [{"code": 1001, "value": app_name}] + normalized_pairs
     r = ctrl.set_xdata(handle, full_pairs)
-    return r["message"]
+    return _controller_message(r)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -157,7 +159,7 @@ def create_ucs(origin_x: float, origin_y: float, origin_z: float,
         [x_axis_x, x_axis_y, x_axis_z],
         [y_axis_x, y_axis_y, y_axis_z],
         name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_all_ucs() -> str:
@@ -178,7 +180,7 @@ def set_active_ucs(name: str) -> str:
         name: UCS名称
     """
     r = ctrl.set_active_ucs(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_active_ucs() -> str:
@@ -198,7 +200,7 @@ def save_named_view(name: str) -> str:
         name: 视图名称
     """
     r = ctrl.save_named_view(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def restore_named_view(name: str) -> str:
@@ -208,7 +210,7 @@ def restore_named_view(name: str) -> str:
         name: 视图名称
     """
     r = ctrl.restore_named_view(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_named_views() -> str:
@@ -227,7 +229,7 @@ def delete_named_view(name: str) -> str:
         name: 视图名称
     """
     r = ctrl.delete_named_view(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -246,9 +248,8 @@ def add_viewport(center_x: float, center_y: float, width: float,
         height:             视口高度
         layer:              图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         vp = ctrl.add_pviewport(center_x, center_y, width, height)
         try:
@@ -308,7 +309,7 @@ def plot_to_device(plot_config: str = "") -> str:
         plot_config: 打印配置名称（PC3文件或系统打印机名称）
     """
     r = ctrl.plot_to_device(plot_config)
-    return r["message"]
+    return _controller_message(r)
 
 
 def plot_to_file(filepath: str, plot_config: str = "") -> str:
@@ -319,7 +320,7 @@ def plot_to_file(filepath: str, plot_config: str = "") -> str:
         plot_config: 打印配置名称
     """
     r = ctrl.plot_to_file(filepath, plot_config)
-    return r["message"]
+    return _controller_message(r)
 
 
 def plot_preview(preview_type: int = 1) -> str:
@@ -331,7 +332,7 @@ def plot_preview(preview_type: int = 1) -> str:
         preview_type: 0=部分预览, 1=完整预览
     """
     r = ctrl.plot_preview(preview_type)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_plot_devices() -> str:
@@ -370,7 +371,7 @@ def create_material(name: str, description: str = "") -> str:
         description: 材质描述
     """
     r = ctrl.create_material(name, description)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_materials() -> str:
@@ -392,7 +393,7 @@ def set_entity_material(handle: str, material_name: str) -> str:
         material_name: 材质名称
     """
     r = ctrl.set_entity_material(handle, material_name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def set_active_material(material_name: str) -> str:
@@ -402,7 +403,7 @@ def set_active_material(material_name: str) -> str:
         material_name: 材质名称
     """
     r = ctrl.set_active_material(material_name)
-    return r["message"]
+    return _controller_message(r)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -417,7 +418,7 @@ def load_linetype(name: str, filename: str = "acad.lin") -> str:
         filename: 线型库文件名（默认 "acad.lin"）
     """
     r = ctrl.load_linetype(name, filename)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_linetypes() -> str:
@@ -556,7 +557,7 @@ def set_preference(pref_path: str, value: str) -> str:
             else:
                 v = value
     r = ctrl.set_preference(pref_path, v)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_preferences_display() -> str:
@@ -700,7 +701,7 @@ def set_document_properties(title: Optional[str] = None,
     if not kwargs:
         return "错误: 至少指定一个要设置的属性"
     r = ctrl.set_summary_info(**kwargs)
-    return r["message"]
+    return _controller_message(r)
 
 
 def set_drawing_password(password: str) -> str:
@@ -710,7 +711,7 @@ def set_drawing_password(password: str) -> str:
         password: 密码字符串
     """
     r = ctrl.set_drawing_password(password)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_file_dependencies() -> str:
@@ -743,7 +744,7 @@ def create_registered_application(name: str) -> str:
         name: 应用名称（如 "MY_AI_DATA"）
     """
     r = ctrl.create_registered_application(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_registered_applications() -> str:

@@ -12,6 +12,7 @@ Or simply:
     python tests/test_all_interfaces.py
 """
 
+import ast
 import sys
 import os
 import inspect
@@ -47,51 +48,27 @@ except ImportError:
 
 # ── Now we can import project modules ─────────────────────────────
 
-# We need to mock the controller and database before server import
-# because server.py initializes them at module level.
+# The controller connects lazily. Patching its class or CADDatabase during
+# collection leaks fake singletons into unrelated test modules.
+# Import tool modules
+from src.cad_tools import drawing_tools
+from src.cad_tools import edit_tools
+from src.cad_tools import layer_tools
+from src.cad_tools import text_tools
+from src.cad_tools import dimension_tools
+from src.cad_tools import block_tools
+from src.cad_tools import view_tools
+from src.cad_tools import query_tools
+from src.cad_tools import file_tools
+from src.cad_tools import utility_tools
+from src.cad_tools import solid_tools
+from src.cad_tools import advanced_tools
+from src.cad_tools import polyline_tools
+from src.cad_tools import hatch_tools
+from src.cad_tools import attribute_tools
 
-# Patch the controller and database getters
-with patch('src.cad_controller.CADController', autospec=True) as mock_ctrl_cls, \
-     patch('src.cad_database.CADDatabase', autospec=True) as mock_db_cls:
-
-    mock_ctrl = MagicMock()
-    mock_ctrl.has_document = True
-    mock_db = MagicMock()
-    mock_ctrl_cls.return_value = mock_ctrl
-    mock_db_cls.return_value = mock_db
-
-    # Import tool modules
-    from src.cad_tools import drawing_tools
-    from src.cad_tools import edit_tools
-    from src.cad_tools import layer_tools
-    from src.cad_tools import text_tools
-    from src.cad_tools import dimension_tools
-    from src.cad_tools import block_tools
-    from src.cad_tools import view_tools
-    from src.cad_tools import query_tools
-    from src.cad_tools import file_tools
-    from src.cad_tools import utility_tools
-    from src.cad_tools import solid_tools
-    from src.cad_tools import advanced_tools
-    from src.cad_tools import polyline_tools
-    from src.cad_tools import hatch_tools
-    from src.cad_tools import attribute_tools
-    from src.cad_understanding import analysis as understanding_analysis
-    from src.cad_understanding import constraints as understanding_constraints
-    from src.cad_understanding import dimension_binding as understanding_dimensions
-    from src.cad_understanding import engineering_review as understanding_engineering
-    from src.cad_understanding import image_trace as understanding_image_trace
-    from src.cad_understanding import ir_builder as understanding_ir_builder
-    from src.cad_understanding import plan as understanding_plan
-    from src.cad_understanding import resources as understanding_resources
-    from src.cad_understanding import semantic_graph as understanding_semantic
-    from src.cad_understanding import validators as understanding_validators
-    from src.cad_understanding import view_grounding as understanding_view
-    from src.cad_understanding import vision as understanding_vision
-    from src.cad_understanding import vlm as understanding_vlm
-
-    # Import shared modules
-    from src import cad_utils
+# Import shared modules
+from src import cad_utils
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -871,8 +848,11 @@ class TestMCPToolSchemas(unittest.TestCase):
             }
 
         descriptions = asyncio.run(list_tool_descriptions())
-        self.assertIn("AutoCAD document and export tool",
-                      descriptions["create_new_drawing"])
+        self.assertIn("new DWG", descriptions["create_new_drawing"])
+        self.assertIn("template", descriptions["create_new_drawing"])
+        for name, description in descriptions.items():
+            self.assertNotIn("specific CAD operation", description, name)
+            self.assertTrue(description.strip(), name)
         cjk_descriptions = [
             name for name, description in descriptions.items()
             if non_english_scripts.search(description)
@@ -1596,156 +1576,46 @@ class TestControllerAPI(unittest.TestCase):
 # ══════════════════════════════════════════════════════════════════
 
 class TestToolWiring(unittest.TestCase):
-    """Verify server.py @mcp.tool() functions correctly call tool module functions."""
+    """Validate every backend call in every MCP tool, including multiline and nested calls."""
 
     @classmethod
     def setUpClass(cls):
-        """Parse server.py to find all tool definitions and their module calls."""
-        server_path = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            'src', 'server.py'
-        )
-        with open(server_path, 'r', encoding='utf-8') as f:
-            cls.server_content = f.read()
+        from src import server
 
-    def _parse_tool_body_calls(self):
-        """Find all tool functions and what module function they call."""
-        import re
-        known_modules = {
-            'drawing_tools', 'edit_tools', 'layer_tools', 'text_tools',
-            'dimension_tools', 'block_tools', 'view_tools', 'query_tools',
-            'file_tools', 'utility_tools', 'solid_tools', 'advanced_tools',
-            'polyline_tools', 'hatch_tools', 'attribute_tools',
-            'understanding_analysis', 'understanding_constraints',
-            'understanding_dimensions', 'understanding_engineering',
-            'understanding_image_trace', 'understanding_ir_builder', 'understanding_plan',
-            'understanding_resources', 'understanding_semantic',
-            'understanding_validators', 'understanding_view',
-            'understanding_vision', 'understanding_vlm',
+        cls.modules = {
+            name: module for name, module in vars(server).items()
+            if inspect.ismodule(module) and module.__name__.startswith(("src.cad_tools.", "src.cad_understanding."))
         }
-        # Find pattern: def tool_name(...): ... module.func(...)
-        # This is heuristic but effective for this codebase
-        tools = {}
-        current_tool = None
-        for line in self.server_content.split('\n'):
-            # Detect tool function definition
-            m = re.match(r'def\s+(\w+)\s*\(', line)
-            if m:
-                current_tool = m.group(1)
-                tools[current_tool] = {'module': None, 'func': None}
-            # Detect return statement with module call
-            if current_tool:
-                m = re.search(r'(\w+)\.(\w+)\(', line)
-                if m and m.group(1) in known_modules and not tools[current_tool]['module']:
-                    tools[current_tool] = {
-                        'module': m.group(1),
-                        'func': m.group(2)
-                    }
-        return tools
+        cls.tools = {}
+        for node in ast.parse(inspect.getsource(server)).body:
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            if not any(isinstance(d, ast.Call) and ast.unparse(d.func) == "mcp.tool" for d in node.decorator_list):
+                continue
+            calls = set()
+            for invocation in ast.walk(node):
+                if not isinstance(invocation, ast.Call) or not isinstance(invocation.func, ast.Attribute):
+                    continue
+                owner = invocation.func.value
+                if isinstance(owner, ast.Name) and owner.id in cls.modules:
+                    calls.add((owner.id, invocation.func.attr))
+            cls.tools[node.name] = calls
 
     def test_tool_wiring_consistency(self):
-        tools = self._parse_tool_body_calls()
-        modules = {
-            'drawing_tools': drawing_tools,
-            'edit_tools': edit_tools,
-            'layer_tools': layer_tools,
-            'text_tools': text_tools,
-            'dimension_tools': dimension_tools,
-            'block_tools': block_tools,
-            'view_tools': view_tools,
-            'query_tools': query_tools,
-            'file_tools': file_tools,
-            'utility_tools': utility_tools,
-            'solid_tools': solid_tools,
-            'advanced_tools': advanced_tools,
-            'polyline_tools': polyline_tools,
-            'hatch_tools': hatch_tools,
-            'attribute_tools': attribute_tools,
-            'understanding_analysis': understanding_analysis,
-            'understanding_constraints': understanding_constraints,
-            'understanding_dimensions': understanding_dimensions,
-            'understanding_engineering': understanding_engineering,
-            'understanding_image_trace': understanding_image_trace,
-            'understanding_ir_builder': understanding_ir_builder,
-            'understanding_plan': understanding_plan,
-            'understanding_resources': understanding_resources,
-            'understanding_semantic': understanding_semantic,
-            'understanding_validators': understanding_validators,
-            'understanding_view': understanding_view,
-            'understanding_vision': understanding_vision,
-            'understanding_vlm': understanding_vlm,
-        }
+        from src import server
 
-        issues = []
-        for tool_name, call_info in tools.items():
-            if not call_info['module']:
-                continue
-            mod_name = call_info['module']
-            func_name = call_info['func']
-
-            if mod_name not in modules:
-                issues.append(f"{tool_name}: module '{mod_name}' not found")
-                continue
-
-            mod = modules[mod_name]
-            if not hasattr(mod, func_name):
-                issues.append(
-                    f"{tool_name}: calls {mod_name}.{func_name}() "
-                    f"but function doesn't exist"
+        self.assertEqual(set(self.tools), {t.name for t in server._registered_tools()})
+        for tool_name, calls in self.tools.items():
+            for module_name, function in calls:
+                self.assertTrue(
+                    callable(getattr(self.modules[module_name], function, None)),
+                    f"{tool_name} calls missing or non-callable {module_name}.{function}",
                 )
-            elif not callable(getattr(mod, func_name)):
-                issues.append(
-                    f"{tool_name}: {mod_name}.{func_name} exists but is not callable"
-                )
-
-        if issues:
-            self.fail("Tool wiring issues found:\n" + "\n".join(f"  - {i}" for i in issues))
 
     def test_all_server_tools_have_valid_module_calls(self):
-        """Every @mcp.tool() function must call a valid module function."""
-        tools = self._parse_tool_body_calls()
-        # Tools that don't have a direct module call (like help, prompts, main)
-        exceptions = {
-            '_humanize_tool_name', '_registration_category',
-            '_default_tool_description', '_project_version', '_tool_error_value',
-            '_wrap_tool_errors', '_native_business_failure_result',
-            '_safe_mcp_tool', '_registered_tools', '_tool_category',
-            '_first_description_line', '_build_registered_tool_help',
-            '_load_prompt_file', '_env_flag',
-            '_env_int', '_configure_logging', '_safe_log_value',
-            '_tool_call_log_context',
-            '_split_env_names', '_tool_profile', '_tool_enabled',
-            '_log_tool_profile', '_error_recovery_hint',
-            '_vision_image_blocks', '_vision_tool_result',
-            'cad_tool_selection_resource',
-            'cad_registered_tools_resource', 'cad_workflow_guide',
-            'cad_layer_planning', 'understand_existing_drawing',
-            'precise_draw_from_spec', 'copy_drawing_from_image',
-            'recognize_components_from_image', 'vlm_review_drawing',
-            'repair_drawing', 'main',
-        }
-
-        missing = []
-        for tool_name, call_info in tools.items():
-            if tool_name in exceptions:
-                continue
-            if not call_info['module']:
-                missing.append(tool_name)
-
-        # Some tools may have complex bodies - check manually
-        known_complex = {
-            'create_block', 'create_group', 'save_named_view',
-            'restore_named_view', 'get_named_views', 'get_tool_help',
-        }
-        # These have multi-line bodies, just ensure they exist in server.py
-        for name in known_complex:
-            if name in missing:
-                missing.remove(name)
-
-        if missing:
-            self.fail(
-                f"Tools without clear module calls (may need review): {missing}"
-            )
+        self.assertTrue(self.tools)
+        missing = {name for name, calls in self.tools.items() if not calls}
+        self.assertFalse(missing, f"Tools without a backend call: {sorted(missing)}")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -2286,6 +2156,8 @@ class TestDocumentOpenBugs(unittest.TestCase):
         acad.Documents.Count = 0
         doc = MagicMock()
         doc.Name = "opened.dwg"
+        doc.FullName = r"C:\drawings\opened.dwg"
+        acad.ActiveDocument = doc
         acad.Documents.Open.return_value = doc
         controller.acad = acad
         controller.doc = None

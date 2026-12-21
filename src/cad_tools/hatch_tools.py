@@ -1,6 +1,7 @@
 """CAD MCP Tools — Hatch boundary, properties, gradients, and advanced fill operations."""
 from typing import Optional, List
 import json
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
 from src.cad_utils import format_success
@@ -25,11 +26,14 @@ def hatch_add_boundary(handle: str, boundary_handles: List[str]) -> str:
     if hatch_obj.ObjectName != "AcDbHatch":
         return f"错误: 实体 {handle} 不是填充对象"
     entities = [ctrl._get_entity(h) for h in boundary_handles]
-    entities = [e for e in entities if e is not None]
-    if not entities:
-        return "错误: 未找到有效的边界实体"
+    if not entities or any(entity is None for entity in entities):
+        return "错误: 无法找到所有边界实体"
     try:
-        ctrl.hatch_boundary(hatch_obj, entities)
+        result = ctrl.hatch_boundary(hatch_obj, entities)
+        if isinstance(result, dict) and not result.get("success"):
+            return _controller_message(result)
+        if result is None:
+            return "错误: 未能确认添加填充边界"
         return format_success(f"已为填充 {handle} 添加外边界",
                               handle=handle, count=len(entities))
     except Exception as e:
@@ -103,5 +107,5 @@ def hatch_set_gradient(handle: str, gradient_type: int = 0,
     """
     r = ctrl.hatch_set_gradient(handle, gradient_type, color1, color2)
     if r["success"]:
-        return r["message"]
+        return _controller_message(r)
     return f"设置渐变填充失败: {r['message']}"

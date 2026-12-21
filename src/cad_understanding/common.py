@@ -10,6 +10,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src.cad_database import CADDatabase, get_database
 
+from .schema import CURRENT_SCAN_ID_SQL, initialize_cache_schema
+
 BBox = Tuple[float, float, float, float]
 
 INTERNAL_ROW_KEYS = {
@@ -64,149 +66,11 @@ def clamp_limit(limit: int, default: int = 1000, maximum: int = 100000) -> int:
 
 def ensure_understanding_schema(database: Optional[CADDatabase] = None) -> None:
     db = get_db(database)
+    if db._understanding_schema_ready:
+        return
     with db._conn() as conn:
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_semantic_objects (
-                object_id TEXT PRIMARY KEY,
-                object_type TEXT,
-                label TEXT,
-                source TEXT,
-                confidence REAL,
-                bbox_min_x REAL,
-                bbox_min_y REAL,
-                bbox_max_x REAL,
-                bbox_max_y REAL,
-                entity_handles TEXT DEFAULT '[]',
-                properties TEXT DEFAULT '{}',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT ''
-            )
-        ''')
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_semantic_relations (
-                relation_id TEXT PRIMARY KEY,
-                from_object_id TEXT,
-                to_object_id TEXT,
-                relation_type TEXT,
-                confidence REAL,
-                evidence TEXT DEFAULT '{}',
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT ''
-            )
-        ''')
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_constraints (
-                constraint_id TEXT PRIMARY KEY,
-                constraint_type TEXT,
-                source TEXT,
-                target_handles TEXT DEFAULT '[]',
-                target_object_ids TEXT DEFAULT '[]',
-                value REAL,
-                actual REAL,
-                tolerance REAL,
-                unit TEXT,
-                confidence REAL,
-                status TEXT,
-                evidence TEXT DEFAULT '{}',
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT '',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_validation_reports (
-                report_id TEXT PRIMARY KEY,
-                passed INTEGER,
-                score REAL,
-                issue_count INTEGER,
-                issues TEXT DEFAULT '[]',
-                recommended_next_tools TEXT DEFAULT '[]',
-                generated_at TEXT,
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT ''
-            )
-        ''')
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_view_snapshots (
-                snapshot_id TEXT PRIMARY KEY,
-                image_path TEXT DEFAULT '',
-                overlay_image_path TEXT DEFAULT '',
-                context_json_path TEXT DEFAULT '',
-                snapshot_data TEXT DEFAULT '{}',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT ''
-            )
-        ''')
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_vlm_findings (
-                finding_id TEXT PRIMARY KEY,
-                snapshot_id TEXT,
-                source_model TEXT DEFAULT '',
-                prompt_version TEXT DEFAULT '',
-                issue_type TEXT,
-                severity TEXT DEFAULT 'medium',
-                status TEXT DEFAULT 'validated',
-                confidence REAL,
-                overlay_id TEXT DEFAULT '',
-                pixel_bbox TEXT DEFAULT '[]',
-                world_bbox TEXT DEFAULT '{}',
-                claimed_handles TEXT DEFAULT '[]',
-                grounded_handles TEXT DEFAULT '[]',
-                grounding_candidates TEXT DEFAULT '[]',
-                evidence TEXT DEFAULT '{}',
-                raw_finding TEXT DEFAULT '{}',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT ''
-            )
-        ''')
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS cad_image_traces (
-                image_id TEXT PRIMARY KEY,
-                image_path TEXT DEFAULT '',
-                normalized_image_path TEXT DEFAULT '',
-                tile_index_path TEXT DEFAULT '',
-                image_width INTEGER,
-                image_height INTEGER,
-                domain TEXT DEFAULT 'mechanical',
-                units TEXT DEFAULT '',
-                calibration TEXT DEFAULT '{}',
-                spec_json TEXT DEFAULT '{}',
-                warnings TEXT DEFAULT '[]',
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                workspace_id TEXT DEFAULT '',
-                drawing_id TEXT DEFAULT '',
-                conversation_id TEXT DEFAULT '',
-                thread_id TEXT DEFAULT ''
-            )
-        ''')
-        for table in (
-            "cad_semantic_objects",
-            "cad_semantic_relations",
-            "cad_constraints",
-            "cad_validation_reports",
-            "cad_view_snapshots",
-            "cad_vlm_findings",
-            "cad_image_traces",
-        ):
-            conn.execute(
-                f"CREATE INDEX IF NOT EXISTS idx_{table}_scope "
-                f"ON {table}(workspace_id, drawing_id, conversation_id, thread_id)"
-            )
+        initialize_cache_schema(conn)
+    db._understanding_schema_ready = True
 
 
 def current_scope(database: Optional[CADDatabase] = None) -> Dict[str, str]:
@@ -528,16 +392,44 @@ def is_closed_polyline(entity: Dict[str, Any]) -> bool:
     return len(vertices) > 2 and point_distance(vertices[0], vertices[-1]) < 1e-9
 
 
+def store_validation_report(
+    database: CADDatabase, report: dict, *, expected_scan: Optional[dict] = None,
+) -> bool:
+    """Publish validation evidence only if the drawing still has the scanned revision."""
+    ensure_understanding_schema(database)
+    scope = current_scope(database)
+    with database._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        scan = database._read_scan_state(conn)
+        if expected_scan is not None and scan != expected_scan:
+            return False
+        if scan and not scan.get("complete"):
+            return False
+        conn.execute("""
+            INSERT OR REPLACE INTO cad_validation_reports
+                (report_id, passed, score, issue_count, issues, recommended_next_tools, generated_at,
+                 workspace_id, drawing_id, conversation_id, thread_id, scan_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            stable_id("report", report.get("generated_at"), report.get("issue_count")),
+            int(bool(report.get("passed"))), report.get("score"), report.get("issue_count"),
+            json_text(report.get("issues", [])), json_text(report.get("recommended_next_tools", [])),
+            report.get("generated_at"), *scope.values(), scan.get("scan_id", ""),
+        ))
+    return True
+
+
 def latest_validation_report(database: Optional[CADDatabase] = None) -> Optional[Dict[str, Any]]:
     ensure_understanding_schema(database)
     db = get_db(database)
     scope = current_scope(db)
     with db._conn() as conn:
-        row = conn.execute('''
+        row = conn.execute(f'''
             SELECT * FROM cad_validation_reports
             WHERE workspace_id = ? AND drawing_id = ?
               AND conversation_id = ? AND thread_id = ?
-            ORDER BY generated_at DESC
+            AND scan_id={CURRENT_SCAN_ID_SQL}
+            ORDER BY generated_at DESC, rowid DESC
             LIMIT 1
         ''', (
             scope["workspace_id"], scope["drawing_id"],

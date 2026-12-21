@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import types
-from unittest.mock import MagicMock
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -42,8 +42,18 @@ def _ensure_windows_com_stubs() -> None:
 _ensure_windows_com_stubs()
 
 
+def pytest_configure(config):
+    """Give imports a private cache even when the repository has a live CAD workspace."""
+    workspace = TemporaryDirectory(prefix="best-cad-tests-", ignore_cleanup_errors=True)
+    settings = pytest.MonkeyPatch()
+    settings.setenv("CAD_MCP_WORKSPACE_ROOT", workspace.name)
+    settings.setenv("CAD_MCP_LOG_PATH", os.path.join(workspace.name, "cad-mcp.log"))
+    config.add_cleanup(workspace.cleanup)
+    config.add_cleanup(settings.undo)
+
+
 @pytest.fixture(autouse=True)
-def _isolate_non_live_tests_from_real_autocad(request):
+def _isolate_non_live_tests_from_real_autocad(request, monkeypatch):
     """Keep the offline suite deterministic when AutoCAD is actually running."""
     if request.node.get_closest_marker("autocad_com"):
         yield
@@ -52,13 +62,17 @@ def _isolate_non_live_tests_from_real_autocad(request):
 
     controller = get_controller()
     previous = (
-        getattr(controller, "acad", None), getattr(controller, "doc", None),
+        getattr(controller, "acad", None),
+        getattr(controller, "doc", None),
         getattr(controller, "last_com_error", None),
     )
-    mock_has_document = None
-    if isinstance(controller, MagicMock):
-        mock_has_document = controller.has_document
-        controller.has_document = False
+
+    def offline_application(prog_id):
+        raise RuntimeError(f"Offline test attempted to connect to {prog_id}")
+
+    monkeypatch.setattr("win32com.client.GetActiveObject", offline_application)
+    previous_group = controller._undo_group
+    controller._undo_group = None
     controller.acad = None
     controller.doc = None
     controller.last_com_error = None
@@ -66,5 +80,4 @@ def _isolate_non_live_tests_from_real_autocad(request):
         yield
     finally:
         controller.acad, controller.doc, controller.last_com_error = previous
-        if mock_has_document is not None:
-            controller.has_document = mock_has_document
+        controller._undo_group = previous_group

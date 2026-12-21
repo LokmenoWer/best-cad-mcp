@@ -9,7 +9,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from src.cad_database import CADDatabase
 
@@ -1200,16 +1200,45 @@ def _build_overlay_items(database: CADDatabase,
     return items
 
 
+def _primitives_by_handle(database: CADDatabase, handles: Iterable[str]) -> dict[str, list[dict]]:
+    """Read only the requested drawing's primitives in get_entity_topology order."""
+    unique = list(dict.fromkeys(handle for handle in handles if handle))
+    if not unique:
+        return {}
+    if len(unique) == 1:
+        # A single polyline can have thousands of primitives. Use the same
+        # indexed scoped key as get_entity_topology without fetching relations.
+        query = """SELECT p.*, ? AS native_handle FROM cad_geometry_primitives p
+                   WHERE p.entity_handle=? ORDER BY p.primitive_type, p.sequence_index, p.primitive_key"""
+        params = (unique[0], database._entity_key(unique[0]))
+    else:
+        scope, drawing = database._entity_scope_clause("e")
+        query = f"""SELECT p.*, e.native_handle
+                    FROM cad_entities e JOIN cad_geometry_primitives p ON p.entity_handle=e.handle
+                    WHERE {scope} AND e.native_handle IN (SELECT value FROM json_each(?))
+                    ORDER BY e.native_handle, p.primitive_type, p.sequence_index, p.primitive_key"""
+        params = (*drawing, json.dumps(unique))
+    result: dict[str, list[dict]] = {}
+    with database._conn() as conn:
+        for row in conn.execute(query, params):
+            primitive = dict(row)
+            handle = primitive.pop("native_handle")
+            primitive["entity_handle"] = handle
+            primitive["properties"] = json.loads(primitive.get("properties") or "{}")
+            result.setdefault(handle, []).append(primitive)
+    return result
+
+
 def _build_primitive_overlay_items(database: CADDatabase,
                                    entity_items: List[Dict[str, Any]],
                                    view_extent: BBox,
                                    matrix: Sequence[Sequence[float]]) -> List[Dict[str, Any]]:
     primitive_items: List[Dict[str, Any]] = []
+    by_handle = _primitives_by_handle(database, (str(item.get("handle") or "") for item in entity_items))
     for entity_item in entity_items:
         handle = str(entity_item.get("handle") or "")
         parent_id = str(entity_item.get("overlay_id") or "")
-        topology = topology_for_handle(database, handle)
-        for primitive_index, primitive in enumerate(topology.get("primitives", []), start=1):
+        for primitive_index, primitive in enumerate(by_handle.get(handle, []), start=1):
             world_path = _primitive_world_path(primitive)
             world_bbox = _path_bbox(world_path) or _primitive_bbox(primitive)
             if not world_bbox or not bbox_intersects(world_bbox, view_extent):
@@ -2622,12 +2651,9 @@ def _pixel_polygon_support(query_bbox: Sequence[float],
     }
 
 
-def _primitive_candidates(database: CADDatabase,
-                          handle: str,
+def _primitive_candidates(primitives: List[Dict[str, Any]],
                           query_bbox: List[float],
                           snapshot: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
-    topology = topology_for_handle(database, handle)
-    primitives = topology.get("primitives", [])
     if not primitives:
         return [], ["Primitive topology is unavailable; grounding is entity-level only."]
     ranked = []
@@ -2715,7 +2741,8 @@ def _candidate_from_overlay_item(database: CADDatabase,
                                  item: Dict[str, Any],
                                  query_bbox: List[float],
                                  snapshot: Dict[str, Any],
-                                 direct_reference: bool = False) -> Dict[str, Any]:
+                                 direct_reference: bool = False, *,
+                                 primitive_evidence: Optional[Tuple[List[dict], List[str]]] = None) -> Dict[str, Any]:
     ent_bbox = _finite_pixel_bbox(item.get("pixel_bbox")) or []
     pixel_path = item.get("pixel_path") or []
     world_path = item.get("world_path") or []
@@ -2757,12 +2784,10 @@ def _candidate_from_overlay_item(database: CADDatabase,
     primitive_matches: List[Dict[str, Any]] = []
     primitive_warnings: List[str] = []
     if not is_semantic and item.get("handle"):
-        primitive_matches, primitive_warnings = _primitive_candidates(
-            database,
-            str(item.get("handle")),
-            query_bbox,
-            snapshot,
-        )
+        if primitive_evidence is None:
+            topology = topology_for_handle(database, str(item["handle"]))
+            primitive_evidence = _primitive_candidates(topology.get("primitives", []), query_bbox, snapshot)
+        primitive_matches, primitive_warnings = primitive_evidence
     if item.get("primitive_key"):
         direct_primitive = next((
             primitive for primitive in primitive_matches
@@ -3128,13 +3153,10 @@ def ground_vlm_region(snapshot_id: str,
         )
     ):
         return error_result("bbox must be fully inside the snapshot image bounds")
-    raw_candidates = []
-    for item in snapshot.get("overlay_items", []):
-        if str(item.get("item_kind") or "").lower() == "semantic":
-            continue
-        candidate = _candidate_from_overlay_item(db, item, query_bbox, snapshot)
-        if candidate["overlap_score"] > 0.0 or candidate["score"] > 0.1:
-            raw_candidates.append(candidate)
+    items = [
+        item for item in snapshot.get("overlay_items", [])
+        if str(item.get("item_kind") or "").lower() != "semantic"
+    ]
     if snapshot.get("entity_screen_bboxes"):
         fallback_items = list(snapshot.get("entity_overlay_items") or [])
         if not fallback_items:
@@ -3147,10 +3169,19 @@ def ground_vlm_region(snapshot_id: str,
                 }
                 for handle, ent_bbox in snapshot.get("entity_screen_bboxes", {}).items()
             ]
-        for item in fallback_items:
-            candidate = _candidate_from_overlay_item(db, item, query_bbox, snapshot)
-            if candidate["overlap_score"] > 0.0 or candidate["score"] > 0.1:
-                raw_candidates.append(candidate)
+        items.extend(fallback_items)
+    # The same handle can have hundreds of overlay marks. Score its primitives
+    # once for this region, preserving each mark's own support, ID and tie order.
+    by_handle = _primitives_by_handle(db, (str(item.get("handle") or "") for item in items))
+    evidence = {}
+    raw_candidates = []
+    for item in items:
+        handle = str(item.get("handle") or "")
+        if handle and handle not in evidence:
+            evidence[handle] = _primitive_candidates(by_handle.pop(handle, []), query_bbox, snapshot)
+        candidate = _candidate_from_overlay_item(db, item, query_bbox, snapshot, primitive_evidence=evidence.get(handle))
+        if candidate["overlap_score"] > 0.0 or candidate["score"] > 0.1:
+            raw_candidates.append(candidate)
     # Entity+primitive overlays may repeat one handle many times. Keep the best
     # localized representation per handle so a dense polyline cannot consume
     # every top-k slot.

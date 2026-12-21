@@ -2,8 +2,10 @@
 from typing import Optional, List, Tuple, Any
 import win32com.client
 import pythoncom
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import format_success, com_get as _com_get, com_set as _com_set
 
 ctrl = get_controller()
@@ -70,7 +72,7 @@ def create_text_style(name: str, font: str = "Arial",
         width:  宽度因子（1=正常宽度）
     """
     r = ctrl.create_text_style(name, font, height, width)
-    return r["message"]
+    return _controller_message(r)
 
 
 def set_current_text_style(name: str) -> str:
@@ -80,7 +82,7 @@ def set_current_text_style(name: str) -> str:
         name: 文字样式名称
     """
     r = ctrl.set_current_text_style(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_text_styles() -> str:
@@ -110,9 +112,8 @@ def add_leader(points: List[Any], annotation: Optional[str] = None,
         return f"错误: {e}"
     if len(pts) < 2:
         return "错误: 至少需要2个引线点（6个值）"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     leader = ctrl.add_leader(pts, annotation)
     handle, error = _extract_handle_or_error(leader, "绘制引线")
     if error:
@@ -144,9 +145,8 @@ def add_mleader(text: str, points: List[Any],
         return f"错误: {e}"
     if len(pts) < 2:
         return "错误: 至少需要2个点（6个值）"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     options = {
         "text_height": text_height, "arrow_type": arrow_type,
         "arrow_size": arrow_size, "attachment_side": attachment_side,
@@ -185,9 +185,8 @@ def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
         insert_z:     插入点 Z 坐标
         layer:        图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     table = ctrl.add_table((insert_x, insert_y, insert_z), rows, columns,
                            row_height, column_width)
     handle = str(table.Handle)
@@ -291,8 +290,8 @@ def find_text(pattern: str, highlight_color: int = 1) -> str:
                             "text": text,
                             "layer": _com_get(ent, "Layer", "0"),
                         })
-                        if highlight_color:
-                            _com_set(ent, "Color", highlight_color)
+                        if highlight_color and _com_set(ent, "Color", highlight_color):
+                            ctrl._record_write()
                         if len(entities) >= 20:
                             break
                 except Exception:

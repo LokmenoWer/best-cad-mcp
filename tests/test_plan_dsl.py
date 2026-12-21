@@ -118,6 +118,10 @@ def test_missing_variable_fails_validation():
 
 
 def test_execute_captures_handles_and_postcondition(monkeypatch):
+    from src.cad_tools import query_tools
+
+    monkeypatch.setattr(query_tools.ctrl, "read_condition_value", lambda handle, kind: handle == "C1")
+
     def draw_circle(**kwargs):
         assert kwargs["radius"] == 5
         return "Created circle handle: C1"

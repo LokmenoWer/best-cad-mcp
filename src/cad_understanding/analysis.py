@@ -32,6 +32,7 @@ from .common import (
     topology_summary,
 )
 from .ir_builder import build_drawing_ir
+from .schema import CURRENT_SCAN_ID_SQL
 from .result import ToolResult, error_result, ok_result
 
 DOMAIN_KEYWORDS = {
@@ -146,7 +147,7 @@ def summarize_drawing(level: str = "normal",
     layers = all_layers(db)
     blocks = all_blocks(db)
     domain, ranked_domains = _domain_scores(entities, layers, blocks)
-    drawing_ir = build_drawing_ir(False, db) if (level or "").lower() == "deep" else None
+    drawing_ir = build_drawing_ir(False, db, profile="agent") if (level or "").lower() == "deep" else None
     data: Dict[str, Any] = {
         "drawing": {
             "context": clean_row(db.get_context_dict()),
@@ -395,10 +396,10 @@ def _constraint_matches_by_handle(database: CADDatabase,
     scope = current_scope(database)
     result: Dict[str, Tuple[float, List[str]]] = {}
     with database._conn() as conn:
-        rows = conn.execute('''
+        rows = conn.execute(f'''
             SELECT constraint_type, status, target_handles, evidence
             FROM cad_constraints
-            WHERE workspace_id = ? AND drawing_id = ?
+            WHERE scan_id={CURRENT_SCAN_ID_SQL} AND workspace_id = ? AND drawing_id = ?
               AND conversation_id = ? AND thread_id = ?
         ''', (
             scope["workspace_id"], scope["drawing_id"],

@@ -3,97 +3,38 @@
 from __future__ import annotations
 
 import re
-import time
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.com_errors import classify_com_error
+from src.document_scope import DocumentChangedError, document_scope
+from src.operation_result import failure_message as tool_result_failure_message
+from src.operation_result import output_handles as parse_tool_result_handles
+from src.operation_result import source_handles
 
+from .plan_verification import NewHighSeverity, PlanVerification, capture_preserved, check_condition, fresh_scan
+from .plan_graph import dependency_graph, failure_impact, deleted_handle_errors
 from .result import ToolResult, error_result, ok_result
-
-SAFE_PLAN_OPS = {
-    "draw_line",
-    "draw_arc",
-    "draw_circle",
-    "draw_donut",
-    "draw_ellipse",
-    "draw_ellipse_arc",
-    "draw_rectangle",
-    "draw_polyline",
-    "draw_polygon",
-    "draw_spline",
-    "draw_text",
-    "draw_mtext",
-    "move_entity",
-    "rotate_entity",
-    "copy_entity",
-    "delete_entity",
-    "delete_entities",
-    "scale_entity",
-    "mirror_entity",
-    "offset_entity",
-    "array_rectangular",
-    "array_polar",
-    "set_entity_properties",
-    "create_layer",
-    "set_current_layer",
-    "add_mleader",
-    "add_table",
-    "edit_table_cell",
-    "format_table",
-    "add_linear_dimension",
-    "add_radial_dimension",
-    "add_diametric_dimension",
-    "add_hatch",
-    "hatch_add_boundary",
-    "chamfer_polyline",
-    "fillet_polyline",
-    "create_block",
-    "insert_block",
-    "set_dimension_text_override",
-    "set_dimension_text_position",
-}
-
-DANGEROUS_OPS = {"send_command", "execute_sql_query", "execute_query", "purge_drawing", "audit_drawing"}
-PLAN_OP_ARG_SCHEMAS = {
-    "draw_line": {
-        "required": {"start_x", "start_y", "end_x", "end_y"},
-        "optional": {"start_z", "end_z", "layer", "color"},
-        "aliases": {
-            "start": "Use start_x/start_y/start_z fields instead of a start point array.",
-            "end": "Use end_x/end_y/end_z fields instead of an end point array.",
-        },
-    },
-}
-VARIABLE_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
-HANDLE_RE = re.compile(r"(?:handle(?:s)?\s*[:=]?\s*)([A-Za-z0-9_.:-]+)", re.IGNORECASE)
-FAILURE_TEXT_RE = re.compile(
-    r"(^\s*ERROR\b|\bfailed\b|\bfailure\b|\bexception\b|unable to connect|"
-    r"no drawing|invalid literal|refused|\u5931\u8d25|\u9519\u8bef|"
-    r"\u62d2\u7edd|\u6fb6\u8fab\u89e6)",
-    re.IGNORECASE,
+from .plan_contract import (
+    DANGEROUS_OPS,
+    HANDLE_LIST_ARGS,
+    MULTI_OUTPUT_OPS,
+    NO_OUTPUT_OPS,
+    POSTCONDITIONS,
+    POINT_CONDITIONS,
+    valid_point,
+    valid_circle,
+    SAFE_PLAN_OPS,
+    argument_errors,
+    binding,
+    coerce_handle_lists,
+    finite_number,
 )
+
+VARIABLE_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
 
 
 def _tool_dispatch() -> Dict[str, Callable[..., Any]]:
-    from src.cad_tools import (
-        block_tools,
-        dimension_tools,
-        drawing_tools,
-        edit_tools,
-        hatch_tools,
-        layer_tools,
-        text_tools,
-        utility_tools,
-    )
-
-    modules = [drawing_tools, edit_tools, layer_tools, dimension_tools, hatch_tools, block_tools, text_tools, utility_tools]
-    dispatch: Dict[str, Callable[..., Any]] = {}
-    for module in modules:
-        for op in SAFE_PLAN_OPS:
-            fn = getattr(module, op, None)
-            if callable(fn):
-                dispatch[op] = fn
-    return dispatch
+    return {op: binding(op) for op in SAFE_PLAN_OPS}
 
 
 def _normalize_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
@@ -104,6 +45,11 @@ def _normalize_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
         "variables": dict(plan.get("variables") or {}),
         "steps": list(plan.get("steps") or []),
         "constraints": list(plan.get("constraints") or []),
+        "preconditions": list(plan.get("preconditions", [])),
+        "postconditions": list(plan.get("postconditions", [])),
+        "preserve": list(plan.get("preserve", [])),
+        "bindings": dict(plan.get("bindings", {})),
+        "design_snapshot": plan.get("design_snapshot"),
         "risk_level": str(plan.get("risk_level") or "medium"),
         "requires_confirmation": bool(plan.get("requires_confirmation", True)),
         "allow_dangerous": bool(plan.get("allow_dangerous", False)),
@@ -114,22 +60,7 @@ def _var_name(value: str) -> str:
     return value[1:] if value.startswith("$") else value
 
 
-def _collect_variables(value: Any) -> Set[str]:
-    variables: Set[str] = set()
-    if isinstance(value, str) and VARIABLE_RE.match(value.strip()):
-        variables.add(_var_name(value.strip()))
-    elif isinstance(value, dict):
-        for nested in value.values():
-            variables.update(_collect_variables(nested))
-    elif isinstance(value, (list, tuple)):
-        for nested in value:
-            variables.update(_collect_variables(nested))
-    return variables
-
-
-def _resolve_value(value: Any,
-                   state: Dict[str, Any],
-                   allow_future: bool = False) -> Tuple[Any, List[str]]:
+def _resolve_value(value: Any, state: Dict[str, Any], allow_future: bool = False) -> Tuple[Any, List[str]]:
     unresolved: List[str] = []
     if isinstance(value, str) and VARIABLE_RE.match(value.strip()):
         name = _var_name(value.strip())
@@ -155,8 +86,7 @@ def _resolve_value(value: Any,
     return value, []
 
 
-def resolve_plan_variables(plan: Dict[str, Any],
-                           state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def resolve_plan_variables(plan: Dict[str, Any], state: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     normalized = _normalize_plan(plan or {})
     runtime_state = {**normalized["variables"], **(state or {})}
     resolved_steps = []
@@ -177,108 +107,251 @@ def resolve_plan_variables(plan: Dict[str, Any],
     }
 
 
-def _validate_variables(normalized: Dict[str, Any]) -> List[Dict[str, Any]]:
-    errors: List[Dict[str, Any]] = []
-    known = set(normalized.get("variables", {}).keys())
-    for index, step in enumerate(normalized["steps"]):
-        refs = _collect_variables(step.get("args", {}) or {})
-        missing = sorted(ref for ref in refs if ref not in known)
-        for ref in missing:
-            errors.append({
-                "path": f"steps[{index}].args",
-                "message": f"Unknown variable ${ref} referenced before it is defined.",
-            })
-        save_as = str(step.get("save_as") or "").strip()
-        if save_as:
-            if not VARIABLE_RE.match(save_as):
-                errors.append({
-                    "path": f"steps[{index}].save_as",
-                    "message": "save_as must be a variable name like $outer_circle.",
-                })
-            else:
-                known.add(_var_name(save_as))
-        for post_index, postcondition in enumerate(step.get("postconditions", []) or []):
-            for ref in _collect_variables(postcondition):
-                if ref not in known:
-                    errors.append({
-                        "path": f"steps[{index}].postconditions[{post_index}]",
-                        "message": f"Unknown variable ${ref} in postcondition.",
-                    })
+_PLAN_FIELDS = frozenset(
+    {
+        "plan_id",
+        "description",
+        "steps",
+        "units",
+        "variables",
+        "constraints",
+        "risk_level",
+        "requires_confirmation",
+        "allow_dangerous",
+        "bindings",
+        "preconditions",
+        "postconditions",
+        "preserve",
+        "design_snapshot",
+        "metadata",
+        "alternatives",
+        "dry_run_available",
+        "affected_handles",
+    }
+)
+_STEP_FIELDS = frozenset(
+    {
+        "step_id",
+        "op",
+        "args",
+        "save_as",
+        "depends_on",
+        "writes",
+        "postconditions",
+        "expect",
+        "risk_level",
+        "rationale",
+        "description",
+        "metadata",
+    }
+)
+
+
+def _shape_errors(plan: Any) -> List[Dict[str, str]]:
+    """Reject malformed containers before iterating, normalizing, or touching CAD."""
+    if not isinstance(plan, dict):
+        return [{"path": "plan", "message": "Expected a CADPlan object."}]
+    errors = [
+        {"path": str(k), "message": "Unsupported plan field. Put descriptive information in metadata."}
+        for k in plan
+        if k not in _PLAN_FIELDS
+    ]
+    for field, kind in (
+        ("variables", dict),
+        ("steps", list),
+        ("constraints", list),
+        ("preconditions", list),
+        ("postconditions", list),
+        ("preserve", list),
+        ("bindings", dict),
+        ("requires_confirmation", bool),
+        ("allow_dangerous", bool),
+    ):
+        if field in plan and not isinstance(plan[field], kind):
+            errors.append({"path": field, "message": f"Expected {kind.__name__}."})
+    if errors:
+        return errors
+    for key in ("preconditions", "postconditions", "preserve"):
+        for i, item in enumerate(plan.get(key, [])):
+            if not isinstance(item, dict):
+                errors.append({"path": f"{key}[{i}]", "message": "Expected an object."})
+    if plan.get("design_snapshot") is not None:
+        snapshot = plan["design_snapshot"]
+        if not isinstance(snapshot, dict) or any(
+            not isinstance(snapshot.get(k), str) or not snapshot[k]
+            for k in ("workspace_id", "drawing_id", "scan_id", "fingerprint", "layer")
+        ):
+            errors.append({"path": "design_snapshot", "message": "Expected a snapshot from compile_cad_workflow."})
+    for name in plan.get("variables", {}):
+        if not isinstance(name, str) or not VARIABLE_RE.fullmatch(f"${name}"):
+            errors.append({"path": "variables", "message": "Variable keys must be identifiers without $."})
+    for i, step in enumerate(plan.get("steps", [])):
+        path = f"steps[{i}]"
+        if not isinstance(step, dict):
+            errors.append({"path": path, "message": "Step must be an object."})
+            continue
+        for key in step.keys() - _STEP_FIELDS:
+            errors.append(
+                {
+                    "path": f"{path}.{key}",
+                    "message": "Unsupported step field. Put preconditions and preserve on the plan.",
+                }
+            )
+        expect = step.get("expect")
+        if (
+            isinstance(expect, dict)
+            and "entity_type" in expect
+            and (
+                not isinstance(expect["entity_type"], str)
+                or not expect["entity_type"].strip()
+                or (isinstance(step.get("op"), str) and step["op"] in NO_OUTPUT_OPS)
+            )
+        ):
+            errors.append(
+                {
+                    "path": f"{path}.expect.entity_type",
+                    "message": "Expected an entity type on a handle-producing operation.",
+                }
+            )
+        for key, kind in (
+            ("args", dict),
+            ("depends_on", list),
+            ("postconditions", list),
+            ("expect", dict),
+            ("writes", bool),
+            ("step_id", str),
+            ("save_as", str),
+            ("op", str),
+        ):
+            if key in step and not isinstance(step[key], kind):
+                errors.append({"path": f"{path}.{key}", "message": f"Expected {kind.__name__}."})
+        if isinstance(step.get("postconditions"), list):
+            for j, condition in enumerate(step["postconditions"]):
+                if not isinstance(condition, dict):
+                    errors.append({"path": f"{path}.postconditions[{j}]", "message": "Expected a condition object."})
     return errors
 
 
-def _validate_step_args(op: str, args: Any, index: int) -> List[Dict[str, Any]]:
-    if not isinstance(args, dict):
-        return []
-    schema = PLAN_OP_ARG_SCHEMAS.get(op)
-    if not schema:
-        return []
-
-    required = set(schema.get("required", set()))
-    optional = set(schema.get("optional", set()))
-    aliases = dict(schema.get("aliases", {}))
-    allowed = required | optional
-    provided = set(args.keys())
-    errors: List[Dict[str, Any]] = []
-
-    for name in sorted(required - provided):
-        errors.append({
-            "path": f"steps[{index}].args.{name}",
-            "message": f"{op} requires argument {name}.",
-        })
-    for name in sorted(provided - allowed):
-        hint = aliases.get(name)
-        message = f"{op} does not support argument {name}."
-        if hint:
-            message = f"{message} {hint}"
-        errors.append({
-            "path": f"steps[{index}].args.{name}",
-            "message": message,
-        })
+def _condition_errors(conditions: list[dict], prefix: str, state: dict) -> list[dict]:
+    errors = []
+    for i, condition in enumerate(conditions):
+        path = f"{prefix}[{i}]"
+        resolved, missing = _resolve_value(condition, state)
+        kind = resolved.get("type")
+        target = resolved.get("target")
+        value = resolved.get("value")
+        tolerance = resolved.get("tolerance", 1e-6)
+        if condition.keys() - {"target", "type", "value", "tolerance"}:
+            message = "Use only target, type, value and tolerance in a condition."
+        elif missing:
+            message = f"Unknown condition variable: {missing}."
+        elif not isinstance(kind, str) or kind not in POSTCONDITIONS:
+            message = f"Unsupported postcondition: {kind}."
+        elif not (isinstance(target, str) and target.strip()) and not (
+            kind == "exists" and isinstance(target, list) and target and all(isinstance(h, str) and h for h in target)
+        ):
+            message = "Expected a target handle."
+        elif kind in POINT_CONDITIONS and not valid_point(value):
+            message = "Expected a finite XY or XYZ point."
+        elif kind == "circle" and not valid_circle(value):
+            message = "Expected a circle with a center, a positive radius and a layer."
+        elif kind == "closed" and not isinstance(value, bool):
+            message = "Expected a boolean closed value."
+        elif kind == "exists" and "value" in resolved and value is not True:
+            message = "Only positive existence checks are supported."
+        elif kind in {"radius", "diameter", "distance"} and not finite_number(value):
+            message = "Expected a finite numeric value."
+        elif kind in {"layer", "entity_type"} and (not isinstance(value, str) or not value):
+            message = "Expected a non-empty value."
+        elif not finite_number(tolerance) or tolerance < 0:
+            message = "Tolerance must be finite and nonnegative."
+        else:
+            continue
+        errors.append({"path": path, "message": message})
     return errors
 
 
 def validate_cad_plan(plan: Dict[str, Any]) -> ToolResult:
-    normalized = _normalize_plan(plan or {})
-    errors: List[Dict[str, Any]] = []
-    warnings: List[str] = []
-    if not normalized["steps"]:
-        errors.append({"path": "steps", "message": "Plan must contain at least one step."})
-    step_ids = set()
-    declared_step_ids = {str(step.get("step_id") or f"step_{index + 1}") for index, step in enumerate(normalized["steps"])}
-    for index, step in enumerate(normalized["steps"]):
-        step_id = str(step.get("step_id") or f"step_{index + 1}")
-        op = str(step.get("op") or "")
-        if step_id in step_ids:
-            errors.append({"path": f"steps[{index}].step_id", "message": f"Duplicate step_id {step_id}."})
-        step_ids.add(step_id)
-        if op in DANGEROUS_OPS and not normalized["allow_dangerous"]:
-            errors.append({
-                "path": f"steps[{index}].op",
-                "message": f"{op} is disallowed in CAD plans unless allow_dangerous=true.",
-            })
-        elif op not in SAFE_PLAN_OPS:
-            errors.append({"path": f"steps[{index}].op", "message": f"Unknown or unsupported operation: {op}."})
-        if not isinstance(step.get("args", {}), dict):
-            errors.append({"path": f"steps[{index}].args", "message": "Step args must be a dict."})
-        errors.extend(_validate_step_args(op, step.get("args", {}) or {}, index))
-        for dep in step.get("depends_on", []) or []:
-            if str(dep) not in declared_step_ids:
-                errors.append({"path": f"steps[{index}].depends_on", "message": f"Unknown dependency {dep}."})
-            elif str(dep) not in step_ids:
-                errors.append({"path": f"steps[{index}].depends_on", "message": f"Dependency {dep} must run before {step_id}."})
-        if step.get("postconditions") is not None and not isinstance(step.get("postconditions"), list):
-            errors.append({"path": f"steps[{index}].postconditions", "message": "Postconditions must be a list."})
-    errors.extend(_validate_variables(normalized))
-    data = {"plan": normalized, "errors": errors, "warnings": warnings, "valid": not errors}
+    errors = _shape_errors(plan)
     if errors:
-        return error_result("CAD plan validation failed.", data=data, warnings=warnings)
-    return ok_result(
-        "CAD plan is valid.",
-        data=data,
-        warnings=warnings,
-        next_tools=["dry_run_cad_plan", "execute_cad_plan"],
-    )
+        return error_result("CAD plan validation failed.", data={"errors": errors, "valid": False})
+    normalized = _normalize_plan(plan)
+    steps = normalized["steps"]
+    if not steps:
+        errors.append({"path": "steps", "message": "Plan must contain at least one step."})
+    state = dict(normalized["variables"])
+    errors.extend(_condition_errors(normalized["preconditions"], "preconditions", state))
+    for index, protection in enumerate(normalized["preserve"]):
+        properties = protection.get("properties")
+        target = protection.get("target")
+        tolerance = protection.get("tolerance", 1e-6)
+        if (
+            protection.keys() - {"target", "properties", "tolerance"}
+            or not isinstance(target, str)
+            or not target.strip()
+            or target.strip().startswith("$")
+            or not isinstance(properties, list)
+            or not properties
+            or any(not isinstance(k, str) or k not in POSTCONDITIONS - {"exists"} for k in properties)
+            or not finite_number(tolerance)
+            or tolerance < 0
+        ):
+            errors.append(
+                {
+                    "path": f"preserve[{index}]",
+                    "message": "Provide a native handle, supported properties and a nonnegative tolerance.",
+                }
+            )
+    seen = set()
+    for index, step in enumerate(steps):
+        path = f"steps[{index}]"
+        step_id = step.get("step_id") or f"step_{index + 1}"
+        op = step.get("op", "")
+        if step_id in seen:
+            errors.append({"path": f"{path}.step_id", "message": f"Duplicate step_id {step_id}."})
+        for dep in step.get("depends_on", []):
+            if not isinstance(dep, str) or dep not in seen:
+                errors.append({"path": f"{path}.depends_on", "message": f"Dependency {dep} must precede {step_id}."})
+        seen.add(step_id)
+        if op not in SAFE_PLAN_OPS:
+            label = "disallowed" if op in DANGEROUS_OPS else "unknown or unsupported"
+            errors.append({"path": f"{path}.op", "message": f"{op} is {label} in CAD plans."})
+            continue
+        if not step.get("writes", True):
+            errors.append(
+                {"path": f"{path}.writes", "message": f"{op} writes to the DWG. Remove manual review placeholders."}
+            )
+        raw = step.get("args", {})
+        resolved, missing = _resolve_value(raw, state)
+        if missing:
+            for ref in sorted(set(missing)):
+                errors.append(
+                    {"path": f"{path}.args", "message": f"Unknown variable ${ref} referenced before definition."}
+                )
+        else:
+            errors.extend(argument_errors(op, coerce_handle_lists(raw, resolved), index))
+        save_as = str(step.get("save_as") or "").strip()
+        if save_as:
+            name = _var_name(save_as)
+            if not VARIABLE_RE.fullmatch(save_as) or name in state or op in NO_OUTPUT_OPS:
+                errors.append(
+                    {"path": f"{path}.save_as", "message": "Expected a new $variable and a handle-producing operation."}
+                )
+            else:
+                # Static stand-ins preserve cardinality without looking up any live objects.
+                state[name] = ["F0"] if op in MULTI_OUTPUT_OPS else "F0"
+        errors.extend(_condition_errors(step.get("postconditions", []), f"{path}.postconditions", state))
+    errors.extend(_condition_errors(normalized["postconditions"], "postconditions", state))
+    for name, ref in normalized["bindings"].items():
+        handle, missing = _resolve_value(ref, state)
+        if not isinstance(name, str) or not name or missing or not isinstance(handle, str) or not handle.strip():
+            errors.append({"path": f"bindings.{name}", "message": "Each feature must reference a single known handle."})
+    if not errors:
+        errors.extend(deleted_handle_errors(normalized))
+    data = {"plan": normalized, "errors": errors, "warnings": [], "valid": not errors}
+    if errors:
+        return error_result("CAD plan validation failed.", data=data)
+    return ok_result("CAD plan is valid.", data=data, next_tools=["dry_run_cad_plan", "execute_cad_plan"])
 
 
 def _expected_entity_type(op: str) -> Optional[str]:
@@ -286,7 +359,7 @@ def _expected_entity_type(op: str) -> Optional[str]:
         "draw_line": "AcDbLine",
         "draw_arc": "AcDbArc",
         "draw_circle": "AcDbCircle",
-        "draw_donut": "AcDbPolyline",
+        "draw_donut": "AcDbCircle",
         "draw_ellipse": "AcDbEllipse",
         "draw_ellipse_arc": "AcDbEllipse",
         "draw_rectangle": "AcDbPolyline",
@@ -308,13 +381,35 @@ def _expected_entity_type(op: str) -> Optional[str]:
 
 def _handles_from_args(args: Dict[str, Any]) -> List[str]:
     handles = []
-    for key in ("handle", "target_handle", "tool_handle"):
+    for key in ("handle", "table_handle", "target_handle", "tool_handle"):
         if args.get(key) and not isinstance(args.get(key), dict):
             handles.append(str(args[key]))
     for key in ("handles", "boundary_handles", "inner_handles", "cutting_handles", "entity_handles"):
         if isinstance(args.get(key), list):
             handles.extend(str(handle) for handle in args[key] if not isinstance(handle, dict))
     return handles
+
+
+def _uses_existing_handles(plan: dict) -> bool:
+    """Distinguish references to the drawing from outputs of this validated plan."""
+    if plan["preconditions"] or plan["preserve"]:
+        return True
+    outputs = {step["save_as"].strip() for step in plan["steps"] if step.get("save_as")}
+
+    def existing(value):
+        if isinstance(value, list):
+            return any(existing(item) for item in value)
+        return isinstance(value, str) and value.strip() not in outputs
+
+    if any(existing(value) for value in plan["bindings"].values()):
+        return True
+    for step in plan["steps"]:
+        for name, value in step.get("args", {}).items():
+            if (name in HANDLE_LIST_ARGS or name in ("handle", "table_handle")) and existing(value):
+                return True
+        if any(existing(c["target"]) for c in step.get("postconditions", [])):
+            return True
+    return any(existing(c["target"]) for c in plan["postconditions"])
 
 
 def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
@@ -331,23 +426,31 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
         affected_handles.extend(handles)
         op = step.get("op")
         save_as = str(step.get("save_as") or "")
-        steps.append({
-            "step_id": step.get("step_id"),
-            "op": op,
-            "would_modify_dwg": bool(step.get("writes", True)),
-            "affected_handles": handles,
-            "expected_entity_type": step.get("expect", {}).get("entity_type") or _expected_entity_type(op),
-            "args": args,
-            "save_as": save_as or None,
-            "unresolved_variables": resolved["unresolved_by_step"].get(step.get("step_id"), []),
-            "postconditions": step.get("postconditions", []),
-        })
+        steps.append(
+            {
+                "step_id": step.get("step_id"),
+                "op": op,
+                "would_modify_dwg": bool(step.get("writes", True)),
+                "affected_handles": handles,
+                "expected_entity_type": step.get("expect", {}).get("entity_type") or _expected_entity_type(op),
+                "args": args,
+                "save_as": save_as or None,
+                "unresolved_variables": resolved["unresolved_by_step"].get(step.get("step_id"), []),
+                "postconditions": step.get("postconditions", []),
+            }
+        )
     return ok_result(
         f"Dry-run completed for {len(steps)} CAD plan steps. No DWG changes were made.",
         data={
             "plan_id": normalized["plan_id"],
             "steps": steps,
             "constraints": normalized.get("constraints", []),
+            "dependency_graph": dependency_graph(normalized),
+            "preconditions": normalized["preconditions"],
+            "postconditions": normalized["postconditions"],
+            "preserve": normalized["preserve"],
+            "bindings": normalized["bindings"],
+            "design_snapshot": normalized["design_snapshot"],
             "risk_level": normalized.get("risk_level", "medium"),
             "requires_confirmation": True,
             "variable_state": resolved["state"],
@@ -359,96 +462,62 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
     )
 
 
-def parse_tool_result_handles(result: Any) -> List[str]:
-    handles: List[str] = []
-    if isinstance(result, dict):
-        for key in ("handles", "handle", "entity_handles"):
-            value = result.get(key)
-            if isinstance(value, list):
-                handles.extend(str(item) for item in value if item)
-            elif value:
-                handles.append(str(value))
-        data = result.get("data")
-        if isinstance(data, dict):
-            handles.extend(parse_tool_result_handles(data))
-    elif isinstance(result, list):
-        for item in result:
-            handles.extend(parse_tool_result_handles(item))
-    elif isinstance(result, str):
-        for list_match in re.finditer(r"(?:handles|new_handles|entity_handles)\s*:\s*\[([^\]]*)\]", result, re.IGNORECASE):
-            handles.extend(re.findall(r"\b[A-Fa-f0-9]+\b", list_match.group(1)))
-        for match in HANDLE_RE.finditer(result):
-            handles.append(match.group(1).strip(".,;()[]{}"))
-        # Common terse CAD tool strings: "... H1 ..." after "created".
-        if not handles and any(word in result.lower() for word in ("created", "handle", "inserted", "drawn")):
-            tokens = re.findall(r"\b[A-Fa-f0-9]{2,}\b", result)
-            handles.extend(tokens[:3])
-    return sorted(dict.fromkeys(handle for handle in handles if handle))
-
-
-def tool_result_failure_message(result: Any) -> Optional[str]:
-    """Return a compact failure message when a CAD tool result is unsuccessful."""
-    if isinstance(result, dict):
-        if result.get("ok") is False:
-            return str(result.get("message") or result.get("error") or "ok=false")
-        if result.get("success") is False:
-            return str(result.get("message") or result.get("error") or "success=false")
-        for key in ("message", "error", "result"):
-            value = result.get(key)
-            if isinstance(value, str) and FAILURE_TEXT_RE.search(value):
-                return value
-        data = result.get("data")
-        if isinstance(data, dict):
-            nested = tool_result_failure_message(data)
-            if nested:
-                return nested
-        return None
-    if isinstance(result, str) and FAILURE_TEXT_RE.search(result):
-        return result
-    return None
-
-
 def _compact_failure_message(message: str, limit: int = 500) -> str:
     text = " ".join(str(message or "").split())
     if len(text) <= limit:
         return text
-    return text[:limit - 15] + "...[truncated]"
+    return text[: limit - 15] + "...[truncated]"
 
 
-def _save_step_outputs(step: Dict[str, Any],
-                       result: Any,
-                       state: Dict[str, Any],
-                       all_handles: List[str]) -> Dict[str, Any]:
+def _save_step_outputs(
+    step: Dict[str, Any], result: Any, state: Dict[str, Any], all_handles: List[str]
+) -> Dict[str, Any]:
     handles = parse_tool_result_handles(result)
     all_handles.extend(handles)
     save_as = str(step.get("save_as") or "").strip()
     saved_value: Any = None
     if save_as and VARIABLE_RE.match(save_as):
-        saved_value = handles[0] if len(handles) == 1 else handles
+        if not handles:
+            raise ValueError(f"{step['op']} returned no handle for {save_as}. Rescan before continuing.")
+        saved_value = handles if step["op"] in MULTI_OUTPUT_OPS or len(handles) != 1 else handles[0]
         state[_var_name(save_as)] = saved_value
-    return {"handles": handles, "save_as": save_as or None, "saved_value": saved_value}
+    return {
+        "handles": handles,
+        "source_handles": source_handles(result),
+        "save_as": save_as or None,
+        "saved_value": saved_value,
+    }
 
 
-def _check_postcondition(postcondition: Dict[str, Any],
-                         state: Dict[str, Any],
-                         result_handles: List[str]) -> Dict[str, Any]:
-    resolved, unresolved = _resolve_value(postcondition, state, allow_future=False)
-    if unresolved:
-        return {"ok": False, "postcondition": postcondition, "reason": f"unresolved variables: {unresolved}"}
-    ptype = str(resolved.get("type") or "")
-    target = resolved.get("target")
-    if ptype == "exists":
-        exists = bool(target) and (not isinstance(target, dict)) and (
-            str(target) in result_handles or any(str(target) == str(value) for value in state.values())
-        )
-        return {"ok": exists, "postcondition": resolved, "reason": "target handle captured" if exists else "target handle not captured"}
-    if ptype in {"entity_type", "radius", "diameter", "distance", "layer"}:
-        return {
-            "ok": None,
-            "postcondition": resolved,
-            "reason": "requires rescan/validation evidence after execution",
-        }
-    return {"ok": None, "postcondition": resolved, "reason": "postcondition type is recorded but not statically checkable"}
+def _check_postcondition(condition: dict, state: dict) -> dict:
+    resolved, missing = _resolve_value(condition, state)
+    if missing:
+        return {"ok": False, "postcondition": condition, "reason": f"Unresolved variables: {missing}"}
+    return check_condition(resolved)
+
+
+def _verify_bindings(refs: dict, state: dict, checks: list[dict]) -> tuple[dict, str | None]:
+    """Do not issue a reusable feature identity for a missing, duplicated or unverified handle."""
+    if not refs:
+        return {}, None
+    from src.cad_tools import query_tools
+    from .workflow import feature_binding_id
+
+    handles, missing = _resolve_value(refs, state)
+    if missing or not all(isinstance(h, str) and h.strip() for h in handles.values()):
+        raise RuntimeError("Each feature needs exactly one native handle.")
+    normalized = {name: h.strip().upper() for name, h in handles.items()}
+    if len(set(normalized.values())) != len(normalized):
+        raise RuntimeError("Two features resolved to the same native handle.")
+    verified = {
+        c["postcondition"]["target"].upper()
+        for c in checks
+        if c["ok"] and isinstance(c["postcondition"]["target"], str)
+    }
+    for handle in normalized.values():
+        if handle not in verified:
+            checks.append(check_condition({"target": handle, "type": "exists"}))
+    return normalized, feature_binding_id(query_tools.db, normalized)
 
 
 def _transaction_begin(enabled: bool) -> Dict[str, Any]:
@@ -485,111 +554,244 @@ def _transaction_rollback(enabled: bool) -> Dict[str, Any]:
 
 
 class PlanStepCOMError(RuntimeError):
-    def __init__(self, message: str, classification: Dict[str, Any],
-                 attempts: List[Dict[str, Any]]):
+    def __init__(self, message: str, classification: Dict[str, Any], attempts: List[Dict[str, Any]]):
         super().__init__(message)
         self.classification = classification
         self.attempts = attempts
 
 
 def _invoke_plan_step(fn: Callable[..., Any], args: Dict[str, Any]) -> Tuple[Any, Dict[str, Any]]:
-    attempts: List[Dict[str, Any]] = []
-    for attempt in range(2):
-        try:
-            result = fn(**args)
-            failure = tool_result_failure_message(result)
-            classification = classify_com_error(failure) if failure else None
-            attempts.append({
-                "attempt": attempt + 1,
-                "error": classification,
-            })
-            if failure and classification and classification["retryable"] and attempt == 0:
-                time.sleep(0.5)
-                continue
-            return result, {
-                "attempts": attempts,
-                "attempt_count": attempt + 1,
-                "retried": attempt > 0,
-            }
-        except PlanStepCOMError:
-            raise
-        except Exception as exc:
-            classification = classify_com_error(exc)
-            attempts.append({"attempt": attempt + 1, "error": classification})
-            if attempt == 0 and classification["retryable"]:
-                time.sleep(0.5)
-                continue
-            raise PlanStepCOMError(str(exc), classification, attempts) from exc
-    raise RuntimeError("unreachable CADPlan retry state")
+    # A tool can perform several writes before its final readback raises.
+    # Only isolated reads may retry. Replaying fn here can duplicate CAD entities.
+    try:
+        result = fn(**args)
+    except Exception as exc:
+        error = classify_com_error(exc)
+        raise PlanStepCOMError(str(exc), error, [{"attempt": 1, "error": error}]) from exc
+    failure = tool_result_failure_message(result)
+    error = classify_com_error(failure) if failure else None
+    return result, {"attempts": [{"attempt": 1, "error": error}], "attempt_count": 1, "retried": False}
 
 
-def execute_cad_plan(plan: Dict[str, Any],
-                     allow_modify: bool = False,
-                     transactional: bool = True,
-                     rollback_on_error: bool = True,
-                     rollback_on_high_severity_validation: bool = True,
-                     validate_after_each_step: bool = False,
-                     validate_after_plan: bool = True,
-                     rescan_after_plan: bool = False,
-                     export_view_after_plan: bool = False) -> ToolResult:
-    del validate_after_each_step, rollback_on_high_severity_validation
+def _invalidate_plan_cache() -> None:
+    from src.cad_tools import query_tools
+
+    query_tools.db.mark_scan_stale()
+
+
+@document_scope(invalidate=_invalidate_plan_cache)
+def execute_cad_plan(
+    plan: Dict[str, Any],
+    allow_modify: bool = False,
+    transactional: bool = True,
+    rollback_on_error: bool = True,
+    rollback_on_high_severity_validation: bool = True,
+    validate_after_each_step: bool = False,
+    validate_after_plan: bool = True,
+    rescan_after_plan: bool = False,
+    export_view_after_plan: bool = False,
+    request_id: Optional[str] = None,
+    *,
+    record_run: bool = False,
+) -> ToolResult:
     validation = validate_cad_plan(plan)
     if not validation["ok"]:
         return validation
-    if not allow_modify:
+    if allow_modify is not True:
         return error_result(
             "execute_cad_plan refused to modify the DWG because allow_modify is not true.",
             data={"plan_id": validation["data"]["plan"].get("plan_id")},
             next_tools=["dry_run_cad_plan"],
         )
     normalized = validation["data"]["plan"]
+    options = dict(
+        transactional=transactional,
+        rollback_on_error=rollback_on_error,
+        rollback_on_high_severity_validation=rollback_on_high_severity_validation,
+        validate_after_each_step=validate_after_each_step,
+        validate_after_plan=validate_after_plan,
+        rescan_after_plan=rescan_after_plan,
+        export_view_after_plan=export_view_after_plan,
+    )
+    run = None
+    if record_run or request_id is not None:
+        from src.cad_tools import query_tools
+        from .run_history import PlanRun, RunConflict
+
+        try:
+            # Compiled workflows already carry and verify their own snapshot.
+            # A handwritten plan may have obtained native handles from the last scan.
+            db = query_tools.db
+            if normalized["design_snapshot"] is None and _uses_existing_handles(normalized) and db.get_scan_state():
+                query_tools._sync_db_active_drawing(expected_drawing_id=db.get_context().drawing_id)
+            else:
+                query_tools._sync_db_active_drawing()
+            run = PlanRun.start(query_tools.db, normalized, request_id, options=options)
+        except DocumentChangedError as exc:
+            return error_result(
+                str(exc),
+                data={"error_code": "drawing_changed", "needs_rescan": True, "replay_allowed": False},
+                next_tools=["scan_all_entities", "dry_run_cad_plan"],
+            )
+        except RunConflict as exc:
+            return error_result(
+                str(exc),
+                data={"run_id": exc.run_id, "error_code": exc.code, "replay_allowed": False},
+                next_tools=["get_cad_plan_run", "get_document_info", "scan_all_entities"],
+            )
+        except Exception as exc:
+            return error_result(
+                f"Could not register execution before writing: {exc}",
+                next_tools=["get_document_info", "check_runtime_environment"],
+            )
+
+    result = _execute_validated(normalized, run=run, **options)
+    if run is not None:
+        result["data"]["run_id"] = run.run_id
+        result["data"]["request_id"] = request_id
+        try:
+            run.finish(result)
+        except Exception as exc:
+            # Losing the final durable acknowledgement must never replay a COM write.
+            return error_result(
+                f"Could not finalize execution record: {exc}. Inspect the drawing before retrying.",
+                data={
+                    "run_id": run.run_id,
+                    "request_id": request_id,
+                    "execution_ok": result["ok"],
+                    "needs_rescan": True,
+                    "replay_allowed": False,
+                },
+                next_tools=["get_cad_plan_run", "get_document_info", "scan_all_entities"],
+            )
+    return result
+
+
+def _execute_validated(
+    normalized: dict,
+    *,
+    run,
+    transactional: bool,
+    rollback_on_error: bool,
+    rollback_on_high_severity_validation: bool,
+    validate_after_each_step: bool,
+    validate_after_plan: bool,
+    rescan_after_plan: bool,
+    export_view_after_plan: bool,
+) -> ToolResult:
     dispatch = _tool_dispatch()
     state = dict(normalized.get("variables") or {})
     results = []
     handles: List[str] = []
     postcondition_results: List[Dict[str, Any]] = []
+    verification = PlanVerification()
+    snapshot = normalized["design_snapshot"]
+    prechecks = []
+    phase = "baseline"
+    try:
+        if snapshot:
+            from .workflow import check_design_snapshot
+
+            check_design_snapshot(snapshot, fresh=False)
+        if validate_after_each_step or validate_after_plan:
+            verification.capture_baseline()
+        elif snapshot:
+            fresh_scan()
+        if snapshot:
+            check_design_snapshot(snapshot, fresh=True)
+        phase = "preconditions"
+        prechecks = [_check_postcondition(condition, state) for condition in normalized["preconditions"]]
+        if any(not item["ok"] for item in prechecks):
+            raise ValueError("A required native property did not match.")
+        protected = capture_preserved(normalized["preserve"])
+    except Exception as exc:
+        return error_result(
+            f"CADPlan stopped before writing. {phase.capitalize()} validation failed: {exc}",
+            data={"plan_id": normalized["plan_id"], "completed_steps": [], "phase": phase, "preconditions": prechecks},
+            next_tools=["get_document_info", "scan_all_entities", "validate_geometry"],
+        )
     transaction_status = _transaction_begin(transactional)
     if transactional and not transaction_status.get("ok"):
-        transaction_status["warning"] = "Execution will continue without a confirmed AutoCAD undo mark."
+        return error_result(
+            "CADPlan stopped before writing because the undo mark could not be opened.",
+            data={
+                "plan_id": normalized["plan_id"],
+                "transaction_status": transaction_status,
+                "completed_steps": [],
+                "rollback_status": None,
+            },
+            next_tools=["get_document_info", "check_runtime_environment"],
+        )
     failed_step = None
+    final_checks = []
+    protected_checks = []
+    bindings = {}
+    binding_id = None
     failed_result = None
     failed_com_error: Optional[Dict[str, Any]] = None
     com_retry: Optional[Dict[str, Any]] = None
     rollback_status: Optional[Dict[str, Any]] = None
     try:
-        for index, step in enumerate(normalized["steps"]):
-            op = step.get("op")
+        for index, raw_step in enumerate(normalized["steps"]):
+            step = {**raw_step, "step_id": raw_step.get("step_id") or f"step_{index + 1}"}
+            com_retry = None
+            op = step["op"]
             fn = dispatch.get(op)
             if fn is None:
                 raise RuntimeError(f"Validated operation has no execution binding: {op}")
             args, unresolved = _resolve_value(step.get("args", {}) or {}, state, allow_future=False)
             if unresolved:
                 raise RuntimeError(f"Unresolved variables at step {step.get('step_id')}: {unresolved}")
+            args = coerce_handle_lists(step.get("args", {}), args)
+            invalid = argument_errors(op, args, index)
+            if invalid:
+                raise ValueError(f"Invalid resolved arguments: {invalid}")
+            if run is not None:
+                run.before_step(index, step)
             result, com_retry = _invoke_plan_step(fn, args)
             failure_message = tool_result_failure_message(result)
             if failure_message:
                 failed_result = result
                 failed_com_error = classify_com_error(failure_message)
-                raise RuntimeError(
-                    f"{op} returned failure: {_compact_failure_message(failure_message)}"
-                )
+                raise RuntimeError(f"{op} returned failure: {_compact_failure_message(failure_message)}")
             output = _save_step_outputs(step, result, state, handles)
             step_postconditions = [
-                _check_postcondition(postcondition, state, output["handles"])
-                for postcondition in (step.get("postconditions", []) or [])
+                _check_postcondition(postcondition, state) for postcondition in (step.get("postconditions", []) or [])
             ]
+            if expected_type := step.get("expect", {}).get("entity_type"):
+                if not output["handles"]:
+                    raise RuntimeError("Cannot verify the expected entity type without an output handle.")
+                step_postconditions.extend(
+                    check_condition({"type": "entity_type", "target": h, "value": expected_type})
+                    for h in output["handles"]
+                )
             postcondition_results.extend(step_postconditions)
             if any(item["ok"] is False for item in step_postconditions):
                 raise RuntimeError(f"Postcondition failed at step {step.get('step_id')}")
-            results.append({
-                "step_id": step.get("step_id") or f"step_{index + 1}",
-                "op": op,
-                "args": args,
-                "result": result,
-                "outputs": output,
-                "postconditions": step_postconditions,
-                "com_retry": com_retry,
-            })
+            last_step = index + 1 == len(normalized["steps"])
+            if last_step:
+                final_checks = [_check_postcondition(c, state) for c in normalized["postconditions"]]
+                bindings, binding_id = _verify_bindings(normalized["bindings"], state, final_checks)
+                protected_checks = [check_condition(c) for c in protected]
+                if any(not c["ok"] for c in final_checks + protected_checks):
+                    raise RuntimeError("Final design or preservation checks failed. Inspect the failed conditions.")
+            if validate_after_each_step or (last_step and validate_after_plan):
+                verification.check(step["step_id"])
+            elif last_step and rescan_after_plan:
+                verification.artifacts["rescan"] = fresh_scan()
+            if run is not None:
+                run.after_step(index, output)
+            results.append(
+                {
+                    "step_id": step["step_id"],
+                    "op": op,
+                    "args": args,
+                    "result": result,
+                    "outputs": output,
+                    "postconditions": step_postconditions,
+                    "com_retry": com_retry,
+                }
+            )
     except Exception as exc:
         failed_step = step if "step" in locals() else None
         if isinstance(exc, PlanStepCOMError):
@@ -601,14 +803,32 @@ def execute_cad_plan(plan: Dict[str, Any],
             }
         elif failed_com_error is None:
             failed_com_error = classify_com_error(exc)
-        if rollback_on_error:
+        rollback_requested = (
+            rollback_on_high_severity_validation if isinstance(exc, NewHighSeverity) else rollback_on_error
+        )
+        if transactional and rollback_requested:
             rollback_status = _transaction_rollback(transactional)
+        elif transactional:
+            transaction_status["end"] = _transaction_end(True)
+        warnings = ["Execution may have modified the DWG before failure."]
+        try:
+            _invalidate_plan_cache()
+        except Exception as cache_error:
+            warnings.append(f"Could not invalidate the scan: {cache_error}")
         return error_result(
             f"CAD plan execution failed at step {(failed_step or {}).get('step_id')}: {exc}",
             data={
                 "plan_id": normalized["plan_id"],
                 "completed_steps": results,
                 "failed_step": failed_step,
+                "impact": failure_impact(dependency_graph(normalized), failed_step["step_id"]) if failed_step else {},
+                "needs_rescan": True,
+                "replay_allowed": False,
+                "preconditions": prechecks,
+                "final_checks": final_checks,
+                "preservation_checks": protected_checks,
+                "validation_summary": verification.summary(),
+                "after_artifacts": verification.artifacts,
                 "failed_result": failed_result,
                 "com_error": failed_com_error,
                 "com_retry": com_retry,
@@ -617,26 +837,27 @@ def execute_cad_plan(plan: Dict[str, Any],
                 "postconditions": postcondition_results,
                 "state": state,
             },
-            warnings=["Execution may have modified the DWG before failure."],
+            warnings=warnings,
             next_tools=["scan_all_entities", "validate_geometry"],
         )
     end_status = _transaction_end(transactional)
-    after_artifacts: Dict[str, Any] = {}
-    after_warnings: List[str] = []
-    if rescan_after_plan:
-        try:
-            from src.cad_tools import query_tools
-
-            after_artifacts["rescan"] = query_tools.scan_all_entities()
-        except Exception as exc:
-            after_warnings.append(f"Post-plan rescan failed: {exc}")
-    if validate_after_plan:
-        try:
-            from .validators import validate_geometry
-
-            after_artifacts["validation"] = validate_geometry()
-        except Exception as exc:
-            after_warnings.append(f"Post-plan validation failed: {exc}")
+    if not end_status.get("ok"):
+        return error_result(
+            "CADPlan writes finished but the undo mark could not be closed. Check the original drawing.",
+            data={
+                "plan_id": normalized["plan_id"],
+                "completed_steps": results,
+                "transaction_status": transaction_status,
+                "end_transaction_status": end_status,
+                "needs_rescan": True,
+                "replay_allowed": False,
+            },
+            next_tools=["get_document_info", "scan_all_entities"],
+        )
+    after_artifacts = verification.artifacts
+    after_warnings = []
+    if verification.checks and verification.checks[-1]["high_count"]:
+        after_warnings.append("Pre-existing high/critical issues remain. Review the validation report before saving.")
     if export_view_after_plan:
         try:
             from .view_grounding import export_view_image_with_mapping
@@ -650,9 +871,15 @@ def execute_cad_plan(plan: Dict[str, Any],
             "plan_id": normalized["plan_id"],
             "results": results,
             "state": state,
+            "bindings": bindings,
+            "binding_id": binding_id,
+            "preconditions": prechecks,
+            "final_checks": final_checks,
+            "preservation_checks": protected_checks,
             "postconditions": postcondition_results,
             "transaction_status": transaction_status,
             "end_transaction_status": end_status,
+            "validation_summary": verification.summary(),
             "after_artifacts": after_artifacts,
         },
         handles=handles,

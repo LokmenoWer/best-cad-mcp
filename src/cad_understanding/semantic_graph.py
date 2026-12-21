@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
 from src.cad_database import CADDatabase
 
@@ -204,25 +204,27 @@ def _median(values: List[float]) -> float:
     return (ordered[middle - 1] + ordered[middle]) / 2.0
 
 
-def _spatial_circle_components(members: List[Dict[str, Any]],
-                               radius: float) -> List[List[Dict[str, Any]]]:
+class _Circle(NamedTuple):
+    entity: dict
+    xy: tuple[float, float]
+
+
+def _spatial_circle_components(members: list[_Circle], radius: float) -> list[list[_Circle]]:
     """Split equal-radius circles into locally connected candidate patterns."""
-    centers = [circle_center_radius(member)[0] for member in members]
-    nearest: List[float] = []
+    centers = [member.xy for member in members]
+    nearest = [math.inf] * len(centers)
     for index, center in enumerate(centers):
-        distances = [
-            point_distance(center, other)
-            for other_index, other in enumerate(centers)
-            if other_index != index and point_distance(center, other) > 1e-9
-        ]
-        if distances:
-            nearest.append(min(distances))
+        for other_index in range(index + 1, len(centers)):
+            distance = math.dist(center, centers[other_index])
+            if distance > 1e-9:
+                nearest[index] = min(nearest[index], distance)
+                nearest[other_index] = min(nearest[other_index], distance)
     local_pitch = _median(nearest)
     if local_pitch <= 0.0:
         return []
     link_limit = max(radius * 4.0, local_pitch * 2.5)
     unvisited = set(range(len(members)))
-    components: List[List[Dict[str, Any]]] = []
+    components: list[list[_Circle]] = []
     while unvisited:
         pending = [unvisited.pop()]
         indices: List[int] = []
@@ -230,8 +232,9 @@ def _spatial_circle_components(members: List[Dict[str, Any]],
             index = pending.pop()
             indices.append(index)
             neighbors = [
-                other_index for other_index in list(unvisited)
-                if point_distance(centers[index], centers[other_index]) <= link_limit
+                other_index
+                for other_index in list(unvisited)
+                if math.dist(centers[index], centers[other_index]) <= link_limit
             ]
             for other_index in neighbors:
                 unvisited.remove(other_index)
@@ -319,70 +322,147 @@ def _axis_grid_pattern_quality(centers: List[Tuple[float, float]],
     return quality if quality <= 0.15 else None
 
 
-def _detect_circle_patterns(circles: List[Dict[str, Any]],
-                            domain: str) -> List[Dict[str, Any]]:
-    groups: Dict[float, List[Dict[str, Any]]] = {}
+# Relative to one pitch radius / one angular step. A maximum error prevents
+# a missing or duplicated member from being averaged away on a long array.
+_CIRCULAR_PITCH_TOLERANCE = 1e-5
+
+
+class _PitchEvidence(NamedTuple):
+    center: tuple[float, float]
+    pitch_radius: float
+    radial_rms: float
+    radial_max: float
+    angular_max: float | None
+
+    @property
+    def uniform_angles(self) -> bool | None:
+        """A member on the centroid has no polar direction."""
+        return None if self.angular_max is None else self.angular_max <= _CIRCULAR_PITCH_TOLERANCE
+
+    def regular(self, hole_radius: float) -> bool:
+        return (
+            self.pitch_radius > hole_radius
+            and self.radial_max <= _CIRCULAR_PITCH_TOLERANCE
+            and self.uniform_angles is True
+        )
+
+
+def _pitch_evidence(members: list[_Circle], center: tuple[float, float] | None = None) -> _PitchEvidence:
+    """Measure spacing around a complete turn, including the final wraparound gap."""
+    count = len(members)
+    if center is None:
+        center = (math.fsum(m.xy[0] for m in members) / count, math.fsum(m.xy[1] for m in members) / count)
+    radii = [math.dist(m.xy, center) for m in members]
+    pitch_radius = math.fsum(radii) / count
+    if pitch_radius <= 1e-9:
+        return _PitchEvidence(center, pitch_radius, math.inf, math.inf, None)
+    errors = [abs(r - pitch_radius) / pitch_radius for r in radii]
+    radial_rms = math.sqrt(math.fsum(error * error for error in errors) / count)
+    angular_max = None
+    if min(radii) > 1e-9:
+        angles = sorted(math.atan2(m.xy[1] - center[1], m.xy[0] - center[0]) for m in members)
+        step = math.tau / count
+        angles.append(angles[0] + math.tau)
+        angular_max = max(abs((end - start) - step) / step for start, end in zip(angles, angles[1:]))
+    return _PitchEvidence(center, pitch_radius, radial_rms, max(errors), angular_max)
+
+
+def _concentric_rings(
+    members: list[_Circle], center: tuple[float, float], hole_radius: float
+) -> list[tuple[list[_Circle], _PitchEvidence]]:
+    """Split a mixed component only if every member belongs to a complete ring about the same center."""
+    if len(members) < 6:
+        return []
+    rings: list[list[_Circle]] = []
+    pitch = 0.0
+    for member in sorted(members, key=lambda item: math.dist(item.xy, center)):
+        distance = math.dist(member.xy, center)
+        if not rings or not math.isclose(distance, pitch, rel_tol=2 * _CIRCULAR_PITCH_TOLERANCE):
+            rings.append([])
+            pitch = distance
+        rings[-1].append(member)
+    if len(rings) < 2 or any(len(ring) < 3 for ring in rings):
+        return []
+    fits = [(ring, _pitch_evidence(ring, center)) for ring in rings]
+    return fits if all(fit.regular(hole_radius) for _, fit in fits) else []
+
+
+def _circle_pattern(
+    members: list[_Circle],
+    radius: float,
+    domain: str,
+    fit: _PitchEvidence,
+) -> dict | None:
+    centers = [member.xy for member in members]
+    circular = fit.regular(radius)
+    linear_quality = None if circular else _linear_pattern_quality(centers, radius)
+    # A circle intersects each row or column at most twice. Only a 2x2
+    # grid can also be a complete bolt circle.
+    grid_quality = _axis_grid_pattern_quality(centers, radius) if not circular or len(members) == 4 else None
+    if circular:
+        quality = max(fit.radial_max, fit.angular_max or 0.0)
+    elif linear_quality is not None or grid_quality is not None:
+        quality = min(value for value in (linear_quality, grid_quality) if value is not None)
+    else:
+        return None
+    return _object_row(
+        "bolt_circle_pattern" if domain == "mechanical" and circular else "hole_pattern",
+        f"{len(members)}x radius {radius:g}",
+        [str(member.entity["handle"]) for member in members],
+        max(0.68, min(0.84, 0.84 - 0.5 * quality)),
+        bbox=bbox_union(bbox_from_row(member.entity) for member in members),
+        properties={
+            "count": len(members),
+            "radius": radius,
+            "layer": members[0].entity.get("layer") or "0",
+            "estimated_pattern_center": list(fit.center),
+            "radial_deviation_ratio": fit.radial_rms,
+            "max_radial_deviation_ratio": fit.radial_max,
+            "uniform_angular_spacing": fit.uniform_angles,
+            "angular_spacing_deviation_ratio": fit.angular_max,
+            "circular_pitch_tolerance_ratio": _CIRCULAR_PITCH_TOLERANCE,
+            "angular_step_degrees": 360.0 / len(members) if circular else None,
+            "pitch_circle_diameter": 2.0 * fit.pitch_radius if circular else None,
+            "linear_spacing_deviation_ratio": linear_quality,
+            "grid_spacing_deviation_ratio": grid_quality,
+            "spatial_component_count": len(members),
+        },
+        source=f"rule:{domain}",
+        rule_name="coherent_equal_radius_pattern",
+        assumptions=["Pattern inferred from projected XY centers. Native array associativity is unknown."],
+    )
+
+
+def _detect_circle_patterns(circles: List[Dict[str, Any]], domain: str) -> List[Dict[str, Any]]:
+    groups: dict[tuple[str, float, float], list[_Circle]] = {}
     for entity in circles:
         cr = circle_center_radius(entity)
         if not cr:
             continue
-        _, radius = cr
-        key = round(radius, 3)
-        groups.setdefault(key, []).append(entity)
+        center, radius = cr
+        if not math.isfinite(radius) or radius <= 0 or not all(map(math.isfinite, center)):
+            continue
+        # Do not join holes from different drawing layers or XY planes.
+        layer = str(entity.get("layer") or "0").casefold()
+        key = (layer, round(center[2], 6), round(radius, 3))
+        groups.setdefault(key, []).append(_Circle(entity, (center[0], center[1])))
     patterns = []
-    for radius, radius_members in groups.items():
-        for members in _spatial_circle_components(radius_members, radius):
-            centers = [
-                circle_center_radius(member)[0]
-                for member in members if circle_center_radius(member)
-            ]
-            centroid = [
-                sum(center[0] for center in centers) / len(centers),
-                sum(center[1] for center in centers) / len(centers),
-            ]
-            distances = [point_distance(center, centroid) for center in centers]
-            mean_distance = sum(distances) / len(distances) if distances else 0.0
-            radial_deviation = (
-                math.sqrt(sum(
-                    (distance - mean_distance) ** 2 for distance in distances
-                ) / len(distances)) / mean_distance
-                if mean_distance > 1e-9 else float("inf")
-            )
-            linear_quality = _linear_pattern_quality(centers, radius)
-            grid_quality = _axis_grid_pattern_quality(centers, radius)
-            radial_pattern = mean_distance > radius and radial_deviation <= 0.15
-            if not radial_pattern and linear_quality is None and grid_quality is None:
+    for (_, _, radius), radius_members in groups.items():
+        if len(radius_members) < 3:
+            continue
+        # A complete array can be recognized in one angular sort. Only mixed
+        # groups need pairwise nearest-neighbor distances for spatial grouping.
+        whole = _pitch_evidence(radius_members)
+        components = [radius_members] if whole.regular(radius) else _spatial_circle_components(radius_members, radius)
+        for members in components:
+            fit = whole if len(members) == len(radius_members) else _pitch_evidence(members)
+            pattern = _circle_pattern(members, radius, domain, fit)
+            if pattern is not None:
+                patterns.append(pattern)
                 continue
-            pattern_type = (
-                "bolt_circle_pattern"
-                if domain == "mechanical" and radial_pattern else "hole_pattern"
-            )
-            quality = (
-                radial_deviation if radial_pattern
-                else min(
-                    value for value in (linear_quality, grid_quality)
-                    if value is not None
-                )
-            )
-            confidence = max(0.68, min(0.84, 0.84 - 0.5 * quality))
-            patterns.append(_object_row(
-                pattern_type,
-                f"{len(members)}x radius {radius:g}",
-                [str(member.get("handle")) for member in members],
-                confidence,
-                bbox=bbox_union(bbox_from_row(member) for member in members),
-                properties={
-                    "count": len(members),
-                    "radius": radius,
-                    "estimated_pattern_center": centroid,
-                    "radial_deviation_ratio": radial_deviation,
-                    "linear_spacing_deviation_ratio": linear_quality,
-                    "grid_spacing_deviation_ratio": grid_quality,
-                    "spatial_component_count": len(members),
-                },
-                source=f"rule:{domain}",
-                rule_name="coherent_equal_radius_pattern",
-            ))
+            for ring, ring_fit in _concentric_rings(members, fit.center, radius):
+                if item := _circle_pattern(ring, radius, domain, ring_fit):
+                    patterns.append(item)
     return patterns
 
 

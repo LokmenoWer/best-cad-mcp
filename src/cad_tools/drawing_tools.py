@@ -1,9 +1,11 @@
 """CAD MCP Tools — Drawing primitives and entities."""
 import math
 from typing import Optional, List, Tuple
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
-from src.cad_utils import resolve_color, format_success, com_get as _com_get, com_set as _com_set
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
+from src.cad_utils import created_handle as _created_handle, resolve_color, format_success, com_get as _com_get, com_set as _com_set
 
 ctrl = get_controller()
 db = get_database()
@@ -53,7 +55,7 @@ def save_drawing(filepath: Optional[str] = None) -> str:
     if r["success"]:
         if filepath:
             _activate_db_drawing(r.get("name", ""), filepath)
-        return r["message"]
+        return _controller_message(r)
     return f"保存失败: {r['message']}"
 
 
@@ -94,22 +96,22 @@ def draw_line(start_x: float, start_y: float, end_x: float, end_y: float,
         layer:   图层名称（可选，自动创建不存在的图层）
         color:   颜色名称或ACI索引 (red/yellow/green/cyan/blue/magenta/white)
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     line = ctrl.add_line(start_x, start_y, end_x, end_y, start_z, end_z)
     if color != "bylayer":
         try:
             _com_set(line, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(_com_get(line, "Handle", ""), "Line", "AcDbLine",
+    handle = _created_handle(line)
+    db.upsert_entity(handle, "Line", "AcDbLine",
                      layer=_com_get(line, "Layer", "0"),
                      color=_com_get(line, "Color", 256),
                      geometry={"start_point": [start_x, start_y, start_z],
                                "end_point": [end_x, end_y, end_z]})
     length = ((end_x-start_x)**2 + (end_y-start_y)**2)**0.5
-    return format_success("已绘制直线", handle=_com_get(line, "Handle", ""),
+    return format_success("已绘制直线", handle=handle,
                           layer=_com_get(line, "Layer", "0"),
                           length=f"{length:.2f}")
 
@@ -125,19 +127,19 @@ def draw_circle(center_x: float, center_y: float, radius: float,
         layer:    图层名称（可选）
         color:    颜色 (red/yellow/green/cyan/blue/magenta/white)
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     circle = ctrl.add_circle(center_x, center_y, radius)
     if color != "bylayer":
         try:
             _com_set(circle, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(circle.Handle, "Circle", "AcDbCircle",
+    handle = _created_handle(circle)
+    db.upsert_entity(handle, "Circle", "AcDbCircle",
                      layer=circle.Layer, color=_com_get(circle, "Color", 256),
                      geometry={"center": [center_x, center_y, 0], "radius": radius})
-    return format_success("已绘制圆", handle=circle.Handle,
+    return format_success("已绘制圆", handle=handle,
                           layer=circle.Layer, radius=radius,
                           diameter=radius*2, area=f"{3.14159*radius**2:.2f}")
 
@@ -156,16 +158,16 @@ def draw_arc(center_x: float, center_y: float, radius: float,
         layer:       图层名称
         color:       颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     arc = ctrl.add_arc(center_x, center_y, radius, start_angle, end_angle)
     if color != "bylayer":
         try:
             _com_set(arc, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(arc.Handle, "Arc", "AcDbArc",
+    handle = _created_handle(arc)
+    db.upsert_entity(handle, "Arc", "AcDbArc",
                      layer=arc.Layer, color=_com_get(arc, "Color", 256),
                      geometry={"center": [center_x, center_y, 0],
                                "radius": radius,
@@ -185,7 +187,7 @@ def draw_arc(center_x: float, center_y: float, radius: float,
                                "start_parameter": math.radians(start_angle),
                                "end_parameter": math.radians(end_angle),
                                "parameter_unit": "radian"})
-    return format_success("已绘制圆弧", handle=arc.Handle, radius=radius,
+    return format_success("已绘制圆弧", handle=handle, radius=radius,
                           span=f"{start_angle}° → {end_angle}°")
 
 
@@ -203,16 +205,16 @@ def draw_ellipse(center_x: float, center_y: float,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     ell = ctrl.add_ellipse(center_x, center_y, (major_x, major_y), radius_ratio)
     if color != "bylayer":
         try:
             _com_set(ell, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(ell.Handle, "Ellipse", "AcDbEllipse",
+    handle = _created_handle(ell)
+    db.upsert_entity(handle, "Ellipse", "AcDbEllipse",
                      layer=ell.Layer, color=_com_get(ell, "Color", 256),
                      geometry={"center": [center_x, center_y, 0],
                                "major_axis": [major_x, major_y],
@@ -223,7 +225,7 @@ def draw_ellipse(center_x: float, center_y: float,
                                "radius_ratio": radius_ratio,
                                "normal": [0, 0, 1],
                                "is_arc": False})
-    return format_success("已绘制椭圆", handle=ell.Handle, ratio=radius_ratio)
+    return format_success("已绘制椭圆", handle=handle, ratio=radius_ratio)
 
 
 def draw_ellipse_arc(center_x: float, center_y: float,
@@ -231,16 +233,15 @@ def draw_ellipse_arc(center_x: float, center_y: float,
                      start_angle: float, end_angle: float,
                      layer: Optional[str] = None, color: str = "bylayer") -> str:
     """Draw an AutoCAD ellipse entity with bounded start/end parameters."""
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     ell = ctrl.add_ellipse_arc(center_x, center_y, (major_x, major_y), radius_ratio, start_angle, end_angle)
     if color != "bylayer":
         try:
             _com_set(ell, "Color", resolve_color(color))
         except Exception:
             pass
-    handle = _com_get(ell, "Handle", "")
+    handle = _created_handle(ell)
     layer_name = _com_get(ell, "Layer", "0")
     db.upsert_entity(handle, "Ellipse", "AcDbEllipse",
                      layer=layer_name, color=_com_get(ell, "Color", 256),
@@ -276,9 +277,8 @@ def draw_polyline(points: List[float], closed: bool = False,
     """
     if len(points) < 4:
         return "错误: points 至少需要4个值 (2个坐标点)"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     pline = ctrl.add_polyline(points, closed)
     if color != "bylayer":
         try:
@@ -286,11 +286,12 @@ def draw_polyline(points: List[float], closed: bool = False,
         except Exception:
             pass
     vertices = [[points[i], points[i+1]] for i in range(0, len(points), 2)]
-    db.upsert_entity(pline.Handle, "Polyline", "AcDbPolyline",
+    handle = _created_handle(pline)
+    db.upsert_entity(handle, "Polyline", "AcDbPolyline",
                      layer=pline.Layer, color=_com_get(pline, "Color", 256),
                      geometry={"vertices": vertices, "closed": closed,
                                "length": pline.Length})
-    return format_success("已绘制多段线", handle=pline.Handle,
+    return format_success("已绘制多段线", handle=handle,
                           vertices=len(vertices), closed=closed,
                           length=f"{pline.Length:.2f}")
 
@@ -309,19 +310,19 @@ def draw_3d_polyline(points: List[float], closed: bool = False,
     """
     if len(points) < 6:
         return "错误: 3D多段线至少需要6个值 (2个三维点)"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     pline = ctrl.add_polyline_3d(points, closed)
     if color != "bylayer":
         try: _com_set(pline, "Color", resolve_color(color))
         except Exception: pass
     vertices = [[points[i], points[i+1], points[i+2]] for i in range(0, len(points), 3)]
-    db.upsert_entity(pline.Handle, "3DPolyline", "AcDb3dPolyline",
+    handle = _created_handle(pline)
+    db.upsert_entity(handle, "3DPolyline", "AcDb3dPolyline",
                      layer=pline.Layer, color=_com_get(pline, "Color", 256),
                      geometry={"vertices": vertices, "closed": closed,
                                "length": pline.Length})
-    return format_success("已绘制3D多段线", handle=pline.Handle,
+    return format_success("已绘制3D多段线", handle=handle,
                           vertices=len(vertices), closed=closed)
 
 
@@ -337,21 +338,21 @@ def draw_rectangle(x1: float, y1: float, x2: float, y2: float,
         layer: 图层名称
         color: 颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     rect = ctrl.add_rectangle(x1, y1, x2, y2)
     if color != "bylayer":
         try:
             _com_set(rect, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(rect.Handle, "Rectangle", "AcDbPolyline",
+    handle = _created_handle(rect)
+    db.upsert_entity(handle, "Rectangle", "AcDbPolyline",
                      layer=rect.Layer, color=_com_get(rect, "Color", 256),
                      geometry={"vertices": [[x1,y1],[x2,y1],[x2,y2],[x1,y2]],
                                "closed": True})
     w, h = abs(x2-x1), abs(y2-y1)
-    return format_success("已绘制矩形", handle=rect.Handle,
+    return format_success("已绘制矩形", handle=handle,
                           width=f"{w:.2f}", height=f"{h:.2f}",
                           area=f"{w*h:.2f}")
 
@@ -378,19 +379,19 @@ def draw_polygon(center_x: float, center_y: float, radius: float, sides: int,
         a = start_angle + 360 * i / sides
         rad = a * math.pi / 180
         pts.extend([center_x + radius*math.cos(rad), center_y + radius*math.sin(rad)])
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     pline = ctrl.add_polyline(pts, closed=True)
     if color != "bylayer":
         try:
             _com_set(pline, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(pline.Handle, f"Polygon({sides})", "AcDbPolyline",
+    handle = _created_handle(pline)
+    db.upsert_entity(handle, f"Polygon({sides})", "AcDbPolyline",
                      layer=pline.Layer, color=_com_get(pline, "Color", 256),
                      geometry={"sides": sides, "radius": radius, "center": [center_x, center_y]})
-    return format_success(f"已绘制正{sides}边形", handle=pline.Handle, radius=radius)
+    return format_success(f"已绘制正{sides}边形", handle=handle, radius=radius)
 
 
 def draw_spline(fit_points: List[float],
@@ -411,16 +412,16 @@ def draw_spline(fit_points: List[float],
     # Convert flat list to list of tuples
     pts = [(fit_points[i], fit_points[i+1], fit_points[i+2])
            for i in range(0, len(fit_points), 3)]
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     spline = ctrl.add_spline(pts, start_tangent, end_tangent)
     if color != "bylayer":
         try:
             _com_set(spline, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(spline.Handle, "Spline", "AcDbSpline",
+    handle = _created_handle(spline)
+    db.upsert_entity(handle, "Spline", "AcDbSpline",
                      layer=spline.Layer, color=_com_get(spline, "Color", 256),
                      geometry={
                          "fit_points": pts,
@@ -429,7 +430,7 @@ def draw_spline(fit_points: List[float],
                          "closed": False,
                          "is_closed": False,
                      })
-    return format_success("已绘制样条曲线", handle=spline.Handle, fit_points=len(pts))
+    return format_success("已绘制样条曲线", handle=handle, fit_points=len(pts))
 
 
 def draw_point(x: float, y: float, z: float = 0.0,
@@ -443,19 +444,19 @@ def draw_point(x: float, y: float, z: float = 0.0,
         layer: 图层名称
         color: 颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     pt = ctrl.add_point(x, y, z)
     if color != "bylayer":
         try:
             _com_set(pt, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(pt.Handle, "Point", "AcDbPoint",
+    handle = _created_handle(pt)
+    db.upsert_entity(handle, "Point", "AcDbPoint",
                      layer=pt.Layer, color=_com_get(pt, "Color", 256),
                      geometry={"point": [x, y, z]})
-    return format_success("已绘制点", handle=pt.Handle, position=f"({x}, {y}, {z})")
+    return format_success("已绘制点", handle=handle, position=f"({x}, {y}, {z})")
 
 
 def draw_text(text: str, insert_x: float, insert_y: float,
@@ -473,21 +474,21 @@ def draw_text(text: str, insert_x: float, insert_y: float,
         layer:     图层名称
         color:     颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     txt = ctrl.add_text(text, insert_x, insert_y, height, rotation, z)
     if color != "bylayer":
         try:
             _com_set(txt, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(txt.Handle, "Text", "AcDbText",
+    handle = _created_handle(txt)
+    db.upsert_entity(handle, "Text", "AcDbText",
                      layer=txt.Layer, color=_com_get(txt, "Color", 256),
                      geometry={"text_string": text, "height": height,
                                "insertion_point": [insert_x, insert_y, z],
                                "rotation": rotation})
-    return format_success(f"已绘制文字 '{text}'", handle=txt.Handle, height=height)
+    return format_success(f"已绘制文字 '{text}'", handle=handle, height=height)
 
 
 def draw_mtext(text: str, insert_x: float, insert_y: float,
@@ -506,21 +507,21 @@ def draw_mtext(text: str, insert_x: float, insert_y: float,
         layer:     图层名称
         color:     颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     mt = ctrl.add_mtext(text, insert_x, insert_y, width, height, rotation)
     if color != "bylayer":
         try:
             _com_set(mt, "Color", resolve_color(color))
         except Exception:
             pass
-    db.upsert_entity(mt.Handle, "MText", "AcDbMText",
+    handle = _created_handle(mt)
+    db.upsert_entity(handle, "MText", "AcDbMText",
                      layer=mt.Layer, color=_com_get(mt, "Color", 256),
                      geometry={"text_string": text, "height": height,
                                "width": width,
                                "insertion_point": [insert_x, insert_y, 0]})
-    return format_success("已绘制多行文字", handle=mt.Handle, height=height,
+    return format_success("已绘制多行文字", handle=handle, height=height,
                           width=width if width else "自动")
 
 
@@ -537,10 +538,11 @@ def draw_donut(center_x: float, center_y: float, inner_radius: float,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     entities = ctrl.add_donut(center_x, center_y, inner_radius, outer_radius)
+    if isinstance(entities, dict):
+        return _controller_message(entities)
     handles = []
     for ent in entities:
         if color != "bylayer":
@@ -548,7 +550,7 @@ def draw_donut(center_x: float, center_y: float, inner_radius: float,
                 _com_set(ent, "Color", resolve_color(color))
             except Exception:
                 pass
-        handles.append(ent.Handle)
+        handles.append(_created_handle(ent))
     return format_success("已绘制圆环", handles=handles,
                           inner=inner_radius, outer=outer_radius,
                           thickness=outer_radius-inner_radius)
@@ -568,19 +570,19 @@ def draw_ray(origin_x: float, origin_y: float, origin_z: float = 0.0,
         layer:           图层名称
         color:           颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     ray = ctrl.add_ray((origin_x, origin_y, origin_z),
                        (direction_x, direction_y, direction_z))
     if color != "bylayer":
         try: _com_set(ray, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(ray.Handle, "Ray", "AcDbRay",
+    handle = _created_handle(ray)
+    db.upsert_entity(handle, "Ray", "AcDbRay",
                      layer=ray.Layer, color=_com_get(ray, "Color", 256),
                      geometry={"origin": [origin_x, origin_y, origin_z],
                                "direction": [direction_x, direction_y, direction_z]})
-    return format_success("已绘制射线", handle=ray.Handle,
+    return format_success("已绘制射线", handle=handle,
                           origin=f"({origin_x},{origin_y},{origin_z})")
 
 
@@ -598,19 +600,19 @@ def draw_xline(point1_x: float, point1_y: float, point1_z: float = 0.0,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     xline = ctrl.add_xline((point1_x, point1_y, point1_z),
                            (point2_x, point2_y, point2_z))
     if color != "bylayer":
         try: _com_set(xline, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(xline.Handle, "XLine", "AcDbXline",
+    handle = _created_handle(xline)
+    db.upsert_entity(handle, "XLine", "AcDbXline",
                      layer=xline.Layer, color=_com_get(xline, "Color", 256),
                      geometry={"point1": [point1_x, point1_y, point1_z],
                                "point2": [point2_x, point2_y, point2_z]})
-    return format_success("已绘制构造线", handle=xline.Handle)
+    return format_success("已绘制构造线", handle=handle)
 
 
 def draw_mline(points: List[float],
@@ -626,18 +628,18 @@ def draw_mline(points: List[float],
     """
     if len(points) < 4:
         return "错误: points 至少需要4个值 (2个坐标点)"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     pts = [(points[i], points[i+1]) for i in range(0, len(points), 2)]
     mline = ctrl.add_mline(pts)
     if color != "bylayer":
         try: _com_set(mline, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(mline.Handle, "MLine", "AcDbMLine",
+    handle = _created_handle(mline)
+    db.upsert_entity(handle, "MLine", "AcDbMLine",
                      layer=mline.Layer, color=_com_get(mline, "Color", 256),
                      geometry={"vertices": pts})
-    return format_success("已绘制多线", handle=mline.Handle,
+    return format_success("已绘制多线", handle=handle,
                           vertices=len(pts))
 
 
@@ -659,9 +661,8 @@ def draw_2d_solid(p1_x: float, p1_y: float, p1_z: float = 0.0,
         layer:     图层名称
         color:     颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     pts = [(p1_x, p1_y, p1_z), (p2_x, p2_y, p2_z), (p3_x, p3_y, p3_z)]
     if p4_x is not None:
         pts.append((p4_x, p4_y, p4_z))
@@ -669,10 +670,11 @@ def draw_2d_solid(p1_x: float, p1_y: float, p1_z: float = 0.0,
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(solid.Handle, "2DSolid", "AcDbSolid",
+    handle = _created_handle(solid)
+    db.upsert_entity(handle, "2DSolid", "AcDbSolid",
                      layer=solid.Layer, color=_com_get(solid, "Color", 256),
                      geometry={"vertices": [[p[0], p[1], p[2]] for p in pts]})
-    return format_success("已绘制2D实体", handle=solid.Handle,
+    return format_success("已绘制2D实体", handle=handle,
                           vertices=len(pts))
 
 
@@ -691,18 +693,18 @@ def draw_raster_image(filepath: str, insert_x: float, insert_y: float,
         rotation: 旋转角度（度，默认0）
         layer:    图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     img = ctrl.add_raster_image(filepath, insert_x, insert_y, scale, rotation, insert_z)
     if layer:
         try: img.Layer = layer
         except Exception: pass
-    db.upsert_entity(img.Handle, "RasterImage", "AcDbRasterImage",
+    handle = _created_handle(img)
+    db.upsert_entity(handle, "RasterImage", "AcDbRasterImage",
                      layer=img.Layer, color=_com_get(img, "Color", 256) if hasattr(img, 'Color') else 256,
                      geometry={"filepath": filepath, "insertion_point": [insert_x, insert_y, insert_z],
                                "scale": scale, "rotation": rotation})
-    return format_success("已插入光栅图像", handle=img.Handle,
+    return format_success("已插入光栅图像", handle=handle,
                           filepath=filepath, scale=scale)
 
 
@@ -721,20 +723,20 @@ def draw_tolerance(text: str, insert_x: float, insert_y: float,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     tol = ctrl.add_tolerance(text, insert_x, insert_y, insert_z,
                              direction_x, direction_y, direction_z)
     if color != "bylayer":
         try: _com_set(tol, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(tol.Handle, "Tolerance", "AcDbTolerance",
+    handle = _created_handle(tol)
+    db.upsert_entity(handle, "Tolerance", "AcDbTolerance",
                      layer=tol.Layer, color=_com_get(tol, "Color", 256),
                      geometry={"text": text,
                                "insertion_point": [insert_x, insert_y, insert_z],
                                "direction": [direction_x, direction_y, direction_z]})
-    return format_success("已绘制公差标注", handle=tol.Handle, text=text)
+    return format_success("已绘制公差标注", handle=handle, text=text)
 
 
 def draw_trace(points: List[float],
@@ -750,17 +752,17 @@ def draw_trace(points: List[float],
     """
     if len(points) < 8:
         return "错误: 宽线需要8个坐标值（4个点）"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     trace = ctrl.add_trace(points)
     if color != "bylayer":
         try: _com_set(trace, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(trace.Handle, "Trace", "AcDbTrace",
+    handle = _created_handle(trace)
+    db.upsert_entity(handle, "Trace", "AcDbTrace",
                      layer=trace.Layer, color=_com_get(trace, "Color", 256),
                      geometry={"points": [[points[i], points[i+1]] for i in range(0, len(points), 2)]})
-    return format_success("已绘制宽线(Trace)", handle=trace.Handle)
+    return format_success("已绘制宽线(Trace)", handle=handle)
 
 
 def insert_minsert_block(block_name: str, x: float, y: float,
@@ -788,22 +790,22 @@ def insert_minsert_block(block_name: str, x: float, y: float,
         col_spacing: 列间距
         layer:       图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     blk_ref = ctrl.add_minert_block(block_name, x, y, z, x_scale, y_scale,
                                      z_scale, rotation, rows, cols,
                                      row_spacing, col_spacing)
     if layer:
         try: blk_ref.Layer = layer
         except Exception: pass
-    db.upsert_entity(blk_ref.Handle, f"MInsert({block_name})", "AcDbMInsertBlock",
+    handle = _created_handle(blk_ref)
+    db.upsert_entity(handle, f"MInsert({block_name})", "AcDbMInsertBlock",
                      layer=blk_ref.Layer if hasattr(blk_ref, 'Layer') else layer or "0",
                      color=_com_get(blk_ref, "Color", 256) if hasattr(blk_ref, 'Color') else 256,
                      geometry={"block_name": block_name, "insertion_point": [x, y, z],
                                "rows": rows, "cols": cols, "scale": [x_scale, y_scale, z_scale]})
     return format_success(f"已阵列插入图块 '{block_name}'",
-                          handle=blk_ref.Handle,
+                          handle=handle,
                           array=f"{rows}×{cols}")
 
 
@@ -823,17 +825,17 @@ def add_shape(shape_name: str, x: float, y: float,
         layer:     图层名称
         color:     颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     shape = ctrl.add_shape(shape_name, x, y, z, scale, rotation)
     if color != "bylayer":
         try: _com_set(shape, "Color", resolve_color(color))
         except Exception: pass
-    db.upsert_entity(shape.Handle, f"Shape({shape_name})", "AcDbShape",
+    handle = _created_handle(shape)
+    db.upsert_entity(handle, f"Shape({shape_name})", "AcDbShape",
                      layer=shape.Layer, color=_com_get(shape, "Color", 256),
                      geometry={"shape_name": shape_name,
                                "insertion_point": [x, y, z],
                                "scale": scale, "rotation": rotation})
-    return format_success(f"已绘制形 '{shape_name}'", handle=shape.Handle,
+    return format_success(f"已绘制形 '{shape_name}'", handle=handle,
                           scale=scale)

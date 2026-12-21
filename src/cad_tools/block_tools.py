@@ -3,6 +3,7 @@ import os
 from typing import List, Optional
 from src.cad_controller import get_controller, to_variant_point
 from src.cad_database import get_database
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import format_success
 
 ctrl = get_controller()
@@ -58,9 +59,8 @@ def insert_block(name: str, x: float, y: float,
         rotation:  旋转角度（度，默认0）
         layer:     图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     if not _ensure_doc():
         return "错误: 未连接到打开的 AutoCAD 图形"
     try:
@@ -121,9 +121,8 @@ def attach_xref(filepath: str, insert_x: float = 0, insert_y: float = 0,
     try:
         if not _ensure_doc():
             return "错误: 未连接到打开的 AutoCAD 图形"
-        if layer:
-            ctrl.create_layer(layer)
-            ctrl.set_current_layer(layer)
+        if error := _prepare_drawing_layer(ctrl, layer):
+            return error
 
         # Attach Xref via the AttachExternalReference method
         xref = ctrl.doc.ModelSpace.AttachExternalReference(

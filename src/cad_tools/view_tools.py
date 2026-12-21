@@ -1,4 +1,5 @@
 """CAD MCP Tools — View control, zoom, pan, layout/viewport management."""
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
 
@@ -9,7 +10,7 @@ db = get_database()
 def zoom_extents() -> str:
     """缩放到图形范围（显示所有对象）。"""
     r = ctrl.zoom_extents()
-    return r["message"]
+    return _controller_message(r)
 
 
 def zoom_window(x1: float, y1: float, x2: float, y2: float) -> str:
@@ -20,7 +21,7 @@ def zoom_window(x1: float, y1: float, x2: float, y2: float) -> str:
         x2, y2: 窗口对角点坐标
     """
     r = ctrl.zoom_window([x1, y1, 0], [x2, y2, 0])
-    return r["message"]
+    return _controller_message(r)
 
 
 def zoom_center(center_x: float, center_y: float, height: float) -> str:
@@ -31,7 +32,7 @@ def zoom_center(center_x: float, center_y: float, height: float) -> str:
         height:             视图高度（图形单位）
     """
     r = ctrl.zoom_center(center_x, center_y, height)
-    return r["message"]
+    return _controller_message(r)
 
 
 def zoom_scale(scale: float) -> str:
@@ -41,19 +42,19 @@ def zoom_scale(scale: float) -> str:
         scale: 缩放倍率（>1放大, <1缩小, 2=放大2倍）
     """
     r = ctrl.zoom_scale(scale)
-    return r["message"]
+    return _controller_message(r)
 
 
 def zoom_previous() -> str:
     """恢复到前一个视图。"""
     r = ctrl.zoom_previous()
-    return r["message"]
+    return _controller_message(r)
 
 
 def zoom_all() -> str:
     """缩放到图形界限（包含所有对象和界限）。"""
     r = ctrl.zoom_all()
-    return r["message"]
+    return _controller_message(r)
 
 
 def pan(x_offset: float, y_offset: float) -> str:
@@ -64,7 +65,7 @@ def pan(x_offset: float, y_offset: float) -> str:
         y_offset: Y方向平移量（图形单位）
     """
     r = ctrl.pan(x_offset, y_offset)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_current_view() -> str:
@@ -93,7 +94,7 @@ def set_active_layout(name: str) -> str:
         name: 布局名称
     """
     r = ctrl.set_active_layout(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def create_layout(name: str) -> str:
@@ -103,4 +104,4 @@ def create_layout(name: str) -> str:
         name: 新布局名称
     """
     r = ctrl.create_layout(name)
-    return r["message"]
+    return _controller_message(r)

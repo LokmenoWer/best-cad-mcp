@@ -1,23 +1,34 @@
 """CAD MCP Tools — Selection sets, entity scanning, spatial queries, highlight."""
 from typing import Optional, List, Dict, Any
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
-from src.cad_utils import format_success
+from src.cad_utils import format_error, format_success
+from src.document_scope import document_scope, scan_published as _scan_published
+from src.operation_result import OperationText
+from src.scan_state import ScanPage
 
 ctrl = get_controller()
 db = get_database()
 
 
-def _sync_db_active_drawing() -> None:
-    try:
-        info = ctrl.get_document_info()
-        if isinstance(info, dict) and "error" not in info:
-            db.activate_drawing(
-                name=info.get("name", "active"),
-                path=info.get("full_name") or "",
+def _sync_db_active_drawing(*, expected_drawing_id: Optional[str] = None) -> None:
+    info = ctrl.get_document_info()
+    if not isinstance(info, dict) or not (info.get("name") or info.get("full_name")) or info.get("success") is False or info.get("error"):
+        raise RuntimeError((info.get("message") or info.get("error") if isinstance(info, dict) else None)
+                           or "No active document identity.")
+    name, path = info.get("name") or "active", info.get("full_name") or ""
+    if expected_drawing_id is not None:
+        from src.cad_database import make_drawing_id
+        from src.document_scope import DocumentChangedError
+
+        # Check before activation so a rejected retry still sees the original scan.
+        if expected_drawing_id != make_drawing_id(name, path):
+            raise DocumentChangedError(
+                "Active drawing differs from the scan used for existing handles. "
+                "Reactivate the original drawing or rescan and review the intended targets."
             )
-    except Exception:
-        pass
+    db.activate_drawing(name=name, path=path)
 
 
 def _scan_entity_record(ent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -57,6 +68,72 @@ def _scan_entity_record(ent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
+def _read_scan_page(
+    *, max_entities: int, clear_db: bool, clear_annotations: bool, clear_understanding: bool,
+    detail_level: str, include_bounding_boxes: bool, derive_topology: bool, topology_detail: str,
+    capture_visual_geometry: bool, offset: int, scan_id: Optional[str], handles: Optional[List[str]],
+    require_complete: bool,
+):
+    if max_entities < 1 or offset < 0 or bool(offset) != bool(scan_id):
+        raise ValueError("Use a positive max_entities. Continuations need both offset and scan_id.")
+    if detail_level not in ("minimal", "standard", "full") or topology_detail not in ("none", "summary", "full"):
+        raise ValueError("Invalid scan detail_level or topology_detail.")
+    if handles is not None:
+        if not handles or offset or any(not isinstance(h, str) or not h.strip() for h in handles):
+            raise ValueError("Use nonempty handles without a continuation offset.")
+        handles = list(dict.fromkeys(h.strip().upper() for h in handles))
+        if len(handles) > max_entities:
+            raise ValueError("The requested handle list exceeds max_entities.")
+    mode = "handles" if handles else "replace" if clear_db else "merge"
+    if clear_annotations and (offset or mode != "replace"):
+        raise ValueError("clear_annotations is only valid when starting a replacement scan.")
+    options = {
+        "detail_level": detail_level,
+        "include_bounding_boxes": include_bounding_boxes,
+        "capture_visual_geometry": capture_visual_geometry,
+    }
+    selector = {"offset": offset} if offset else {"handles": handles} if handles else {}
+    _sync_db_active_drawing()
+    result = ctrl.scan_model_space(max_entities, **options, **selector)
+    if not isinstance(result, dict) or result.get("success") is False or result.get("error"):
+        raise RuntimeError(result.get("message") or result.get("error") if isinstance(result, dict) else "No scan data.")
+    entities = result.get("entities")
+    if not isinstance(entities, list) or result.get("offset", offset) != offset:
+        raise ValueError("Invalid model space scan response.")
+    if result.get("scanned", len(entities)) != len(entities) or len(entities) > max_entities:
+        raise ValueError("Inconsistent scan page size.")
+    total = result.get("total_available")
+    if type(total) is not int or total < 0:
+        raise ValueError("Missing or invalid model space count.")
+    if "truncated" in result and result["truncated"] is not (offset + len(entities) < total):
+        raise ValueError("Inconsistent model space count or truncation flag.")
+    records = []
+    seen = set()
+    for entity in entities:
+        record = _scan_entity_record(entity)
+        if not record or not isinstance(record["handle"], str) or not record["handle"].strip():
+            continue
+        handle = record["handle"] = record["handle"].strip().upper()
+        if handle in seen:
+            raise ValueError("Duplicate handles in scan page.")
+        seen.add(handle)
+        records.append(record)
+    if handles is not None and set(handles) != seen:
+        raise ValueError("Some requested handles could not be resolved in model space.")
+    if require_complete and (mode != "replace" or offset or total != len(records) or result.get("truncated")):
+        raise ValueError("Plan validation requires all model space entities. No partial snapshot was published.")
+    options.update(derive_topology=derive_topology, topology_detail=topology_detail)
+    page = ScanPage(total, offset, len(entities), len(records), options, mode, scan_id)
+    receipt = {}
+    saved = db.upsert_entities_batch(
+        records, derive_topology=derive_topology, derive_bbox=False, topology_detail=topology_detail,
+        scan=page, scan_receipt=receipt, clear_annotations=clear_annotations, clear_understanding=clear_understanding,
+    )
+    _scan_published()
+    return result, saved, len(entities) - len(records), receipt or None
+
+
+@document_scope()
 def scan_all_entities(clear_db: bool = True, max_entities: int = 5000,
                       clear_annotations: bool = False,
                       clear_understanding: bool = True,
@@ -64,55 +141,34 @@ def scan_all_entities(clear_db: bool = True, max_entities: int = 5000,
                       include_bounding_boxes: bool = True,
                       derive_topology: bool = True,
                       topology_detail: str = "summary",
-                      capture_visual_geometry: bool = True) -> str:
-    """扫描当前图纸所有实体并保存到数据库。
-
-    这是 AI 理解图纸内容的核心工具 — 将 CAD 图形数据转换为结构化数据，
-    存入数据库后，AI 可以用 SQL 查询、统计、过滤实体。
-
-    Args:
-        clear_db:     是否先清空数据库（默认True）
-        max_entities: 最大扫描实体数（默认5000）
-    """
-    _sync_db_active_drawing()
-    if clear_db:
-        db.clear_entities(
-            clear_annotations=clear_annotations,
-            clear_understanding=clear_understanding,
+                      capture_visual_geometry: bool = True,
+                      offset: int = 0, scan_id: Optional[str] = None,
+                      handles: Optional[List[str]] = None, *, require_complete: bool = False) -> str:
+    """Publish one scan page atomically. Continuations and handle refreshes preserve other rows."""
+    try:
+        result, saved, errors, state = _read_scan_page(
+            max_entities=max_entities, clear_db=clear_db, clear_annotations=clear_annotations,
+            clear_understanding=clear_understanding, detail_level=detail_level,
+            include_bounding_boxes=include_bounding_boxes, derive_topology=derive_topology,
+            topology_detail=topology_detail, capture_visual_geometry=capture_visual_geometry,
+            offset=offset, scan_id=scan_id, handles=handles, require_complete=require_complete,
         )
-    result = ctrl.scan_model_space(
-        max_entities,
-        detail_level=detail_level,
-        include_bounding_boxes=include_bounding_boxes,
-        capture_visual_geometry=capture_visual_geometry,
-    )
-    entities = result.get("entities", [])
+    except Exception as exc:
+        return format_error(f"Scan failed: {exc}")
     type_stats = result.get("type_stats", {})
-
-    records = []
-    errors = 0
-    for ent in entities:
-        record = _scan_entity_record(ent)
-        if record is None:
-            errors += 1
-            continue
-        records.append(record)
-    saved = db.upsert_entities_batch(
-        records,
-        derive_topology=derive_topology,
-        derive_bbox=False,
-        topology_detail=topology_detail,
-    )
-
     lines = [f"OK: 已扫描 {saved} 个实体并保存到数据库"]
     lines.append(f"\n实体类型统计 ({len(type_stats)} 种):")
-    total_available = result.get("total_available")
-    if total_available is not None:
+    lines.append(
+        f"Scanned {result.get('scanned', saved)}/{result.get('total_available', saved)} entities "
+        f"(detail_level={detail_level}, truncated={result.get('truncated', False)})."
+    )
+    if isinstance(state, dict):
         lines.append(
-            f"Scanned {result.get('scanned', len(entities))}/{total_available} entities "
-            f"(detail_level={result.get('detail_level', detail_level)}, "
-            f"truncated={result.get('truncated', False)})."
+            f"scan_id={state['scan_id']} complete={state['complete']} saved={state['saved']} "
+            f"skipped={state['skipped']} next_offset={state['next_offset']}"
         )
+        if not state["complete"]:
+            lines.append("Partial scan. Complete a replacement scan before whole-drawing validation.")
     if errors:
         lines.append(f"Skipped {errors} entities that returned scan errors.")
     if not derive_topology:
@@ -127,13 +183,13 @@ def scan_all_entities(clear_db: bool = True, max_entities: int = 5000,
         lines.append("Model-private spatial annotations were cleared.")
     else:
         lines.append("Model-private spatial annotations were preserved.")
-    if clear_db and clear_understanding:
+    if clear_understanding:
         lines.append("Cached semantic objects, constraints, validation reports, and view snapshots for this thread were cleared.")
     for t, c in sorted(type_stats.items(), key=lambda x: -x[1])[:20]:
         lines.append(f"  {t}: {c}")
     if len(type_stats) > 20:
         lines.append(f"  ... 及其他 {len(type_stats)-20} 种")
-    return "\n".join(lines)
+    return OperationText("\n".join(lines), scan=state)
 
 
 def scan_entities_in_area(x_min: float, y_min: float,
@@ -233,7 +289,7 @@ def highlight_entities(handles: List[str], color: int = 1) -> str:
         color:   高亮颜色索引 (1-6)
     """
     r = ctrl.highlight_entities(handles, color)
-    return r["message"]
+    return _controller_message(r)
 
 
 def reset_entity_color(handle: str, original_color: int = 256) -> str:
@@ -244,7 +300,7 @@ def reset_entity_color(handle: str, original_color: int = 256) -> str:
         original_color: 原始颜色索引
     """
     r = ctrl.reset_entity_color(handle, original_color)
-    return r["message"]
+    return _controller_message(r)
 
 
 def highlight_query_results(sql_query: str, color: int = 1) -> str:

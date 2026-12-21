@@ -45,11 +45,11 @@ def _payload(uri: str, database: Optional[CADDatabase] = None) -> Dict[str, Any]
     if uri == "cad://drawing/current/summary":
         return summarize_drawing("normal", db)["data"]
     if uri == "cad://drawing/current/ir":
-        return {"drawing_ir": build_drawing_ir(False, db)}
+        return {"drawing_ir": build_drawing_ir(False, db, profile="agent")}
     if uri == "cad://drawing/current/ir/overview":
-        return {"drawing_ir": build_drawing_ir(False, db, sections=["overview"])}
+        return {"drawing_ir": build_drawing_ir(False, db, profile="agent", sections=["overview"])}
     if uri == "cad://drawing/current/ir/entities":
-        return {"drawing_ir": build_drawing_ir(False, db, sections=["entities"])}
+        return {"drawing_ir": build_drawing_ir(False, db, profile="agent", sections=["entities"])}
     if uri == "cad://drawing/current/topology":
         return {
             "summary": topology_summary(db),

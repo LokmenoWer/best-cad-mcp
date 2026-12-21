@@ -19,13 +19,18 @@ import logging
 import os
 import shutil
 import time
+from functools import wraps
 from typing import Optional, List, Tuple, Dict, Any
 from src.cad_tools.pdf_validation import validate_pdf_export
 from src.com_errors import classify_com_error
+from src.document_scope import (
+    DocumentChangedError, UndoGroup, check_document, document_scope, record_document_write, same_document,
+)
 from src.cad_utils import (
     DetailLevel,
     com_get,
     com_set,
+    created_handle,
     lisp_handent,
     lisp_number,
     lisp_point,
@@ -75,6 +80,8 @@ def from_variant_point(variant) -> Tuple[float, float, float]:
 
 def require_document(func):
     """Decorator ensuring an AutoCAD document is open before the tool runs."""
+    @wraps(func)
+    @document_scope()
     def wrapper(self, *args, **kwargs):
         self._ensure_connected()
         if self.acad is None:
@@ -87,12 +94,30 @@ def require_document(func):
                 "error_category": classification.get("category"),
                 "com_error": classification,
             }
-        if self.acad.Documents.Count == 0:
+        if self._retry_com_call(lambda: self.acad.Documents.Count) == 0:
             return {"success": False,
                     "message": "No drawing is open. Create or open a drawing first."}
-        self.doc = self.acad.ActiveDocument
+        self.doc = self._retry_com_call(lambda: self.acad.ActiveDocument)
+        check_document(self.doc)
         return func(self, *args, **kwargs)
     return wrapper
+
+
+def document_write(func):
+    """Record successful writes, including creation before a later readback fails."""
+    @require_document
+    @wraps(func)
+    def write(self, *args, **kwargs):
+        group = getattr(self, "_undo_group", None)
+        if group and not same_document(group.document, self.doc):
+            raise DocumentChangedError("Active drawing changed during an undo group. Write refused.")
+        result = func(self, *args, **kwargs)
+        if result is not None and (not isinstance(result, dict) or (
+            result.get("success") is True and not result.get("existing")
+        )):
+            self._record_write()
+        return result
+    return write
 
 
 # ── Controller ──────────────────────────────────────────────────
@@ -114,6 +139,7 @@ class CADController:
         self.acad = None
         self.doc = None
         self.last_com_error: Optional[Dict[str, Any]] = None
+        self._undo_group: Optional[UndoGroup] = None
         self._initialized = True
         logger.info("CAD控制器已初始化")
 
@@ -168,10 +194,16 @@ class CADController:
         """Attach once and classify connection failure without blind retries."""
         try:
             self.acad = self._get_active_autocad()
-            if visible:
-                self.acad.Visible = True
-            if self.acad.Documents.Count > 0:
-                self.doc = self.acad.ActiveDocument
+            if visible and not com_get(self.acad, "Visible", False):
+                # Visibility can be temporarily read-only while a document opens.
+                # A successful document query is the actual connectivity check.
+                try:
+                    self.acad.Visible = True
+                except Exception as exc:
+                    logger.warning("AutoCAD visibility could not be changed: %s", exc)
+            self.doc = None
+            if self._retry_com_call(lambda: self.acad.Documents.Count) > 0:
+                self.doc = self._retry_com_call(lambda: self.acad.ActiveDocument)
             self.last_com_error = None
             logger.info("已连接到 AutoCAD")
             return True
@@ -191,20 +223,30 @@ class CADController:
             self.connect()
         if self.acad is not None:
             try:
-                if self.acad.Documents.Count > 0:
-                    self.doc = self.acad.ActiveDocument
-            except Exception:
+                self.doc = (self._retry_com_call(lambda: self.acad.ActiveDocument)
+                            if self._retry_com_call(lambda: self.acad.Documents.Count) > 0 else None)
+            except Exception as exc:
+                if classify_com_error(exc)["retryable"]:
+                    raise
                 self.acad = None
                 self.doc = None
                 self.connect()
 
     def _refresh_active_document(self) -> None:
-        try:
-            self.acad = self._get_active_autocad()
-            if self.acad.Documents.Count > 0:
-                self.doc = self.acad.ActiveDocument
-        except Exception:
-            pass
+        """Prefer the connected session. Rebinding through the ROT while closing can be rejected."""
+        self.doc = None
+        if self.acad is not None:
+            try:
+                count = self._retry_com_call(lambda: self.acad.Documents.Count)
+                if count:
+                    self.doc = self._retry_com_call(lambda: self.acad.ActiveDocument)
+                return
+            except Exception as exc:
+                if classify_com_error(exc)["retryable"]:
+                    raise
+        self.acad = self._get_active_autocad()
+        if self.acad.Documents.Count > 0:
+            self.doc = self.acad.ActiveDocument
 
     @property
     def is_connected(self) -> bool:
@@ -291,8 +333,8 @@ class CADController:
                                  attempts: List[Dict[str, str]]) -> Dict[str, Any]:
         self.doc = doc
         self._wait_quiescent(timeout=4.0)
-        self._refresh_active_document()
         try:
+            self._refresh_active_document()
             name = self.doc.Name
         except Exception:
             try:
@@ -486,6 +528,36 @@ class CADController:
             "attempts": attempts,
         }
 
+    def _confirm_open_document(self, filepath: str, timeout: float = 8.0) -> str:
+        """Open is dispatched exactly once. Poll only the active document's native identity."""
+        expected = self._normalized_document_path(filepath)
+        deadline = time.monotonic() + timeout
+        ready = False
+        while True:
+            try:
+                active = self.acad.ActiveDocument
+                full_name = active.FullName
+                if isinstance(full_name, str) and self._normalized_document_path(full_name) == expected:
+                    name = active.Name
+                    # Names become available before the model space on AutoCAD 2020.
+                    # Observe readiness on two consecutive polls across event processing.
+                    active.ModelSpace.Count
+                    if isinstance(name, str) and name and self.acad.GetAcadState().IsQuiescent:
+                        if ready:
+                            self.doc = active
+                            return name
+                        ready = True
+                    else:
+                        ready = False
+                else:
+                    ready = False
+            except Exception:
+                # During activation pywin32 may report Open.Name or RPC_E_CALL_REJECTED.
+                ready = False
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Open was sent but the active path could not be verified. Inspect open documents before retrying.")
+            time.sleep(0.1)
+
     def open_drawing(self, filepath: str, password: Optional[str] = None) -> Dict[str, Any]:
         """Open a drawing even when AutoCAD is only showing the Start tab."""
         if os.path.splitext(os.fspath(filepath))[1].lower() == ".dxf":
@@ -500,11 +572,11 @@ class CADController:
             old_vars = self._set_file_dialog_vars(0)
             self._prepare_application_for_file_operation()
             if password:
-                doc = self.acad.Documents.Open(filepath, password)
+                self.acad.Documents.Open(filepath, False, password)
             else:
-                doc = self.acad.Documents.Open(filepath)
-            self.doc = doc
-            return {"success": True, "message": f"已打开: {filepath}", "name": doc.Name}
+                self.acad.Documents.Open(filepath)
+            name = self._confirm_open_document(filepath)
+            return {"success": True, "message": f"已打开: {filepath}", "name": name}
         except Exception as e:
             return {"success": False, "message": f"打开失败: {e}"}
         finally:
@@ -558,6 +630,8 @@ class CADController:
                 logger.debug("Could not restore DXF import dialog variables", exc_info=True)
 
     def _save_drawing_with_retries(self, filepath: Optional[str] = None) -> Dict[str, Any]:
+        # A retry must never follow a newly activated DWG.
+        document = self.doc
         old_vars: Dict[str, Any] = {}
         attempts: List[str] = []
         target = os.path.abspath(os.fspath(filepath)) if filepath else None
@@ -568,42 +642,36 @@ class CADController:
             self._prepare_application_for_file_operation()
             for attempt in range(2):
                 try:
-                    self._refresh_active_document()
-                    self._wait_quiescent(timeout=3.0)
+                    if not self._wait_quiescent(timeout=3.0):
+                        raise RuntimeError("AutoCAD is busy before save.")
+                    if not same_document(document, self.acad.ActiveDocument):
+                        raise DocumentChangedError("Active drawing changed before save. No retry attempted.")
                     if target:
-                        self.doc.SaveAs(target)
+                        document.SaveAs(target)
                     else:
-                        self.doc.Save()
-                    self._wait_quiescent(timeout=5.0)
-                    self._refresh_active_document()
-                    name = com_get(
-                        self.doc,
-                        "Name",
-                        os.path.basename(target) if target else "",
-                    )
-                    result = {
-                        "success": True,
-                        "message": f"Saved: {name}",
-                        "name": name,
-                    }
-                    if target:
-                        result["path"] = target
-                    if attempts:
-                        result["retry_attempts"] = attempts
-                    return result
+                        document.Save()
+                    break
                 except Exception as e:
                     attempts.append(str(e))
                     self.last_com_error = classify_com_error(e)
                     if attempt >= 1 or not self.last_com_error["retryable"]:
                         raise
-                    self._refresh_active_document()
                     time.sleep(0.5)
+            # No exception after Save/SaveAs returns can trigger another write.
+            self._wait_quiescent(timeout=5.0)
+            name = com_get(document, "Name", os.path.basename(target) if target else "")
+            result = {"success": True, "message": f"Saved: {name}", "name": name}
+            if target:
+                result["path"] = target
+            if attempts:
+                result["retry_attempts"] = attempts
+            return result
         except Exception as e:
             return {
                 "success": False,
                 "message": f"Save failed: {e}",
                 "attempts": attempts,
-                "com_error": self.last_com_error or classify_com_error(e),
+                "com_error": classify_com_error(e),
             }
         finally:
             try:
@@ -1302,7 +1370,7 @@ class CADController:
         try:
             return self.doc.GetVariable(name)
         except Exception as e:
-            return f"获取变量失败: {e}"
+            return {"success": False, "message": f"获取变量失败: {e}"}
 
     @require_document
     def set_variable(self, name: str, value: Any) -> Dict[str, Any]:
@@ -1314,19 +1382,19 @@ class CADController:
 
     # ── Drawing Primitives ──────────────────────────────────
 
-    @require_document
+    @document_write
     def add_line(self, x1: float, y1: float, x2: float, y2: float,
                  z1: float = 0.0, z2: float = 0.0) -> Any:
         start = to_variant_point(x1, y1, z1)
         end = to_variant_point(x2, y2, z2)
         return self.doc.ModelSpace.AddLine(start, end)
 
-    @require_document
+    @document_write
     def add_circle(self, cx: float, cy: float, radius: float) -> Any:
         center = to_variant_point(cx, cy, 0)
         return self.doc.ModelSpace.AddCircle(center, radius)
 
-    @require_document
+    @document_write
     def add_arc(self, cx: float, cy: float, radius: float,
                 start_angle_deg: float, end_angle_deg: float) -> Any:
         center = to_variant_point(cx, cy, 0)
@@ -1334,14 +1402,14 @@ class CADController:
         end_rad = end_angle_deg * math.pi / 180.0
         return self.doc.ModelSpace.AddArc(center, radius, start_rad, end_rad)
 
-    @require_document
+    @document_write
     def add_ellipse(self, cx: float, cy: float, major_axis: Tuple[float, float],
                     radius_ratio: float) -> Any:
         center = to_variant_point(cx, cy, 0)
         major = to_variant_point(major_axis[0], major_axis[1], 0)
         return self.doc.ModelSpace.AddEllipse(center, major, radius_ratio)
 
-    @require_document
+    @document_write
     def add_ellipse_arc(self, cx: float, cy: float, major_axis: Tuple[float, float],
                         radius_ratio: float, start_angle_deg: float,
                         end_angle_deg: float) -> Any:
@@ -1356,18 +1424,22 @@ class CADController:
             ell.EndAngle = end_rad
         return ell
 
-    @require_document
+    @document_write
     def add_polyline(self, points: List[float], closed: bool = False) -> Any:
         pt_array = to_variant_array(points)
         pline = self.doc.ModelSpace.AddLightWeightPolyline(pt_array)
+        if pline is not None:
+            self._record_write()
         pline.Closed = closed
         return pline
 
-    @require_document
+    @document_write
     def add_polyline_3d(self, points: List[float], closed: bool = False) -> Any:
         """points: [x1,y1,z1, x2,y2,z2, ...] (flat list of triplets)"""
         pt_array = to_variant_array(points)
         pline = self.doc.ModelSpace.Add3DPoly(pt_array)
+        if pline is not None:
+            self._record_write()
         pline.Closed = closed
         return pline
 
@@ -1382,7 +1454,7 @@ class CADController:
             return None
         return ent
 
-    @require_document
+    @document_write
     def polyline_set_bulge(self, handle: str, index: int, bulge: float) -> Dict[str, Any]:
         """Set the bulge factor at a vertex. bulge=0 means straight, positive=CCW arc, negative=CW arc."""
         pline = self._get_polyline(handle)
@@ -1407,7 +1479,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"获取凸度失败: {e}"}
 
-    @require_document
+    @document_write
     def polyline_set_width(self, handle: str, seg_index: int,
                             start_width: float, end_width: float) -> Dict[str, Any]:
         """Set the start and end width of a polyline segment."""
@@ -1434,7 +1506,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"获取宽度失败: {e}"}
 
-    @require_document
+    @document_write
     def polyline_add_vertex(self, handle: str, index: int,
                              x: float, y: float) -> Dict[str, Any]:
         """Add a vertex to an LWPOLYLINE at the given index."""
@@ -1451,7 +1523,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"添加顶点失败: {e}"}
 
-    @require_document
+    @document_write
     def polyline_constant_width(self, handle: str,
                                   width: Optional[float] = None) -> Dict[str, Any]:
         """Get or set the polyline's constant width. Pass None to get, a float to set."""
@@ -1527,12 +1599,12 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"获取段类型失败: {e}"}
 
-    @require_document
+    @document_write
     def add_rectangle(self, x1: float, y1: float, x2: float, y2: float) -> Any:
         pts = [x1, y1, x2, y1, x2, y2, x1, y2]
         return self.add_polyline(pts, closed=True)
 
-    @require_document
+    @document_write
     def add_polygon(self, cx: float, cy: float, radius: float, sides: int) -> Any:
         pts = []
         for i in range(sides):
@@ -1541,7 +1613,7 @@ class CADController:
             pts.append(cy + radius * math.sin(angle))
         return self.add_polyline(pts, closed=True)
 
-    @require_document
+    @document_write
     def add_spline(self, points: List[Tuple[float, float, float]],
                    start_tangent: Optional[Tuple[float,float,float]] = None,
                    end_tangent: Optional[Tuple[float,float,float]] = None) -> Any:
@@ -1558,26 +1630,26 @@ class CADController:
             return self.doc.ModelSpace.AddSpline(pts_array,
                 to_variant_point(0,0,0), to_variant_point(0,0,0))
 
-    @require_document
+    @document_write
     def add_point(self, x: float, y: float, z: float = 0.0) -> Any:
         pt = to_variant_point(x, y, z)
         return self.doc.ModelSpace.AddPoint(pt)
 
-    @require_document
+    @document_write
     def add_ray(self, origin: Tuple[float,float,float],
                 direction: Tuple[float,float,float]) -> Any:
         o = to_variant_point(*origin)
         d = to_variant_point(*direction)
         return self.doc.ModelSpace.AddRay(o, d)
 
-    @require_document
+    @document_write
     def add_xline(self, pt1: Tuple[float,float,float],
                   pt2: Tuple[float,float,float]) -> Any:
         p1 = to_variant_point(*pt1)
         p2 = to_variant_point(*pt2)
         return self.doc.ModelSpace.AddXline(p1, p2)
 
-    @require_document
+    @document_write
     def add_mline(self, points: List[Tuple[float, float]]):
         """Add a multi-line. points: list of (x,y) tuples."""
         flat = []
@@ -1586,7 +1658,7 @@ class CADController:
         pts_array = to_variant_array(flat)
         return self.doc.ModelSpace.AddMLine(pts_array)
 
-    @require_document
+    @document_write
     def add_solid(self, pts: List[Tuple[float,float,float]]) -> Any:
         """Add a 2D solid (3 or 4 points)."""
         return self.doc.ModelSpace.AddSolid(
@@ -1596,38 +1668,46 @@ class CADController:
             to_variant_point(*pts[3]) if len(pts) > 3 else to_variant_point(*pts[2])
         )
 
-    @require_document
+    @document_write
     def add_donut(self, cx: float, cy: float, inner_radius: float,
                   outer_radius: float) -> List[Any]:
-        """Add a donut (two arcs or a polyline). Returns list of entities."""
+        """Draw the inner and outer circles of an annulus."""
+        if not 0 < inner_radius < outer_radius:
+            raise ValueError("Expected 0 < inner_radius < outer_radius.")
         center = to_variant_point(cx, cy, 0)
         inner = self.doc.ModelSpace.AddCircle(center, inner_radius)
+        if inner is not None:
+            self._record_write()
         outer = self.doc.ModelSpace.AddCircle(center, outer_radius)
         return [inner, outer]
 
     # ── Text & Annotation ───────────────────────────────────
 
-    @require_document
+    @document_write
     def add_text(self, text: str, x: float, y: float, height: float = 2.5,
                  rotation_deg: float = 0.0, z: float = 0.0) -> Any:
         pt = to_variant_point(x, y, z)
         txt = self.doc.ModelSpace.AddText(text, pt, height)
+        if txt is not None:
+            self._record_write()
         if rotation_deg != 0:
             txt.Rotation = rotation_deg * math.pi / 180.0
         return txt
 
-    @require_document
+    @document_write
     def add_mtext(self, text: str, x: float, y: float, width: float = 0.0,
                   height: float = 2.5, rotation_deg: float = 0.0) -> Any:
         pt = to_variant_point(x, y, 0)
         mtext = self.doc.ModelSpace.AddMText(pt, width, text)
+        if mtext is not None:
+            self._record_write()
         if height != 2.5:
             mtext.Height = height
         if rotation_deg != 0:
             mtext.Rotation = rotation_deg * math.pi / 180.0
         return mtext
 
-    @require_document
+    @document_write
     def add_leader(self, points: List[Tuple[float,float,float]],
                    annotation: Optional[str] = None,
                    arrowhead_type: int = 0) -> Any:
@@ -1641,7 +1721,7 @@ class CADController:
             leader.Annotation = annotation
         return leader
 
-    @require_document
+    @document_write
     def add_mleader(self, text: str, points: List[Tuple[float,float,float]],
                     text_height: Optional[float] = None,
                     arrow_type: Optional[int] = None,
@@ -1659,6 +1739,8 @@ class CADController:
                 flat.extend([float(p[0]), float(p[1]), float(p[2]) if len(p)>2 else 0.0])
             pts_array = to_variant_array(flat)
             mleader = self.doc.ModelSpace.AddMLeader(pts_array, 0)
+            if mleader is not None:
+                self._record_write()
             if isinstance(mleader, (list, tuple)):
                 mleader = next((item for item in mleader if hasattr(item, "Handle")), mleader[0])
             mleader.ContentType = 2  # MText content
@@ -1708,7 +1790,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"多重引线失败: {e}"}
 
-    @require_document
+    @document_write
     def add_table(self, insert_point: Tuple[float,float,float],
                   rows: int, cols: int, row_height: float = 1.0,
                   col_width: float = 5.0) -> Any:
@@ -1828,7 +1910,7 @@ class CADController:
         except Exception as exc:
             return {"success": False, "message": f"Failed to read table {handle}: {exc}"}
 
-    @require_document
+    @document_write
     def edit_table_cell(self, handle: str, row: int, col: int, text: str,
                         auto_row_height: Optional[bool] = None,
                         minimum_row_height: Optional[float] = None,
@@ -1862,7 +1944,7 @@ class CADController:
         except Exception as exc:
             return {"success": False, "message": f"Failed to edit table {handle}: {exc}"}
 
-    @require_document
+    @document_write
     def format_table(self, handle: str,
                      column_widths: Optional[List[float]] = None,
                      row_heights: Optional[List[float]] = None,
@@ -1954,7 +2036,7 @@ class CADController:
 
     # ── Dimensioning ────────────────────────────────────────
 
-    @require_document
+    @document_write
     def add_dimension_linear(self, pt1: Tuple[float,float,float],
                              pt2: Tuple[float,float,float],
                              text_pt: Tuple[float,float,float]) -> Any:
@@ -1964,7 +2046,7 @@ class CADController:
             to_variant_point(*text_pt)
         )
 
-    @require_document
+    @document_write
     def add_dimension_rotated(self, pt1: Tuple[float,float,float],
                               pt2: Tuple[float,float,float],
                               text_pt: Tuple[float,float,float],
@@ -1976,7 +2058,7 @@ class CADController:
             rotation_deg * math.pi / 180.0
         )
 
-    @require_document
+    @document_write
     def add_dimension_angular(self, center: Tuple[float,float,float],
                               pt1: Tuple[float,float,float],
                               pt2: Tuple[float,float,float],
@@ -1988,7 +2070,7 @@ class CADController:
             to_variant_point(*text_pt)
         )
 
-    @require_document
+    @document_write
     def add_dimension_radial(self, center: Tuple[float,float,float],
                              chord_pt: Tuple[float,float,float],
                              leader_len: float = 0.0) -> Any:
@@ -1998,7 +2080,7 @@ class CADController:
             leader_len
         )
 
-    @require_document
+    @document_write
     def add_dimension_diametric(self, chord_pt1: Tuple[float,float,float],
                                 chord_pt2: Tuple[float,float,float],
                                 leader_len: float = 0.0) -> Any:
@@ -2008,7 +2090,7 @@ class CADController:
             leader_len
         )
 
-    @require_document
+    @document_write
     def add_dimension_ordinate(self, pt: Tuple[float,float,float],
                                leader_end: Tuple[float,float,float],
                                use_xaxis: bool) -> Any:
@@ -2018,7 +2100,7 @@ class CADController:
             use_xaxis
         )
 
-    @require_document
+    @document_write
     def add_dimension_arc(self, center: Tuple[float,float,float],
                             start_pt: Tuple[float,float,float],
                             end_pt: Tuple[float,float,float],
@@ -2030,7 +2112,7 @@ class CADController:
             to_variant_point(*end_pt),
             to_variant_point(*text_pt))
 
-    @require_document
+    @document_write
     def add_dimension_3point_angular(self, vertex: Tuple[float,float,float],
                                         x_ref1: Tuple[float,float,float],
                                         x_ref2: Tuple[float,float,float],
@@ -2044,23 +2126,24 @@ class CADController:
 
     # ── Hatch ───────────────────────────────────────────────
 
-    @require_document
+    @document_write
     def add_hatch(self, pattern_type: int = 0, pattern_name: str = "ANSI31",
                   associativity: bool = True) -> Any:
         hatch = self.doc.ModelSpace.AddHatch(pattern_type, pattern_name, associativity)
         return hatch
 
-    @require_document
+    @document_write
     def hatch_boundary(self, hatch_obj, outer_loop: List[Any]) -> Any:
         """Append outer loop and evaluate hatch."""
         # Convert COM entity references
         outer = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH,
                                         [ent for ent in outer_loop])
         hatch_obj.AppendOuterLoop(outer)
+        self._record_write()
         hatch_obj.Evaluate()
         return hatch_obj
 
-    @require_document
+    @document_write
     def hatch_append_inner_loop(self, handle: str,
                                   inner_handles: List[str]) -> Dict[str, Any]:
         """Append inner (island) loop to an existing hatch."""
@@ -2069,11 +2152,11 @@ class CADController:
             return {"success": False, "message": f"未找到填充对象: {handle}"}
         try:
             entities = [self._get_entity(h) for h in inner_handles]
-            entities = [e for e in entities if e is not None]
-            if not entities:
-                return {"success": False, "message": "未找到有效的边界实体"}
+            if not entities or any(entity is None for entity in entities):
+                return {"success": False, "message": "无法找到所有边界实体"}
             inner = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, entities)
             hatch.AppendInnerLoop(inner)
+            self._record_write()
             hatch.Evaluate()
             return {"success": True,
                     "message": f"已添加 {len(entities)} 个内部环（孤岛）",
@@ -2081,7 +2164,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"添加内部环失败: {e}"}
 
-    @require_document
+    @document_write
     def hatch_set_properties(self, handle: str,
                                pattern_scale: Optional[float] = None,
                                pattern_angle: Optional[float] = None,
@@ -2132,7 +2215,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"获取填充属性失败: {e}"}
 
-    @require_document
+    @document_write
     def hatch_set_gradient(self, handle: str, gradient_type: int = 0,
                              color1: str = "cyan", color2: str = "blue") -> Dict[str, Any]:
         """Set a gradient fill on a hatch. gradient_type: 0=Linear, 1=Cylinder, etc."""
@@ -2152,28 +2235,28 @@ class CADController:
 
     # ── 3D Solid Primitives ────────────────────────────────
 
-    @require_document
+    @document_write
     def add_box(self, cx: float, cy: float, cz: float,
                 length: float, width: float, height: float) -> Any:
         """Add a 3D box solid. length=X, width=Y, height=Z."""
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddBox(center, length, width, height)
 
-    @require_document
+    @document_write
     def add_cone(self, cx: float, cy: float, cz: float,
                  base_radius: float, height: float) -> Any:
         """Add a 3D cone solid."""
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddCone(center, base_radius, height)
 
-    @require_document
+    @document_write
     def add_cylinder(self, cx: float, cy: float, cz: float,
                      radius: float, height: float) -> Any:
         """Add a 3D cylinder solid."""
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddCylinder(center, radius, height)
 
-    @require_document
+    @document_write
     def add_elliptical_cone(self, cx: float, cy: float, cz: float,
                              major_radius: float, minor_radius: float,
                              height: float) -> Any:
@@ -2181,7 +2264,7 @@ class CADController:
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddEllipticalCone(center, major_radius, minor_radius, height)
 
-    @require_document
+    @document_write
     def add_elliptical_cylinder(self, cx: float, cy: float, cz: float,
                                  major_radius: float, minor_radius: float,
                                  height: float) -> Any:
@@ -2189,20 +2272,20 @@ class CADController:
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddEllipticalCylinder(center, major_radius, minor_radius, height)
 
-    @require_document
+    @document_write
     def add_sphere(self, cx: float, cy: float, cz: float, radius: float) -> Any:
         """Add a 3D sphere solid."""
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddSphere(center, radius)
 
-    @require_document
+    @document_write
     def add_torus(self, cx: float, cy: float, cz: float,
                   torus_radius: float, tube_radius: float) -> Any:
         """Add a 3D torus solid."""
         center = to_variant_point(cx, cy, cz)
         return self.doc.ModelSpace.AddTorus(center, torus_radius, tube_radius)
 
-    @require_document
+    @document_write
     def add_wedge(self, cx: float, cy: float, cz: float,
                   length: float, width: float, height: float) -> Any:
         """Add a 3D wedge solid."""
@@ -2211,7 +2294,7 @@ class CADController:
 
     # ── Regions ────────────────────────────────────────────
 
-    @require_document
+    @document_write
     def add_region(self, entity_handles: List[str]) -> Any:
         """Create regions from closed curves. Original entities are consumed."""
         entities = []
@@ -2224,7 +2307,7 @@ class CADController:
         objs = win32com.client.VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, entities)
         return self.doc.ModelSpace.AddRegion(objs)
 
-    @require_document
+    @document_write
     def add_extruded_solid(self, region_handle: str, height: float,
                            taper_angle_deg: float = 0.0) -> Any:
         """Extrude a region into a 3D solid."""
@@ -2234,7 +2317,7 @@ class CADController:
         taper_rad = taper_angle_deg * math.pi / 180.0
         return self.doc.ModelSpace.AddExtrudedSolid(region, height, taper_rad)
 
-    @require_document
+    @document_write
     def add_extruded_solid_along_path(self, region_handle: str,
                                        path_handle: str) -> Any:
         """Extrude a region along a path curve."""
@@ -2244,7 +2327,7 @@ class CADController:
             raise ValueError("Region or path not found")
         return self.doc.ModelSpace.AddExtrudedSolidAlongPath(region, path)
 
-    @require_document
+    @document_write
     def add_revolved_solid(self, region_handle: str,
                            axis_point: Tuple[float, float, float],
                            axis_dir: Tuple[float, float, float],
@@ -2270,7 +2353,7 @@ class CADController:
             logger.warning(f"Entity {handle} is {obj_name}, not a 3D solid/region")
         return ent
 
-    @require_document
+    @document_write
     def solid_boolean(self, target_handle: str, tool_handle: str,
                        operation: int) -> Dict[str, Any]:
         """Boolean operation: 0=Union, 1=Intersect, 2=Subtract.
@@ -2341,14 +2424,14 @@ class CADController:
 
     # ── 3D Mesh ───────────────────────────────────────────
 
-    @require_document
+    @document_write
     def add_3d_mesh(self, m_size: int, n_size: int,
                      points: List[float]) -> Any:
         """Add a 3D polygon mesh. points: flat list of M*N*3 coordinates."""
         pts_array = to_variant_array(points)
         return self.doc.ModelSpace.Add3DMesh(m_size, n_size, pts_array)
 
-    @require_document
+    @document_write
     def add_polyface_mesh(self, vertices: List[float],
                            face_list: List[int]) -> Any:
         """Add a polyface mesh."""
@@ -2359,7 +2442,7 @@ class CADController:
 
     # ── 3D Face / Additional Primitives ───────────────────
 
-    @require_document
+    @document_write
     def add_3d_face(self, p1: Tuple[float, float, float],
                     p2: Tuple[float, float, float],
                     p3: Tuple[float, float, float],
@@ -2371,7 +2454,7 @@ class CADController:
         pt4 = to_variant_point(*p4) if p4 else pt3
         return self.doc.ModelSpace.Add3DFace(pt1, pt2, pt3, pt4)
 
-    @require_document
+    @document_write
     def add_tolerance(self, text: str, x: float, y: float, z: float = 0.0,
                        direction_x: float = 1.0, direction_y: float = 0.0,
                        direction_z: float = 0.0) -> Any:
@@ -2380,7 +2463,7 @@ class CADController:
         direction = to_variant_point(direction_x, direction_y, direction_z)
         return self.doc.ModelSpace.AddTolerance(text, pt, direction)
 
-    @require_document
+    @document_write
     def add_raster_image(self, filepath: str, x: float, y: float,
                           scale: float = 1.0, rotation_deg: float = 0.0,
                           z: float = 0.0) -> Any:
@@ -2389,13 +2472,13 @@ class CADController:
         rotation_rad = rotation_deg * math.pi / 180.0
         return self.doc.ModelSpace.AddRaster(filepath, pt, scale, rotation_rad)
 
-    @require_document
+    @document_write
     def add_trace(self, points: List[float]) -> Any:
         """Add a trace (2D solid line with width). points: [x1,y1, x2,y2, x3,y3, x4,y4]."""
         flat = [float(v) for v in points]
         return self.doc.ModelSpace.AddTrace(to_variant_array(flat))
 
-    @require_document
+    @document_write
     def add_minert_block(self, block_name: str, x: float, y: float,
                            z: float = 0.0, x_scale: float = 1.0,
                            y_scale: float = 1.0, z_scale: float = 1.0,
@@ -2409,7 +2492,7 @@ class CADController:
             pt, block_name, x_scale, y_scale, z_scale,
             rotation_rad, rows, cols, row_spacing, col_spacing)
 
-    @require_document
+    @document_write
     def add_shape(self, shape_name: str, x: float, y: float,
                    z: float = 0.0, scale: float = 1.0,
                    rotation_deg: float = 0.0) -> Any:
@@ -2441,7 +2524,7 @@ class CADController:
                 last_error = e
         raise last_error or RuntimeError("Unable to create AcCmColor object")
 
-    @require_document
+    @document_write
     def set_entity_truecolor(self, handle: str, red: int, green: int,
                               blue: int) -> Dict[str, Any]:
         """Set an entity's true color (RGB). Creates an AcCmColor object."""
@@ -2458,7 +2541,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"设置真彩色失败: {e}"}
 
-    @require_document
+    @document_write
     def set_entity_plot_style(self, handle: str, plot_style: str) -> Dict[str, Any]:
         """Set an entity's plot style name."""
         ent = self._get_entity(handle)
@@ -2474,7 +2557,7 @@ class CADController:
 
     # ── Block Operations ───────────────────────────────────
 
-    @require_document
+    @document_write
     def create_block(self, name: str, base_pt: Tuple[float,float,float],
                      entities: List[Any] = None) -> Any:
         pt = to_variant_point(*base_pt)
@@ -2494,7 +2577,7 @@ class CADController:
                 logger.warning(f"Block entity copy: {e}")
         return block
 
-    @require_document
+    @document_write
     def insert_block(self, name: str, x: float, y: float, z: float = 0.0,
                      xscale: float = 1.0, yscale: float = 1.0, zscale: float = 1.0,
                      rotation_deg: float = 0.0) -> Any:
@@ -2549,14 +2632,14 @@ class CADController:
             })
         return xrefs
 
-    @require_document
+    @document_write
     def add_attribute(self, block_ref, tag: str, value: str = "",
                       height: float = 2.5, x: float = 0, y: float = 0,
                       mode: int = 0) -> Any:
         pt = to_variant_point(x, y, 0)
         return self.doc.ModelSpace.AddAttribute(height, mode, tag, pt, tag, value)
 
-    @require_document
+    @document_write
     def insert_block_with_attributes(self, name: str, x: float, y: float,
                                        z: float = 0.0, xscale: float = 1.0,
                                        yscale: float = 1.0, zscale: float = 1.0,
@@ -2609,7 +2692,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"获取属性失败: {e}"}
 
-    @require_document
+    @document_write
     def set_block_attribute(self, handle: str, tag: str,
                               value: str) -> Dict[str, Any]:
         """Set a single attribute value on a block reference by tag name."""
@@ -2630,12 +2713,58 @@ class CADController:
 
     # ── Entity Manipulation ────────────────────────────────
 
+    def _record_write(self) -> None:
+        """Record confirmed mutation immediately, before any fallible readback."""
+        group = getattr(self, "_undo_group", None)
+        if group is not None and same_document(self.doc, group.document):
+            group.wrote = True
+        record_document_write()
+
+    @require_document
+    def read_condition_value(self, handle: str, kind: str) -> Any:
+        """Read only the property required by a plan postcondition."""
+        entity = self._retry_com_call(lambda: self.doc.HandleToObject(handle))
+        actual_handle = self._retry_com_call(lambda: entity.Handle)
+        if str(actual_handle).upper() != handle.upper():
+            raise RuntimeError("AutoCAD returned a different entity handle.")
+        if kind == "exists":
+            return True
+        if kind == "circle":
+            if self._retry_com_call(lambda: entity.ObjectName) != "AcDbCircle":
+                raise ValueError(f"{handle} is not an AutoCAD circle.")
+            return {
+                "center": list(self._retry_com_call(lambda: entity.Center)),
+                "normal": list(self._retry_com_call(lambda: entity.Normal)),
+                "radius": self._retry_com_call(lambda: entity.Radius),
+                "layer": self._retry_com_call(lambda: entity.Layer),
+            }
+        if kind in {"center", "start_point", "end_point"}:
+            attr = {"center": "Center", "start_point": "StartPoint", "end_point": "EndPoint"}[kind]
+            return list(self._retry_com_call(lambda: getattr(entity, attr)))
+        if kind == "distance":
+            # Distance means a line's length or a dimension's measurement.
+            attr = "Measurement" if "dimension" in entity.ObjectName.lower() else "Length"
+        else:
+            attr = {
+                "entity_type": "ObjectName", "layer": "Layer", "radius": "Radius",
+                "diameter": "Diameter", "closed": "Closed",
+            }[kind]
+        return self._retry_com_call(lambda: getattr(entity, attr))
+
     def _get_entity(self, handle: str) -> Optional[Any]:
         """Get a COM entity by handle."""
         if self.doc is None:
             self._ensure_connected()
         if self.doc is None:
             return None
+        if self.acad is not None:
+            active = self.acad.ActiveDocument
+            if not same_document(self.doc, active):
+                raise DocumentChangedError("Active document changed before entity lookup. Refresh the drawing.")
+        check_document(self.doc)
+        group = getattr(self, "_undo_group", None)
+        if group and not same_document(group.document, self.doc):
+            raise DocumentChangedError("Entity lookup blocked while another drawing owns the undo group.")
         normalized = str(handle or "").strip()
         if not normalized:
             return None
@@ -2663,7 +2792,7 @@ class CADController:
                     continue
         return None
 
-    @require_document
+    @document_write
     def move_entity(self, handle: str, from_pt: List[float],
                     to_pt: List[float]) -> Dict[str, Any]:
         ent = self._get_entity(handle)
@@ -2674,7 +2803,7 @@ class CADController:
         ent.Move(p1, p2)
         return {"success": True, "message": f"已移动实体 {handle}", "handle": handle}
 
-    @require_document
+    @document_write
     def rotate_entity(self, handle: str, base_pt: List[float],
                       angle_deg: float) -> Dict[str, Any]:
         ent = self._get_entity(handle)
@@ -2684,16 +2813,21 @@ class CADController:
         ent.Rotate(p, angle_deg * math.pi / 180.0)
         return {"success": True, "message": f"已旋转实体 {handle} {angle_deg}°"}
 
-    @require_document
+    @document_write
     def copy_entity(self, handle: str) -> Dict[str, Any]:
         ent = self._get_entity(handle)
         if ent is None:
             return {"success": False, "message": f"未找到实体: {handle}"}
         new_ent = ent.Copy()
+        if new_ent is not None:
+            self._record_write()
+        new_handle = created_handle(new_ent)
+        if new_handle.upper() == handle.strip().upper():
+            return {"success": False, "message": "Copy returned the source handle. Rescan before continuing."}
         return {"success": True, "message": f"已复制实体 {handle}",
-                "handle": handle, "new_handle": new_ent.Handle}
+                "source_handle": handle, "new_handle": new_handle}
 
-    @require_document
+    @document_write
     def delete_entity(self, handle: str) -> Dict[str, Any]:
         ent = self._get_entity(handle)
         if ent is None:
@@ -2730,7 +2864,7 @@ class CADController:
             "message": f"Deleted {len(deleted)} entities; {len(failed)} failed",
         }
 
-    @require_document
+    @document_write
     def mirror_entity(self, handle: str, pt1: List[float],
                       pt2: List[float]) -> Dict[str, Any]:
         ent = self._get_entity(handle)
@@ -2739,11 +2873,16 @@ class CADController:
         p1 = to_variant_point(*pt1)
         p2 = to_variant_point(*pt2)
         mirrored = ent.Mirror(p1, p2)
+        if mirrored is not None:
+            self._record_write()
+        new_handle = created_handle(mirrored)
+        if new_handle.upper() == handle.strip().upper():
+            return {"success": False, "message": "Mirror returned the source handle. Rescan before continuing."}
         return {"success": True,
                 "message": f"已镜像实体 {handle}",
-                "new_handle": mirrored.Handle if mirrored else None}
+                "source_handle": handle, "new_handle": new_handle}
 
-    @require_document
+    @document_write
     def scale_entity(self, handle: str, base_pt: List[float],
                      scale: float) -> Dict[str, Any]:
         ent = self._get_entity(handle)
@@ -2753,7 +2892,7 @@ class CADController:
         ent.ScaleEntity(p, scale)
         return {"success": True, "message": f"已缩放实体 {handle} ({scale}x)"}
 
-    @require_document
+    @document_write
     def offset_entity(self, handle: str, distance: float) -> Dict[str, Any]:
         """Offset a polyline or curve. Returns the new entity handle."""
         ent = self._get_entity(handle)
@@ -2762,15 +2901,14 @@ class CADController:
         # Offset takes a distance. For direction, use positive for outside.
         try:
             offset_obj = ent.Offset(distance)
-            if offset_obj:
-                new_handles = self._collect_object_handles(offset_obj)
-                return {"success": True,
-                        "message": f"已偏移实体 {handle}，距离: {distance}",
-                        "new_handles": new_handles}
+            new_handles = self._collect_object_handles(offset_obj, handle)
+            return {"success": True, "source_handle": handle,
+                    "message": f"已偏移实体 {handle}，距离: {distance}",
+                    "new_handles": new_handles}
         except Exception as e:
             return {"success": False, "message": f"偏移失败: {e}"}
 
-    @require_document
+    @document_write
     def array_rectangular(self, handle: str, rows: int, cols: int,
                           row_spacing: float, col_spacing: float) -> Dict[str, Any]:
         ent = self._get_entity(handle)
@@ -2781,34 +2919,46 @@ class CADController:
                 return {"success": False, "message": "行数和列数必须大于等于 1"}
             result = ent.ArrayRectangular(rows, cols, 1,
                                           row_spacing, col_spacing, 0.0)
-            new_handles = self._collect_object_handles(result)
-            return {"success": True,
+            new_handles = self._collect_object_handles(result, handle)
+            return {"success": True, "source_handle": handle,
                     "message": f"已矩形阵列实体 {handle}: {rows}x{cols}",
                     "new_handles": new_handles}
         except Exception as e:
             return {"success": False, "message": f"阵列失败: {e}"}
 
-    def _collect_object_handles(self, result: Any) -> List[str]:
+    def _collect_object_handles(self, result: Any, source: str) -> List[str]:
+        """Read an ActiveX SAFEARRAY, collection or single object without repeating a write."""
         if result is None:
-            return []
-        objects = []
+            record_document_write()
+            raise RuntimeError("AutoCAD returned no new objects. Rescan before retrying.")
         if isinstance(result, (list, tuple)):
-            objects = list(result)
+            objects = result
+            if objects:
+                self._record_write()
         else:
-            count = getattr(result, "Count", None)
+            count = self._retry_com_call(lambda: getattr(result, "Count", None))
             if isinstance(count, int):
-                objects = [result.Item(i) for i in range(count)]
+                if count > 0:
+                    self._record_write()
+                objects = (self._retry_com_call(lambda index=i: result.Item(index)) for i in range(count))
             else:
-                objects = [result]
+                self._record_write()
+                objects = (result,)
 
         handles = []
+        seen = {source.strip().upper()}
         for obj in objects:
-            handle = getattr(obj, "Handle", None)
-            if handle:
+            handle = created_handle(obj)
+            key = handle.upper()
+            if key not in seen:
                 handles.append(handle)
+                seen.add(key)
+        if not handles:
+            record_document_write()
+            raise RuntimeError("AutoCAD returned no distinct new handles. Rescan before retrying.")
         return handles
 
-    @require_document
+    @document_write
     def array_polar(self, handle: str, count: int, angle_deg: float,
                     center: List[float]) -> Dict[str, Any]:
         ent = self._get_entity(handle)
@@ -2817,11 +2967,8 @@ class CADController:
         try:
             pt = to_variant_point(*center)
             result = ent.ArrayPolar(count, angle_deg * math.pi / 180.0, pt)
-            new_handles = []
-            if hasattr(result, 'Count'):
-                for i in range(result.Count):
-                    new_handles.append(result.Item(i).Handle)
-            return {"success": True,
+            new_handles = self._collect_object_handles(result, handle)
+            return {"success": True, "source_handle": handle,
                     "message": f"已环形阵列 {count} 个，角度: {angle_deg}°",
                     "new_handles": new_handles}
         except Exception as e:
@@ -2829,7 +2976,7 @@ class CADController:
 
     # ── 3D Entity Operations ─────────────────────────────
 
-    @require_document
+    @document_write
     def rotate_3d(self, handle: str, axis_p1: List[float],
                    axis_p2: List[float], angle_deg: float) -> Dict[str, Any]:
         """Rotate an entity around a 3D axis defined by two points."""
@@ -2844,7 +2991,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"3D旋转失败: {e}"}
 
-    @require_document
+    @document_write
     def mirror_3d(self, handle: str, p1: List[float], p2: List[float],
                    p3: List[float]) -> Dict[str, Any]:
         """Mirror an entity across a 3D plane defined by 3 points."""
@@ -2903,7 +3050,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"求交失败: {e}"}
 
-    @require_document
+    @document_write
     def explode_entity(self, handle: str) -> Dict[str, Any]:
         ent = self._get_entity(handle)
         if ent is None:
@@ -2941,7 +3088,7 @@ class CADController:
             raise ValueError(f"Unsupported AutoCAD lineweight enum: {numeric}")
         return numeric
 
-    @require_document
+    @document_write
     def set_entity_properties(self, handle: str, **kwargs) -> Dict[str, Any]:
         """Set native properties and verify each requested value by readback."""
         ent = self._get_entity(handle)
@@ -2951,6 +3098,7 @@ class CADController:
             "color": "Color", "layer": "Layer", "linetype": "Linetype",
             "linetypescale": "LinetypeScale", "lineweight": "Lineweight",
             "visible": "Visible", "transparency": "Transparency",
+            "closed": "Closed",
             "material": "Material", "thickness": "Thickness", "elevation": "Elevation",
         }
         changed: Dict[str, Any] = {}
@@ -2968,12 +3116,13 @@ class CADController:
                     native_value = int(value)
                 elif key in {"linetypescale", "transparency", "thickness", "elevation"}:
                     native_value = float(value)
-                elif key == "visible":
+                elif key in {"visible", "closed"}:
                     native_value = bool(value)
                 elif key in {"layer", "linetype", "material"}:
                     native_value = str(value)
                 if not com_set(ent, property_name, native_value):
                     raise RuntimeError(f"{property_name} is not writable")
+                self._record_write()
                 changed[key] = native_value
             except Exception as exc:
                 logger.warning("设置属性 %s 失败: %s", key, exc)
@@ -3104,6 +3253,7 @@ class CADController:
                 props.update({
                     "center": list(ent.Center),
                     "radius": ent.Radius,
+                    "normal": self._scan_point(com_get(ent, "Normal", None)),
                     "diameter": ent.Diameter,
                     "circumference": ent.Circumference,
                     "area": ent.Area,
@@ -3252,7 +3402,7 @@ class CADController:
 
     # ── Hyperlinks ────────────────────────────────────────
 
-    @require_document
+    @document_write
     def add_hyperlink(self, handle: str, url: str,
                        description: str = "",
                        named_location: str = "") -> Dict[str, Any]:
@@ -3327,7 +3477,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"获取XData失败: {e}"}
 
-    @require_document
+    @document_write
     def set_xdata(self, handle: str, data_pairs: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Set extended data on an entity.
         data_pairs: list of {code: int, value: any} where code is DXF group code (1000-1071)."""
@@ -3699,48 +3849,49 @@ class CADController:
                 return False, f"{last_error}; TrueColor fallback failed: {e}"
             return False, str(e)
 
-    @require_document
+    @document_write
     def create_layer(self, name: str, color_idx: int = 7,
                      linetype: str = "Continuous",
                      lineweight: Optional[int] = None) -> Dict[str, Any]:
         try:
+            if lineweight is not None:
+                lineweight = self._validated_lineweight(lineweight)
             try:
                 layer = self.doc.Layers.Item(name)
-                color_set = True
-                color_warning = None
-                if color_idx != 7:
-                    color_set, color_warning = self._set_layer_color(layer, color_idx)
-                if lineweight is not None:
-                    layer.Lineweight = self._validated_lineweight(lineweight)
-                actual_lineweight = com_get(layer, "Lineweight", None)
-                if lineweight is not None and actual_lineweight != int(lineweight):
-                    raise RuntimeError(f"Layer lineweight readback mismatch: {actual_lineweight}")
-                return {"success": True, "message": f"图层 '{name}' 已存在",
-                        "existing": True, "color_set": color_set,
-                        "color_warning": color_warning,
-                        "lineweight": actual_lineweight,
-                        "lineweight_mode": self._lineweight_mode(actual_lineweight)}
-            except Exception:
+                existing = True
+            except Exception as exc:
+                if classify_com_error(exc)["retryable"]:
+                    raise
                 layer = self.doc.Layers.Add(name)
+                self._record_write()
+                existing = False
+            color_set, color_warning = True, None
+            if not existing or color_idx != 7:
                 color_set, color_warning = self._set_layer_color(layer, color_idx)
+                if color_set:
+                    self._record_write()
+            if not existing:
                 try:
                     layer.Linetype = linetype
                 except Exception:
-                    pass
-                if lineweight is not None:
-                    layer.Lineweight = self._validated_lineweight(lineweight)
-                actual_lineweight = com_get(layer, "Lineweight", None)
-                if lineweight is not None and actual_lineweight != int(lineweight):
-                    raise RuntimeError(f"Layer lineweight readback mismatch: {actual_lineweight}")
-                return {"success": True, "message": f"已创建图层 '{name}'",
-                        "existing": False, "color_set": color_set,
-                        "color_warning": color_warning,
-                        "lineweight": actual_lineweight,
-                        "lineweight_mode": self._lineweight_mode(actual_lineweight)}
-        except Exception as e:
-            return {"success": False, "message": f"创建图层失败: {e}"}
+                    if linetype != "Continuous":
+                        raise
+            if lineweight is not None:
+                layer.Lineweight = lineweight
+                self._record_write()
+            actual = com_get(layer, "Lineweight", None)
+            if lineweight is not None and actual != lineweight:
+                raise RuntimeError(f"Layer lineweight readback mismatch: {actual}")
+            return {
+                "success": True,
+                "message": f"图层 '{name}' 已存在" if existing else f"已创建图层 '{name}'",
+                "existing": existing, "color_set": color_set, "color_warning": color_warning,
+                "lineweight": actual, "lineweight_mode": self._lineweight_mode(actual),
+            }
+        except Exception as exc:
+            return {"success": False, "message": f"创建图层失败: {exc}"}
 
-    @require_document
+    @document_write
     def delete_layer(self, name: str) -> Dict[str, Any]:
         try:
             layer = self.doc.Layers.Item(name)
@@ -3751,7 +3902,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"删除图层失败: {e}"}
 
-    @require_document
+    @document_write
     def rename_layer(self, old_name: str, new_name: str) -> Dict[str, Any]:
         try:
             layer = self.doc.Layers.Item(old_name)
@@ -3779,7 +3930,7 @@ class CADController:
             })
         return layers
 
-    @require_document
+    @document_write
     def set_layer_state(self, name: str, frozen: Optional[bool] = None,
                         locked: Optional[bool] = None, on: Optional[bool] = None) -> Dict[str, Any]:
         try:
@@ -3849,10 +4000,16 @@ class CADController:
             return {"success": False, "message": result.get("message", "取消隔离失败")}
         return {"success": True, "message": "已打开所有未冻结图层"}
 
-    @require_document
+    @document_write
     def set_current_layer(self, name: str) -> Dict[str, Any]:
         try:
+            current = com_get(com_get(self.doc, "ActiveLayer"), "Name")
+            if isinstance(current, str) and current.casefold() == name.casefold():
+                return {"success": True, "existing": True, "message": f"当前图层: {name}"}
             self.doc.ActiveLayer = self.doc.Layers.Item(name)
+            self._record_write()
+            if str(self.doc.ActiveLayer.Name).casefold() != name.casefold():
+                raise RuntimeError("Active layer readback mismatch.")
             return {"success": True, "message": f"当前图层: {name}"}
         except Exception as e:
             return {"success": False, "message": f"设置图层失败: {e}"}
@@ -4608,7 +4765,8 @@ class CADController:
     def scan_model_space(self, max_entities: int = 10000,
                          detail_level: str = DetailLevel.MINIMAL,
                          include_bounding_boxes: bool = True,
-                         capture_visual_geometry: bool = False) -> Dict[str, Any]:
+                         capture_visual_geometry: bool = False, *,
+                         offset: int = 0, handles: Optional[List[str]] = None) -> Dict[str, Any]:
         """Scan model space with a large-drawing friendly default.
 
         minimal: handle/type/layer, optionally bbox. Set capture_visual_geometry
@@ -4619,18 +4777,27 @@ class CADController:
         if level not in {DetailLevel.MINIMAL, DetailLevel.STANDARD, DetailLevel.FULL}:
             level = DetailLevel.MINIMAL
 
-        model_space = self.doc.ModelSpace
-        total_available = int(com_get(model_space, "Count", 0) or 0)
+        document = self.doc
+        model_space = document.ModelSpace
+        # An unreadable Count is a failed scan, never an empty drawing.
+        total_available = int(self._retry_com_call(lambda: model_space.Count))
         limit = total_available if max_entities is None else max(0, int(max_entities))
-        count = min(total_available, limit)
+        if offset < 0 or offset > total_available or (handles is not None and (offset or len(handles) > limit)):
+            raise ValueError("Invalid page offset or handle count.")
+        count = len(handles) if handles is not None else min(total_available - offset, limit)
         entities = []
         type_stats = {}
         read_common_properties = level in {DetailLevel.STANDARD, DetailLevel.FULL}
         read_geometry = level in {DetailLevel.STANDARD, DetailLevel.FULL}
 
-        for i in range(count):
+        for i in range(offset, offset + count):
             try:
-                ent = model_space.Item(i)
+                if handles is None:
+                    ent = model_space.Item(i)
+                else:
+                    ent = document.HandleToObject(handles[i])
+                    if ent.OwnerID != model_space.ObjectID or str(ent.Handle).upper() != handles[i].upper():
+                        raise ValueError("Handle is not an entity in the active model space.")
                 obj_name = com_get(ent, "ObjectName", "Unknown")
                 type_stats[obj_name] = type_stats.get(obj_name, 0) + 1
                 info = {
@@ -4675,6 +4842,9 @@ class CADController:
                             info["end"] = end
                         info["length"] = round(float(com_get(typed_ent, "Length", 0) or 0), 9)
                     elif obj_name == "AcDbCircle":
+                        normal = self._scan_point(com_get(typed_ent, "Normal", None))
+                        if normal:
+                            info["normal"] = normal
                         center = self._scan_point(com_get(typed_ent, "Center", None))
                         if center:
                             info["center"] = center
@@ -4816,12 +4986,15 @@ class CADController:
                 entities.append(info)
             except Exception as e:
                 entities.append({"index": i, "error": str(e)})
+        if not same_document(document, self.acad.ActiveDocument) or int(model_space.Count) != total_available:
+            return {"success": False, "message": "The active drawing or entity count changed during the scan."}
         return {
             "entities": entities,
+            "offset": offset,
             "total": count,
             "total_available": total_available,
             "scanned": count,
-            "truncated": count < total_available,
+            "truncated": offset + count < total_available,
             "detail_level": level,
             "capture_visual_geometry": bool(capture_visual_geometry),
             "type_stats": type_stats,
@@ -4878,7 +5051,7 @@ class CADController:
 
     # ── Send Command ──────────────────────────────────────
 
-    @require_document
+    @document_write
     def send_command(self, command: str) -> Dict[str, Any]:
         """Send a raw AutoCAD command string. Use cautiously."""
         try:
@@ -4890,16 +5063,16 @@ class CADController:
     def _wait_quiescent(self, timeout: float = 5.0) -> bool:
         """Block until AutoCAD is idle (no command in progress), or timeout."""
         import time
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             try:
-                state = self.acad.GetAcadState()
-                if bool(com_get(state, "IsQuiescent", True)):
+                if bool(self.acad.GetAcadState().IsQuiescent):
                     return True
-            except Exception:
-                time.sleep(0.2)
-                return True
-            time.sleep(0.05)
+            except Exception as exc:
+                self.last_com_error = classify_com_error(exc)
+                if not self.last_com_error["retryable"]:
+                    return False
+            time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
         return False
 
     @require_document
@@ -4925,7 +5098,7 @@ class CADController:
         except Exception as e:
             return {"success": False, "message": f"执行LISP失败: {e}"}
 
-    @require_document
+    @document_write
     def fillet(self, handle1: str, handle2: str, radius: float) -> Dict[str, Any]:
         """Fillet two entities by handle. Returns handle of the new arc if created."""
         try:
@@ -4955,7 +5128,7 @@ class CADController:
         return {"success": True, "message": f"已圆角 (R={radius})",
                 "new_handle": new_handle}
 
-    @require_document
+    @document_write
     def chamfer(self, handle1: str, handle2: str,
                 dist1: float, dist2: float) -> Dict[str, Any]:
         """Chamfer two entities by handle using distance/distance method."""
@@ -4968,7 +5141,7 @@ class CADController:
             return self._reject_lisp(exc)
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def trim(self, trim_handles: List[str],
              cutting_handles: List[str]) -> Dict[str, Any]:
         """Trim entities using cutting edges, all selected by handle."""
@@ -4983,7 +5156,7 @@ class CADController:
                 f'(command "._TRIM" ss "" {picks}"")')
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def extend(self, extend_handles: List[str],
                boundary_handles: List[str]) -> Dict[str, Any]:
         """Extend entities to boundary edges, all selected by handle."""
@@ -4997,7 +5170,7 @@ class CADController:
                 f'(command "._EXTEND" ss "" {picks}"")')
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def break_at(self, handle: str, p1: List[float],
                  p2: Optional[List[float]] = None) -> Dict[str, Any]:
         """Break an entity at one point (split) or between two points (gap)."""
@@ -5014,7 +5187,7 @@ class CADController:
             lisp = f'(command "._BREAK" {target} "_F" {first} {second})'
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def join(self, handles: List[str]) -> Dict[str, Any]:
         """Join multiple collinear/contiguous entities into one."""
         if not handles:
@@ -5027,7 +5200,7 @@ class CADController:
         lisp = f'(command "._JOIN" {parts[0]} {rest}"")'
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def lengthen(self, handle: str, mode: str, value: float,
                  end: str = "both") -> Dict[str, Any]:
         """Lengthen/shorten an entity. mode: delta|percent|total."""
@@ -5073,7 +5246,7 @@ class CADController:
             lisp = f'(command "._MEASURE" {target} {spacing})'
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def align(self, handles: List[str], points: List[List[float]]) -> Dict[str, Any]:
         """Align entities using pairs of source and destination points.
         points should be structured as: [[src1, dest1], [src2, dest2], [src3, dest3] (optional)]
@@ -5089,7 +5262,7 @@ class CADController:
         lisp = f'(setq ss (ssadd)){sel}(command "._ALIGN" ss "" {point_expr}"" "_Y")'
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def chamfer_poly(self, handle: str, dist1: float, dist2: float) -> Dict[str, Any]:
         """Chamfer all vertices of a polyline."""
         try:
@@ -5101,7 +5274,7 @@ class CADController:
             return self._reject_lisp(exc)
         return self.run_lisp(lisp)
 
-    @require_document
+    @document_write
     def fillet_poly(self, handle: str, radius: float) -> Dict[str, Any]:
         """Fillet all vertices of a polyline."""
         try:
@@ -5113,65 +5286,68 @@ class CADController:
 
     # ── Undo / Redo ───────────────────────────────────────
 
-    @require_document
+    @document_write
     def undo(self, count: int = 1) -> Dict[str, Any]:
         try:
             for _ in range(count):
                 self.doc.SendCommand("U\n")
+                self._record_write()
             return {"success": True, "message": f"已撤销 {count} 步"}
         except Exception as e:
             return {"success": False, "message": f"撤销失败: {e}"}
 
     @require_document
     def begin_undo_group(self, name: str = "MCP") -> Dict[str, Any]:
-        """Begin an AutoCAD undo mark for transactional CADPlan execution."""
-        del name
+        """Open a named group owned by this controller and the current document."""
+        if self._undo_group is not None:
+            return {"success": False, "message": "An MCP undo group is already open. End it first."}
         try:
-            if hasattr(self.doc, "StartUndoMark"):
-                self.doc.StartUndoMark()
-                return {"success": True, "message": "Started AutoCAD undo mark", "method": "StartUndoMark"}
-            return {
-                "success": False,
-                "message": "Active AutoCAD document does not expose StartUndoMark",
-                "method": "unavailable",
-            }
-        except Exception as e:
-            return {"success": False, "message": f"Start undo mark failed: {e}", "method": "StartUndoMark"}
+            self.doc.StartUndoMark()
+        except Exception as exc:
+            return {"success": False, "message": f"Start undo mark failed: {exc}", "method": "StartUndoMark"}
+        self._undo_group = UndoGroup(name, self.doc)
+        return {"success": True, "message": "Started AutoCAD undo mark", "method": "StartUndoMark"}
 
     @require_document
     def end_undo_group(self, name: str = "MCP") -> Dict[str, Any]:
-        """End an AutoCAD undo mark."""
-        del name
+        group = self._undo_group
+        if not group or group.name != name or not same_document(group.document, self.doc):
+            return {"success": False, "message": "No matching MCP undo group for the active document."}
         try:
-            if hasattr(self.doc, "EndUndoMark"):
-                self.doc.EndUndoMark()
-                return {"success": True, "message": "Ended AutoCAD undo mark", "method": "EndUndoMark"}
-            return {
-                "success": False,
-                "message": "Active AutoCAD document does not expose EndUndoMark",
-                "method": "unavailable",
-            }
-        except Exception as e:
-            return {"success": False, "message": f"End undo mark failed: {e}", "method": "EndUndoMark"}
+            group.document.EndUndoMark()
+        except Exception as exc:
+            return {"success": False, "message": f"End undo mark failed: {exc}", "method": "EndUndoMark"}
+        self._undo_group = None
+        return {"success": True, "message": "Ended AutoCAD undo mark", "method": "EndUndoMark",
+                "wrote": group.wrote}
 
     @require_document
     def rollback_undo_group(self, name: str = "MCP") -> Dict[str, Any]:
-        """Rollback the current AutoCAD undo mark by ending it and undoing one group."""
-        end_result = self.end_undo_group(name)
-        undo_result = self.undo(1)
-        return {
-            "success": bool(undo_result.get("success")),
-            "message": f"{end_result.get('message', '')}; rollback undo: {undo_result.get('message', '')}",
-            "end_undo_group": end_result,
-            "undo": undo_result,
-            "method": "EndUndoMark+U",
-        }
+        """Do not send U for an open, empty, foreign or unconfirmed group."""
+        group = self._undo_group
+        end = self.end_undo_group(name)
+        status = {"success": False, "end_undo_group": end, "undo": None}
+        if not end.get("success") or not group:
+            return {**status, "message": end.get("message", "Could not confirm undo mark.")}
+        if not group.wrote:
+            return {**status, "message": "No confirmed write. Closed the group without sending undo."}
+        try:
+            if not same_document(group.document, self.acad.ActiveDocument):
+                return {**status, "message": "Active document changed. Undo refused."}
+            group.document.SendCommand("U\n")
+            record_document_write()
+            undo = {"success": True, "message": "Requested undo of the MCP group."}
+        except Exception as exc:
+            undo = {"success": False, "message": f"Undo failed: {exc}"}
+        return {**status, "success": undo["success"], "message": undo["message"],
+                "undo": undo, "method": "EndUndoMark+U"}
 
-    @require_document
+    @document_write
     def redo(self, count: int = 1) -> Dict[str, Any]:
         try:
             for _ in range(count):
                 self.doc.SendCommand("REDO\n")
+                self._record_write()
             return {"success": True, "message": f"已重做 {count} 步"}
         except Exception as e:
             return {"success": False, "message": f"重做失败: {e}"}
@@ -5271,7 +5447,7 @@ class CADController:
 
     # ── Viewports (Paper Space) ──────────────────────────
 
-    @require_document
+    @document_write
     def add_pviewport(self, cx: float, cy: float, width: float,
                        height: float) -> Any:
         """Add a paper space viewport."""
@@ -5520,7 +5696,7 @@ class CADController:
             pass
         return mats
 
-    @require_document
+    @document_write
     def set_entity_material(self, handle: str, material_name: str) -> Dict[str, Any]:
         """Assign a material to an entity."""
         ent = self._get_entity(handle)
@@ -6005,7 +6181,7 @@ class CADController:
 
     # ── Transform ─────────────────────────────────────────
 
-    @require_document
+    @document_write
     def transform_entity(self, handle: str,
                            matrix: List[List[float]]) -> Dict[str, Any]:
         """Apply a 4x4 transformation matrix to an entity."""

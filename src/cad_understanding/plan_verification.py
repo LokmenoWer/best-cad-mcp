@@ -1,0 +1,149 @@
+"""Readback and fresh, same-document validation inside a CADPlan undo group."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+from src.operation_result import failure_message
+from .plan_contract import POINT_CONDITIONS, finite_number, valid_circle, valid_point
+
+
+class NewHighSeverity(RuntimeError):
+    """A validation failure for which the plan has an independent rollback policy."""
+
+
+def _point_matches(actual: Any, expected: Any, tolerance: float) -> bool:
+    if not valid_point(actual) or not valid_point(expected):
+        return False
+    first, second = list(actual), list(expected)
+    first += [0.0] * (3 - len(first))
+    second += [0.0] * (3 - len(second))
+    return math.dist(first, second) <= tolerance
+
+
+def _matches(kind: str, actual: Any, expected: Any, tolerance: float) -> bool:
+    if kind == "closed":
+        return isinstance(actual, bool) and actual is expected
+    if kind in {"layer", "entity_type"}:
+        return isinstance(actual, str) and actual.casefold() == expected.casefold()
+    if kind in POINT_CONDITIONS:
+        return _point_matches(actual, expected, tolerance)
+    if kind == "circle":
+        return (
+            valid_circle(actual)
+            and valid_circle(expected)
+            and all(_matches(k, actual[k], expected[k], tolerance) for k in ("layer", "center", "radius"))
+            and ("normal" not in expected or _point_matches(actual.get("normal"), expected["normal"], 1e-8))
+        )
+    return finite_number(actual) and math.isclose(actual, expected, rel_tol=0, abs_tol=tolerance)
+
+
+def capture_preserved(items: list[dict]) -> list[dict]:
+    """Turn explicit protected properties into final native checks before the first write."""
+    from src.cad_tools import query_tools
+
+    checks = []
+    for item in items:
+        handle = item["target"]
+        for kind in item["properties"]:
+            actual = query_tools.ctrl.read_condition_value(handle, kind)
+            if actual is None or not _matches(kind, actual, actual, 0):
+                raise ValueError(f"Could not read protected property {kind} on {handle}.")
+            checks.append({"target": handle, "type": kind, "value": actual, "tolerance": item.get("tolerance", 1e-6)})
+    return checks
+
+
+def check_condition(condition: dict) -> dict:
+    from src.cad_tools import query_tools
+
+    kind = condition["type"]
+    target = condition["target"]
+    handles = target if isinstance(target, list) else [target]
+    try:
+        values = [query_tools.ctrl.read_condition_value(handle, kind) for handle in handles]
+        for value in values:
+            if isinstance(value, dict) and not (kind == "circle" and valid_circle(value)):
+                raise ValueError(value.get("message", "No native value returned."))
+        actual = values if isinstance(target, list) else values[0]
+        if kind == "exists":
+            passed = all(value is True for value in values)
+        else:
+            passed = _matches(kind, actual, condition["value"], condition.get("tolerance", 1e-6))
+        return {
+            "ok": passed,
+            "postcondition": condition,
+            "actual": actual,
+            "reason": "native readback matched" if passed else "native readback mismatch",
+        }
+    except Exception as exc:
+        return {"ok": False, "postcondition": condition, "reason": f"Native readback failed: {exc}"}
+
+
+def fresh_scan() -> str:
+    from src.cad_tools import query_tools
+
+    result = query_tools.scan_all_entities(
+        max_entities=100000,
+        detail_level="standard",
+        topology_detail="summary",
+        clear_understanding=False,
+        require_complete=True,
+    )
+    error = failure_message(result)
+    if error:
+        raise RuntimeError(error)
+    return result
+
+
+def _snapshot() -> tuple[str, dict, set[str]]:
+    from src.cad_tools import query_tools
+    from .constraints import extract_dimension_constraints
+    from .validators import validate_geometry
+
+    scan = fresh_scan()
+    database = query_tools.db
+    receipt = getattr(scan, "fields", {}).get("scan")
+    if not receipt or not receipt.get("complete") or database.get_scan_state() != receipt:
+        raise RuntimeError("The drawing changed before verification. Restart with a fresh scan.")
+    # Refresh dimension bindings from current native geometry, without rebuilding
+    # every possible geometric pair or deleting historical snapshots and traces.
+    constraints = extract_dimension_constraints(database)
+    if not constraints["ok"]:
+        raise RuntimeError(constraints["message"])
+    result = validate_geometry(database=database, active_document=query_tools.ctrl.get_document_info())
+    if not result["ok"]:
+        raise RuntimeError(result["message"])
+    if database.get_scan_state() != receipt:
+        raise RuntimeError("The drawing changed during verification. Discarded the comparison.")
+    report = result["data"]["validation_report"]
+    high = {issue["issue_id"] for issue in report["issues"] if issue["severity"] in {"high", "critical"}}
+    if not report["passed"] and not high:
+        raise RuntimeError("Validation did not pass and provided no comparable issue IDs.")
+    return scan, result, high
+
+
+@dataclass
+class PlanVerification:
+    baseline: set[str] = field(default_factory=set)
+    checks: list[dict] = field(default_factory=list)
+    artifacts: dict = field(default_factory=dict)
+
+    def capture_baseline(self) -> None:
+        _, _, self.baseline = _snapshot()
+
+    def check(self, step_id: str) -> None:
+        scan, result, high = _snapshot()
+        self.artifacts.update(rescan=scan, validation=result)
+        new_high = sorted(high - self.baseline)
+        self.checks.append({"step_id": step_id, "high_count": len(high), "new_high_ids": new_high})
+        if new_high:
+            raise NewHighSeverity(f"Validation found {len(new_high)} new high/critical issues after {step_id}.")
+
+    def summary(self) -> dict:
+        return {
+            "baseline_high_count": len(self.baseline),
+            "new_high_ids": self.checks[-1]["new_high_ids"] if self.checks else [],
+            "checks": self.checks,
+        }

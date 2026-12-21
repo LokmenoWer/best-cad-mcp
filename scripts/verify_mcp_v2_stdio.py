@@ -8,6 +8,7 @@ import base64
 import json
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 MODERN_PROTOCOL = "2026-07-28"
 LEGACY_PROTOCOL = "2025-11-25"
+PROFILE_COUNTS = {"agent": 60, "lean": 122, "core": 219, "full": 330}
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 FILE_BACKED_PROMPT_NAMES = (
     "copy_drawing_from_image",
@@ -32,6 +34,7 @@ async def _verify_mode(
     params: StdioServerParameters,
     mode: str,
     image_path: Path,
+    profile: str,
 ) -> dict[str, Any]:
     async with Client(
         stdio_client(params),
@@ -43,28 +46,71 @@ async def _verify_mode(
         prompts = await client.list_prompts()
         resource = await client.read_resource("cad://tool-selection")
         prompt = await client.get_prompt("cad_workflow_guide")
-        specialized_prompts = {
-            name: await client.get_prompt(name)
-            for name in FILE_BACKED_PROMPT_NAMES
-        }
+        specialized_prompts = {name: await client.get_prompt(name) for name in FILE_BACKED_PROMPT_NAMES}
         result = await client.call_tool(
             "recommend_cad_tools",
             {"intent": "draw a rectangle", "max_results": 3},
         )
-        structured = await client.call_tool("get_vision_capabilities", {})
+        structured = await client.call_tool("build_drawing_ir", {"entity_limit": 1})
+        routed = await client.call_tool("recommend_cad_tools", {"intent": "导出 PDF", "max_results": 1})
+        route = await client.call_tool("recommend_cad_tools", {"intent": "生成修复方案", "drawing_state": "unscanned"})
+        operation = await client.call_tool("get_tool_help", {"tool_name": "cadplan.draw_circle"})
+        workflow = await client.call_tool(
+            "compile_cad_workflow",
+            {
+                "mode": "create",
+                "spec": {
+                    "kind": "flange",
+                    "center": [100, 80],
+                    "layer": "M-FLANGE",
+                    "outer_diameter": 116,
+                    "hub_diameter": 54,
+                    "bore_diameter": 40,
+                    "pitch_diameter": 84,
+                    "count": 8,
+                    "hole_diameter": 9,
+                    "start_angle": 22.5,
+                },
+            },
+        )
+        proposed = (workflow.structured_content or {}).get("result", {}).get("data", {})
+        if workflow.is_error or proposed.get("step_count") != 11:
+            raise RuntimeError(f"{mode} could not compile an offline flange: {workflow}")
+        preview = await client.call_tool("dry_run_cad_plan", {"plan": proposed["plan"]})
+        inspected = (preview.structured_content or {}).get("result", {}).get("data", {})
+        if preview.is_error or len(inspected.get("dependency_graph", [])) != 11:
+            raise RuntimeError(f"{mode} did not return eleven dependency nodes")
+        if route.is_error or (route.structured_content or {}).get("route", {}).get("stage") != "scan":
+            raise RuntimeError(f"{mode} did not identify the prerequisite scan")
+        schema = (operation.structured_content or {}).get("plan_operation", {}).get("input_schema", {})
+        if operation.is_error or set(schema.get("required", [])) != {"center_x", "center_y", "radius"}:
+            raise RuntimeError(f"{mode} returned an incomplete nested operation contract")
+        rejected = await client.call_tool("dry_run_cad_plan", {"plan": {"steps": [{"op": "draw_circle", "args": {}}]}})
         image = await client.call_tool("view_image", {"path": str(image_path)})
 
+        with (REPOSITORY_ROOT / "pyproject.toml").open("rb") as config:
+            expected_version = tomllib.load(config)["project"]["version"]
+        version = client.server_info.version if client.server_info else None
+        if (version is not None or mode == "legacy") and version != expected_version:
+            raise RuntimeError(f"{mode} server advertised version {version}, expected {expected_version}")
         expected_protocol = MODERN_PROTOCOL if mode == MODERN_PROTOCOL else LEGACY_PROTOCOL
         if client.protocol_version != expected_protocol:
-            raise RuntimeError(
-                f"{mode} negotiated {client.protocol_version}, expected {expected_protocol}"
-            )
+            raise RuntimeError(f"{mode} negotiated {client.protocol_version}, expected {expected_protocol}")
         if not tools.tools or not resources.resources or not prompts.prompts:
             raise RuntimeError(
                 f"{mode} returned an empty MCP surface: "
                 f"tools={len(tools.tools)} resources={len(resources.resources)} "
                 f"prompts={len(prompts.prompts)}"
             )
+        names = {tool.name for tool in tools.tools}
+        if len(names) != PROFILE_COUNTS[profile] or any(not tool.annotations for tool in tools.tools):
+            raise RuntimeError(f"{mode} unexpected {profile} profile or missing tool annotations ({len(names)})")
+        if profile == "agent" and "send_command" in names:
+            raise RuntimeError("The agent profile must not expose raw AutoCAD commands by default")
+        if routed.is_error or "1. export_pdf " not in routed.content[0].text:
+            raise RuntimeError(f"{mode} Chinese PDF routing did not return export_pdf")
+        if not rejected.is_error:
+            raise RuntimeError(f"{mode} an incomplete CADPlan passed dry-run")
         if result.is_error:
             raise RuntimeError(f"{mode} tool call failed: {result}")
         if not resource.contents or resource.contents[0].mime_type != "text/markdown":
@@ -90,22 +136,27 @@ async def _verify_mode(
             content = result_prompt.messages[0].content
             if content.type != "text":
                 raise RuntimeError(f"{mode} prompt {name} did not return text")
-            expected = (REPOSITORY_ROOT / "prompts" / f"{name}.md").read_text(
-                encoding="utf-8"
-            ).strip()
+            expected = (REPOSITORY_ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8").strip()
             if content.text != expected:
-                raise RuntimeError(
-                    f"{mode} prompt {name} did not load its packaged markdown asset"
-                )
+                raise RuntimeError(f"{mode} prompt {name} did not load its packaged markdown asset")
         if structured.is_error or not structured.structured_content:
             raise RuntimeError(f"{mode} structured tool call failed: {structured}")
         if structured.structured_content.get("result", {}).get("ok") is not True:
             raise RuntimeError(f"{mode} structured tool payload is invalid: {structured}")
+        drawing = structured.structured_content["result"]["data"]["drawing_ir"]
+        if set(drawing["sections"]) != {"overview", "entities"}:
+            raise RuntimeError(f"{mode} default IR did not use the compact profile")
         if [block.type for block in image.content] != ["text", "image"]:
             raise RuntimeError(f"{mode} image tool returned unexpected content: {image}")
 
         return {
             "mode": mode,
+            "profile": profile,
+            "server_version": version,
+            "routing_ok": True,
+            "plan_contract_ok": True,
+            "compiled_preview_steps": proposed["step_count"],
+            "invalid_plan_rejected": True,
             "protocol_version": client.protocol_version,
             "tools": len(tools.tools),
             "resources": len(resources.resources),
@@ -127,10 +178,13 @@ async def verify_stdio(
     args: list[str],
     cwd: Path,
     workspace_root: Path,
+    profile: str = "lean",
 ) -> dict[str, Any]:
     workspace_root.mkdir(parents=True, exist_ok=True)
     env = {
-        "CAD_MCP_TOOL_PROFILE": "lean",
+        "CAD_MCP_TOOL_PROFILE": profile,
+        "CAD_MCP_TOOLS_INCLUDE": "",
+        "CAD_MCP_TOOLS_EXCLUDE": "",
         "CAD_MCP_WORKSPACE_ROOT": str(workspace_root),
         "CAD_MCP_LOG_PATH": str(workspace_root / "cad_mcp.log"),
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -141,15 +195,15 @@ async def verify_stdio(
         cwd=cwd,
         env=env,
     )
-    image_path = workspace_root / "mcp-v2-smoke.png"
-    image_path.write_bytes(base64.b64decode(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
-        "AQUBAScY42YAAAAASUVORK5CYII="
-    ))
+    with tempfile.NamedTemporaryFile(suffix=".png", dir=workspace_root, delete=False) as file:
+        image_path = Path(file.name)
+    image_path.write_bytes(
+        base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+    )
     results = []
     try:
         for mode in (MODERN_PROTOCOL, "legacy"):
-            results.append(await _verify_mode(params, mode, image_path))
+            results.append(await _verify_mode(params, mode, image_path, profile))
         return {"ok": True, "stdio": results}
     finally:
         image_path.unlink(missing_ok=True)
@@ -159,6 +213,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Verify modern and legacy MCP protocols over real cad-mcp stdio.",
     )
+    parser.add_argument("--profile", choices=PROFILE_COUNTS, default="lean")
     parser.add_argument(
         "--server-command",
         help="Installed cad-mcp executable. Defaults to python -m src.server.",
@@ -189,6 +244,7 @@ def main(argv: list[str] | None = None) -> int:
                 args=args,
                 cwd=cwd,
                 workspace_root=options.workspace_root.resolve(),
+                profile=options.profile,
             )
         )
     else:
@@ -199,6 +255,7 @@ def main(argv: list[str] | None = None) -> int:
                     args=args,
                     cwd=cwd,
                     workspace_root=Path(tmp),
+                    profile=options.profile,
                 )
             )
 

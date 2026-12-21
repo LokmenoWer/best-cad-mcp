@@ -17,6 +17,7 @@ from .common import (
     get_db,
     json_text,
     latest_validation_report,
+    store_validation_report,
     now_iso,
     stable_id,
 )
@@ -1446,30 +1447,6 @@ def _validation_issue_from_finding(finding: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _store_validation_report(database: CADDatabase,
-                             report: Dict[str, Any]) -> None:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    with database._conn() as conn:
-        conn.execute('''
-            INSERT OR REPLACE INTO cad_validation_reports
-                (report_id, passed, score, issue_count, issues,
-                 recommended_next_tools, generated_at, workspace_id, drawing_id,
-                 conversation_id, thread_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            stable_id("report", report.get("generated_at"), report.get("issue_count"), "vlm"),
-            int(bool(report.get("passed"))),
-            report.get("score"),
-            report.get("issue_count"),
-            json_text(report.get("issues", [])),
-            json_text(report.get("recommended_next_tools", [])),
-            report.get("generated_at"),
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        ))
-
-
 def _mark_findings(database: CADDatabase,
                    finding_ids: Iterable[str],
                    status: str) -> None:
@@ -2655,6 +2632,7 @@ def promote_vlm_finding_to_validation_issue(finding_ids: Optional[List[str]] = N
             data={"promoted_issues": []},
             next_tools=["get_vlm_findings", "submit_vlm_review"],
         )
+    scan = db.get_scan_state()
     existing = latest_validation_report(db) or {
         "passed": True,
         "score": 100.0,
@@ -2688,7 +2666,11 @@ def promote_vlm_finding_to_validation_issue(finding_ids: Optional[List[str]] = N
         "recommended_next_tools": recommended,
         "generated_at": now_iso(),
     }
-    _store_validation_report(db, report)
+    if not store_validation_report(db, report, expected_scan=scan):
+        return error_result(
+            "A complete, unchanged scan is required before promoting findings.",
+            next_tools=["scan_all_entities", "validate_geometry"],
+        )
     _mark_findings(db, [finding["finding_id"] for finding in findings], "promoted")
     return ok_result(
         f"Promoted {len(promoted)} VLM finding(s) to validation issue(s).",

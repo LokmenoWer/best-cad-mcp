@@ -1,0 +1,7 @@
+include README.zh-CN.md requirements.txt server.json
+include docs/releases/v*.md docs/agent-architecture.md docs/validation-v1.10.0.md
+include scripts/benchmark_mcp.py scripts/benchmark_dimension_binding.py scripts/benchmark_grounding.py
+include scripts/verify_design_workflow.py scripts/verify_mcp_v2_stdio.py
+include docs/evidence/v1.10.0/*.json
+# The complete test fixtures include large DWGs. Run the suite from the Git checkout.
+prune tests

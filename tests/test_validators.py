@@ -100,3 +100,26 @@ def test_proposed_repair_plan_can_be_validated_and_dry_run(tmp_path):
     assert plan_validation["ok"] is True
     assert dry_run["ok"] is True
     assert dry_run["handles"] == ["Z1"]
+
+
+def test_repair_uses_native_closed_boolean_and_is_executable(tmp_path):
+    db = make_db(tmp_path)
+    db.upsert_entity("P1", "Polyline", "AcDbPolyline",
+                     geometry={"vertices": [[0, 0, 0], [1, 0, 0], [1, 1, 0]], "closed": False},
+                     bbox=(0, 0, 1, 1))
+    validate_geometry(checks=["unclosed_polylines"], database=db)
+    plan = propose_repair_plan([], database=db)["data"]["plan"]
+    assert dry_run_cad_plan(plan)["ok"]
+    assert plan["steps"][0]["args"] == {"handle": "P1", "closed": True}
+    assert plan["steps"][0]["postconditions"] == [{"type": "closed", "target": "P1", "value": True}]
+
+
+def test_missing_dimensions_are_manual_review_only(tmp_path, monkeypatch):
+    from src.cad_understanding import validators
+
+    db = make_db(tmp_path)
+    report = {"issues": [{"issue_id": "I1", "issue_type": "missing_dimensions", "handles": ["A1"]}]}
+    monkeypatch.setattr(validators, "latest_validation_report", lambda _: report)
+    plan = propose_repair_plan([], database=db)["data"]["plan"]
+    assert not plan["steps"] and not plan["dry_run_available"]
+    assert plan["alternatives"][0]["option"] == "manual_review"

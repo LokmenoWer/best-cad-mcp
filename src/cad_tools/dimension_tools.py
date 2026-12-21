@@ -1,8 +1,10 @@
 """CAD MCP Tools — Dimensioning: linear, aligned, angular, radial, diametric, ordinate."""
 import math
 from typing import Any, Optional, List, Tuple
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller, to_variant_point
 from src.cad_database import get_database
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import (
     format_error,
     format_success,
@@ -84,9 +86,8 @@ def add_linear_dimension(x1: float, y1: float, x2: float, y2: float,
         z1, z2, text_z: Z坐标
         layer: 图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_linear(
         (x1, y1, z1), (x2, y2, z2), (text_x, text_y, text_z))
     handle, error = _extract_handle_or_error(dim, "Add linear dimension")
@@ -110,9 +111,8 @@ def add_rotated_dimension(x1: float, y1: float, x2: float, y2: float,
         rotation: 标注旋转角度（度）
         layer:    图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_rotated(
         (x1, y1, 0), (x2, y2, 0), (text_x, text_y, 0), rotation)
     handle, error = _extract_handle_or_error(dim, "Add rotated dimension")
@@ -140,9 +140,8 @@ def add_angular_dimension(center_x: float, center_y: float,
         text_x, text_y: 标注文字位置
         layer:   图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_angular(
         (center_x, center_y, 0), (x1, y1, 0), (x2, y2, 0), (text_x, text_y, 0))
     handle, error = _extract_handle_or_error(dim, "Add angular dimension")
@@ -163,9 +162,8 @@ def add_radial_dimension(center_x: float, center_y: float,
         leader_length:      引线长度（0=自动）
         layer:              图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_radial(
         (center_x, center_y, 0), (chord_x, chord_y, 0), leader_length)
     handle, error = _extract_handle_or_error(dim, "Add radial dimension")
@@ -189,9 +187,8 @@ def add_diametric_dimension(chord1_x: float, chord1_y: float,
         leader_length:      引线长度
         layer:              图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_diametric(
         (chord1_x, chord1_y, 0), (chord2_x, chord2_y, 0), leader_length)
     handle, error = _extract_handle_or_error(dim, "Add diametric dimension")
@@ -215,9 +212,8 @@ def add_ordinate_dimension(x: float, y: float,
         use_x_axis:     True=标注X坐标, False=标注Y坐标
         layer:          图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_ordinate(
         (x, y, 0), (leader_end_x, leader_end_y, 0), use_x_axis)
     handle, error = _extract_handle_or_error(dim, "Add ordinate dimension")
@@ -252,7 +248,7 @@ def copy_dimension_style(source_name: str, new_name: str,
                          linear_scale_factor: Optional[float] = None) -> str:
     """复制标注样式并显式回写、回读 LinearScaleFactor/DIMLFAC。"""
     r = ctrl.copy_dim_style(source_name, new_name, linear_scale_factor=linear_scale_factor)
-    return r["message"]
+    return _controller_message(r)
 
 
 def set_current_dimension_style(name: str,
@@ -263,7 +259,7 @@ def set_current_dimension_style(name: str,
         name: 标注样式名称
     """
     r = ctrl.set_current_dim_style(name, linear_scale_factor=linear_scale_factor)
-    return r["message"]
+    return _controller_message(r)
 
 
 def add_qdim(entity_handles: List[str],
@@ -283,9 +279,8 @@ def add_qdim(entity_handles: List[str],
     """
     if not entity_handles:
         return "错误: 至少需要一个实体"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     type_map = {
         "continuous": "C", "staggered": "S", "baseline": "B",
         "ordinate": "O", "radius": "R", "diameter": "D", "datum": "P"
@@ -317,9 +312,8 @@ def add_baseline_dimension(x: float, y: float, z: float = 0.0,
         x, y, z: 下一个标注的第二个测量点
         layer:   图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         point = ",".join((
             _lisp_number(x, "x"),
@@ -344,9 +338,8 @@ def add_continue_dimension(x: float, y: float, z: float = 0.0,
         x, y, z: 下一个标注的第二个测量点
         layer:   图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         point = ",".join((
             _lisp_number(x, "x"),
@@ -376,9 +369,8 @@ def draw_wipeout(p1_x: float, p1_y: float, p2_x: float, p2_y: float,
         p4_x,p4_y: 第四个顶点（可选）
         layer:     图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     if p3_x is None or p3_y is None:
         return "错误: draw_wipeout 至少需要 3 个顶点；两个点不能定义有效遮罩区域"
     points = [(p1_x, p1_y), (p2_x, p2_y), (p3_x, p3_y)]
@@ -411,9 +403,8 @@ def add_arc_dimension(center_x: float, center_y: float,
         text_x, text_y:     标注文字位置
         layer:              图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_arc(
         (center_x, center_y, 0),
         (start_x, start_y, 0),
@@ -441,9 +432,8 @@ def add_3point_angular_dimension(vertex_x: float, vertex_y: float,
         text_x, text_y:     标注文字位置
         layer:              图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     dim = ctrl.add_dimension_3point_angular(
         (vertex_x, vertex_y, 0),
         (ref1_x, ref1_y, 0),
@@ -467,6 +457,9 @@ def set_dimension_text_override(handle: str, text: str) -> str:
         return f"错误: 未找到标注实体 {handle}"
     try:
         ent.TextOverride = text
+        ctrl._record_write()
+        if ent.TextOverride != text:
+            return format_error("Dimension text override did not match native readback.")
         return format_success(
             f"已{'设置' if text else '移除'}标注文字覆盖: '{text}'" if text else "已恢复自动测量值",
             handle=handle)
@@ -488,8 +481,15 @@ def set_dimension_text_position(
         # acMoveTextNoLeader=2 prevents AutoCAD from snapping the text back to
         # the dimension-line midpoint when TextPosition is updated.
         ent.TextMovement = 2
+        ctrl._record_write()
         ent.TextPosition = to_variant_point(text_x, text_y, text_z)
         ent.Update()
+        actual = tuple(ent.TextPosition)
+        if len(actual) != 3 or not all(
+            math.isclose(value, expected, abs_tol=1e-6, rel_tol=0)
+            for value, expected in zip(actual, (text_x, text_y, text_z))
+        ):
+            return format_error("Dimension text position did not match native readback.")
         return format_success(
             "已移动标注文字",
             handle=handle,

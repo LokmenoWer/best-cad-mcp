@@ -3,6 +3,7 @@ from typing import Optional, List, Dict
 import json
 from src.cad_controller import get_controller
 from src.cad_database import get_database
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import format_success, com_get as _com_get
 
 ctrl = get_controller()
@@ -30,9 +31,8 @@ def insert_block_with_attributes(block_name: str, x: float, y: float,
         attributes: 属性标签-值对列表 [{"tag": "标签", "value": "值"}, ...]
         layer:      图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     blk_ref = ctrl.insert_block_with_attributes(
         block_name, x, y, z, x_scale, y_scale, z_scale, rotation, attributes)
     if layer:

@@ -4,135 +4,36 @@
 
 [![PyPI](https://img.shields.io/pypi/v/best-cad-mcp?color=3775A9)](https://pypi.org/project/best-cad-mcp/)
 [![Python](https://img.shields.io/pypi/pyversions/best-cad-mcp)](https://pypi.org/project/best-cad-mcp/)
-![Platform](https://img.shields.io/badge/platform-Windows-0078D4)
-[![License](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/LokmenoWer/best-cad-mcp/blob/master/LICENSE)
+![Windows](https://img.shields.io/badge/platform-Windows-0078D4)
+[![MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/LokmenoWer/best-cad-mcp/blob/master/LICENSE)
 
-**A local MCP server that helps an agent work carefully with real AutoCAD drawings.**
+**Give your agent a drawing to inspect, a change to preview and a result it can measure in AutoCAD.**
 
-Drawing a line through COM is easy. The awkward part starts after that: which
-entity did the agent actually select, did a dimension come from AutoCAD or from
-a guess, and did a failed step get saved anyway?
+[简体中文](README.zh-CN.md) · [Install](#install) · [Try the flange](#try-the-flange) · [Example drawings](#example-drawings) · [Test results](docs/validation-v1.10.0.md) · [Upgrade guide](docs/releases/v1.10.0.md)
 
-best-cad-mcp exists to keep those questions answerable. It gives the agent real
-handles, guarded multi-step plans, drawing-scoped validation, and visual exports
-that can be checked before a DWG is called finished.
+> Enlarge the eight mounting holes from Ø9 to Ø10. Keep their centers fixed. Leave the rim, hub and bore alone.
 
-[简体中文](README.zh-CN.md) · [Install](#install) · [See real drawings](#see-what-it-makes) · [How it works](#how-a-drawing-session-works) · [Safety](#use-it-safely)
+In AutoCAD 2020, this request took **eight edits**. The server matched each hole to its native handle and scaled it about its own center. We saved the DWG, reopened it and measured every circle. All eleven handles survived. Asking for the same design again produced **zero edits**. [Inspect the recorded run](docs/evidence/v1.10.0/autocad.json).
 
-![Flange-coupling assembly generated in real AutoCAD through MCP](docs/images/live-flange-coupling-demo.png)
+![A3 AutoCAD assembly with a half section, end view, exploded view and parts table](docs/images/live-flange-coupling-demo.png)
 
-*This assembly came from a real AutoCAD session: 19 guarded phases, 163 CADPlan
-steps, 91 model-space entities, and zero geometry issues in the final scan. The
-client was deterministic, not a one-shot LLM demo. Here are the
-[A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf)
-and the [full run report](examples/live-flange-coupling-demo/verification-report.json).*
-
-## Why work this way?
-
-An agent should not have to identify a circle by saying “the one near the upper
-left.” It should be able to scan the drawing, get a handle, inspect that handle,
-and edit exactly that object.
-
-It also should not improvise a 40-step edit and save the result after step 12
-fails. A CADPlan can be validated and dry-run first. Execution is explicit,
-fail-fast, and followed by a fresh scan.
-
-Finally, a green result should mean something. Dimensions retain native AutoCAD
-measurements, validation belongs to one normalized document path, PDF output is
-checked after it reaches disk, and a missing PNG is not dressed up as a
-successful visual export.
-
-AutoCAD remains the source of truth. SQLite lives outside the drawing and stores
-scan results, semantic objects, constraints, and review history. No hidden
-helper layers or little bits of agent memory are drawn into the DWG.
-
-## See what it makes
-
-These are files produced through local MCP clients and real AutoCAD, not
-hand-drawn illustrations of what the output might look like.
-
-- **Bearing housing, three views** — 90 steps, 81 entities, dimensions, hatches,
-  and zero geometry issues. Open the [AutoCAD PNG](docs/images/readme-cad-real.png),
-  the [DWG](docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg), or
-  the [CADPlan](docs/artifacts/readme-real-cad/cadplan.json).
-- **Flange-coupling assembly** — half-section, end view, exploded schematic,
-  eight-item BOM, and matching leaders. Open the [drawing image](docs/images/live-flange-coupling-demo.png),
-  [DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF),
-  or [reproduction guide](examples/live-flange-coupling-demo/README.md).
-- **A4 flanged-hub detail** — eight phases and 46 steps on a landscape A4 sheet.
-  The exported page measured 297.039 × 209.903 mm. Open the [drawing image](docs/images/a4-flanged-hub-detail.png),
-  [A4 PDF](examples/a4-mechanical-detail/a4-flanged-hub-detail-showcase.pdf),
-  or [reproduction guide](examples/a4-mechanical-detail/README.md).
-
-The demos are marked `DEMO - NOT FOR MANUFACTURE`. They show the workflow and
-its checks; they do not claim formal ISO, GB, ASME, or other standards approval.
-
-### A useful VLM result includes “not sure”
-
-On the A4 drawing, the model submitted five visual findings. Four resolved to
-real handles. The fifth was a four-hole pattern whose claimed handles disagreed
-with the geometry candidate, so it stayed ambiguous instead of being forced
-into the semantic graph.
-
-That is the behavior we want: a confident answer when the evidence agrees, and
-an honest loose end when it does not.
-
-You can inspect the [numbered overlay](docs/images/a4-flanged-hub-detail-vlm-overlay.png),
-the [raw observation](examples/a4-mechanical-detail/vlm-review-observed.json),
-and the [grounding and fusion report](examples/a4-mechanical-detail/vlm-verification.json).
-The review itself does not modify the DWG.
+*An earlier, larger assembly example, built in 19 phases with 163 CADPlan steps. [Open the A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf) · [Read the run report](examples/live-flange-coupling-demo/verification-report.json)*
 
 ## Install
 
-You need Windows, Python 3.11+, a licensed AutoCAD (2020+ is recommended), and
-an MCP client. AutoCAD and the MCP server must run as the same Windows user.
+Use a Windows PC with Python 3.11+, a licensed desktop AutoCAD installation with COM support and an MCP client. Start AutoCAD under the same Windows account as the server and wait until it is idle.
 
 ```powershell
 python -m pip install --upgrade best-cad-mcp
-```
-
-For PNG overlays and visual review helpers, install the visual extra:
-
-```powershell
-python -m pip install --upgrade "best-cad-mcp[visual]"
-```
-
-For block-aware union area calculations, add the geometry extra:
-
-```powershell
-python -m pip install --upgrade "best-cad-mcp[geometry]"
-```
-
-Start AutoCAD and wait for it to become idle. For AutoCAD 2020 automation,
-`acad.exe /Automation` gives the most reliable COM registration. Then run:
-
-```powershell
 cad-mcp-doctor --check-autocad
 ```
 
-If the preflight is green, point your MCP client at `cad-mcp`.
+Install `"best-cad-mcp[geometry,visual]"` for block-aware area calculations and raster review helpers. The server uses local stdio. The client supplies the agent and any vision model used for image review.
 
-### Codex
+Choose an existing, writable CAD project folder. Replace `C:\CAD\Demo` below with its path. Restart your MCP client after changing the configuration.
 
-```toml
-[mcp_servers.best-cad-mcp]
-command = "cad-mcp"
-cwd = 'C:\CAD\your-project'
-enabled = true
-startup_timeout_sec = 30
-tool_timeout_sec = 120
-default_tools_approval_mode = "writes"
-
-[mcp_servers.best-cad-mcp.env]
-CAD_MCP_TOOL_PROFILE = "core"
-CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\your-project'
-```
-
-Restart Codex after editing its configuration and inspect the server with
-`/mcp`. `CAD_MCP_WORKSPACE_ROOT` belongs to the CAD project, not to this source
-repository.
-
-### JSON-configured clients
+<details open>
+<summary>JSON client configuration</summary>
 
 ```json
 {
@@ -140,203 +41,143 @@ repository.
     "best-cad-mcp": {
       "command": "cad-mcp",
       "env": {
-        "CAD_MCP_TOOL_PROFILE": "core",
-        "CAD_MCP_WORKSPACE_ROOT": "C:\\CAD\\your-project"
+        "CAD_MCP_TOOL_PROFILE": "agent",
+        "CAD_MCP_WORKSPACE_ROOT": "C:\\CAD\\Demo"
       }
     }
   }
 }
 ```
 
+</details>
+
 <details>
-<summary>Prefer to run from source?</summary>
+<summary>Codex configuration in config.toml</summary>
 
-```powershell
-git clone https://github.com/LokmenoWer/best-cad-mcp.git
-cd best-cad-mcp
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e ".[dev,visual,geometry]"
-.\.venv\Scripts\python.exe -m src.doctor --check-autocad
+```toml
+[mcp_servers.best-cad-mcp]
+command = "cad-mcp"
+cwd = 'C:\CAD\Demo'
+startup_timeout_sec = 30
+tool_timeout_sec = 120
+
+[mcp_servers.best-cad-mcp.env]
+CAD_MCP_TOOL_PROFILE = "agent"
+CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 ```
-
-In source mode, start the server from the repository with `python -m src.server`.
-Keep `CAD_MCP_WORKSPACE_ROOT` pointed at the separate CAD project being indexed.
 
 </details>
 
-## How a drawing session works
+For the first session, try a read-only request.
 
-A useful first request is simply:
+> Confirm the active drawing, units and selection. Scan model space and identify any duplicate geometry or uncertain dimension bindings. Show the handles and explain your evidence. Leave the file unchanged.
 
-> Scan the active drawing. Do not edit anything yet. Show duplicate geometry and
-> any dimensions you could not bind confidently.
+## Try the flange
 
-Behind the scenes, a normal session looks like this:
+Start with an empty millimetre drawing in model space. The following request is for `compile_cad_workflow` **after** a complete `scan_all_entities`. All distances are in drawing units. The first hole starts 22.5° counterclockwise from the positive X axis.
 
-1. **Check the runtime.** `check_runtime_environment(check_autocad=true)` should
-   pass before live work.
-2. **Scan before reasoning.** `scan_all_entities` reads the active DWG into the
-   current document scope. Use full topology only when primitive relations need it.
-3. **Inspect important targets.** CAD-IR, summaries, semantic detection,
-   `explain_entity`, and dimension binding turn a pile of entities into something
-   the agent can discuss.
-4. **Plan multi-step edits.** `validate_cad_plan` and `dry_run_cad_plan` happen
-   before `execute_cad_plan(..., allow_modify=true, transactional=true)`.
-5. **Read the result again.** Rescan, validate, export a clean view or PDF, and
-   save only when the operator actually wants to keep the changes.
-
-For a one-off edit, a full plan may be unnecessary. Explain the handle, make the
-precise handle-based edit, and read that handle back.
-
-## What is in the toolbox?
-
-The server covers the ordinary drafting surface: 2D and 3D geometry, layers,
-blocks, attributes, hatches, text, dimensions, leaders, tables, layouts, and
-PDF/DXF/DWF/image export.
-
-On top of that, it adds the pieces that make agent work easier to supervise:
-
-- handle-based edits and property readback;
-- CAD-IR, semantic graphs, geometric constraints, and repair proposals;
-- CADPlan variables, dependencies, captured handles, postconditions, and rollback
-  attempts;
-- clean raster exports, adaptive overlays, tile crops, and pixel/world mapping;
-- one-image tracing through `ImageDrawingSpec`, calibration, and fidelity checks;
-- block expansion and overlap-aware effective area quantities.
-
-### The v1.9.1 fixes, in plain language
-
-A few fixes are worth knowing about because they affect how much you can trust
-a result:
-
-- A numeric entity handle is never used as a missing dimension measurement.
-- A 1:2 drawing keeps its native measurement and DIMLFAC evidence, including
-  text overrides such as repeated-hole labels.
-- Validation refuses to mix the active DWG with another drawing's old scan.
-- PDF export checks the actual page for size, clipping, margins, and optional
-  required text. AutoCAD 2020's window and custom-scale APIs are read back and
-  the previous plot settings are restored.
-- A failed CADPlan is an MCP error, not a successful call with bad news hidden
-  inside. Temporary COM busy errors get one delayed retry on the failed step.
-- View exports say `ready`, `degraded`, or `failed`, with separate CAD export,
-  rasterization, overlay, and mapping stages. Stale raster files are not fresh
-  visual evidence.
-- Tables return real row heights, bounds, and collisions; multileaders and
-  explicit/ByLayer lineweights have native readback; documents can be listed,
-  locked-checked, and closed by full path.
-
-The [v1.9.1 release notes](docs/releases/v1.9.1.md) have the complete list.
-
-### Tool profiles
-
-Start with `core`. It is the server default and covers normal guarded workflows
-without presenting every specialized and compatibility tool at once.
-
-| Profile | Tools | When to use it |
-| --- | ---: | --- |
-| `lean` | 120 | Common drawing and inspection tasks with a smaller tool surface |
-| `core` | 217 | The default for normal, guarded CAD work |
-| `full` | 328 | Specialized and legacy operations; opt in explicitly |
-
-Set `CAD_MCP_TOOL_PROFILE=lean|core|full`. For finer control, use
-`CAD_MCP_TOOLS_INCLUDE` and `CAD_MCP_TOOLS_EXCLUDE`.
-
-## Use it safely
-
-This is beta software. Use a copy of an important drawing and keep a person in
-the loop for save, close, deletion, raw commands, and plan execution.
-
-A few limits are worth remembering:
-
-- Rollback uses AutoCAD undo marks and is best-effort. It is not a backup system.
-- Dimension binding can remain ambiguous or unbound. Those cases stay `unknown`;
-  they are not counted as satisfied or silently “repaired.”
-- Plan/top model-space views are the strongest visual-grounding case. Twist is
-  reported, non-plan views use an approximation, and complex paper-space
-  viewports can reduce mapping confidence.
-- SVG fallback output is useful for a person, but it is not a VLM-ready raster.
-  Check the export stages and `visual_evidence_generated`.
-- `required_text` needs extractable PDF text. SHX text may be plotted as vectors;
-  use a TrueType style when that check matters.
-- Large scans are bounded and can be truncated. Full topology costs more than
-  summary topology on large drawings.
-- Image tracing needs an agent-side VLM and reliable dimensional calibration.
-  The server does not call a model provider behind your back.
-
-The server writes its database to
-`<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/workspace.db`. Logs, visual exports, and image
-trace assets are written relative to the server working directory. AutoCAD is
-still authoritative; rescan after changes made outside the server.
-
-## When something goes wrong
-
-**AutoCAD is open, but the server cannot connect.** Run
-`cad-mcp-doctor --check-autocad`. Check the Windows account and privilege level,
-and use `/Automation` with AutoCAD 2020.
-
-**Validation reports `drawing_scope_mismatch`.** Activate the intended DWG and
-run `scan_all_entities(clear_db=true)` again. The scan and the active full path
-must describe the same document.
-
-**The PDF is clipped or the title text is missing.** Regenerate after annotation
-edits, check paper/orientation and plot-window coordinates, and use TrueType for
-text that must be extracted from the PDF.
-
-**The view export produced only SVG or reports a failed stage.** Inspect
-`data.stages` and `snapshot.visual_evidence_generated`. Install `[visual]` for
-raster overlays; on Windows, WMF conversion can use the native GDI+ path.
-
-**A plan stopped because AutoCAD was busy.** Close modal prompts, wait for idle,
-and inspect `com_retry` plus `rollback_status` before trying again. The executor
-does not blindly repeat the whole batch.
-
-**`cad-mcp.exe` is locked during an upgrade.** Use `list_open_documents`,
-`close_drawing(filepath=...)`, and `get_drawing_lock_status` to find the owner.
-`scripts/upgrade_cad_mcp.ps1` wraps stop, release-wait, hash-checked install,
-backup, and restart into one script.
-
-For machine-readable diagnostics:
-
-```powershell
-cad-mcp-doctor --json
+```json
+{
+  "spec": {
+    "kind": "flange",
+    "center": [100, 80],
+    "layer": "M-FLANGE",
+    "outer_diameter": 116,
+    "hub_diameter": 54,
+    "bore_diameter": 40,
+    "pitch_diameter": 84,
+    "count": 8,
+    "hole_diameter": 9,
+    "start_angle": 22.5
+  }
+}
 ```
 
-## Development
+| Task | What the agent does | Expected result |
+| --- | --- | --- |
+| Create | Inspect `result.data.plan`, call `validate_cad_plan`, then `dry_run_cad_plan` | Eleven circles and their final geometry checks |
+| Execute | Send the approved plan to `execute_cad_plan` with `allow_modify=true` and a fresh `request_id` | Keep the returned `bindings` and `binding_id` together |
+| Repeat | Compile the original spec against the updated scan | `status="satisfied"`, `plan=null` |
+| Resize | Change `hole_diameter` to `10` and pass both saved binding fields beside `spec` | Eight scales, three features in `changes.keep` |
+| Verify | Review and execute the delta, read back native properties, validate and save when authorized | Ø10 holes on the original 84 mm pitch circle |
+
+The compiler supports `ring`, `bolt_circle`, `hole_grid` and `flange` in the world XY plane at zero elevation. These produce editable circles. A missing scan, uncertain match, occupied target or changed revision can block a plan. Inspect the drawing and compile again. Saving can change the drawing revision. After saving or reopening, rescan and compile the last known design to refresh the binding pair before another edit. Use `mode="create"` only for a known empty area because it skips matching.
+
+For other geometry, compose a CADPlan with named outputs, dependencies and native checks. Try `get_tool_help(tool_name="cadplan.draw_circle")` for the exact arguments. The [architecture notes](docs/agent-architecture.md) explain how the client chooses a goal, how the server finds the next prerequisite and how to recover after an interrupted edit.
+
+## Example drawings
+
+These examples were produced with deterministic MCP clients and desktop AutoCAD. They illustrate drawing and verification techniques. Engineering approval is required before manufacturing.
+
+| Drawing | What to inspect | Files |
+| --- | --- | --- |
+| Flange coupling | Section, end view, exploded layout, eight-item parts list and leaders | [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf) · [DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF) · [Reproduce](examples/live-flange-coupling-demo/README.md) |
+| Bearing housing | Three views, native dimensions, hatching and hidden lines in 90 steps | [Preview](docs/images/readme-cad-real.png) · [DWG](docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg) · [CADPlan](docs/artifacts/readme-real-cad/cadplan.json) |
+| Flanged hub | A4 landscape plot measured at 297.039 × 209.903 mm | [Preview](docs/images/a4-flanged-hub-detail.png) · [PDF](examples/a4-mechanical-detail/a4-flanged-hub-detail-showcase.pdf) · [Reproduce](examples/a4-mechanical-detail/README.md) |
+
+In the A4 visual review, four observations mapped to native handles. The proposed four-hole pattern disagreed with the geometric evidence and remained ambiguous. Compare the [numbered overlay](docs/images/a4-flanged-hub-detail-vlm-overlay.png), [model observations](examples/a4-mechanical-detail/vlm-review-observed.json) and [matching report](examples/a4-mechanical-detail/vlm-verification.json).
+
+## Choose a tool profile
+
+Set `CAD_MCP_TOOL_PROFILE` before startup. The example configuration selects `agent`.
+
+| Profile | Tools | Best use |
+| --- | ---: | --- |
+| `agent` | 60 | Small tool list for inspection, drawing, planning and checks |
+| `lean` | 122 | Frequent drafting and review work |
+| `core` | 219 | Default when the variable is unset |
+| `full` | 330 | Specialist and legacy operations |
+
+`recommend_cad_tools` accepts English and Chinese. Check `structuredContent.route` for the next action. `CAD_MCP_TOOLS_INCLUDE` and `CAD_MCP_TOOLS_EXCLUDE` adjust discovery. Explicit exclusions also block those operations inside plans. A profile is a discovery setting. Grant write access only to trusted clients.
+
+## Working with real drawings
+
+- **Keep a copy.** Confirm the active path, space and units with the operator's intent. Review the exact handles before a destructive edit. A dry run validates arguments and dependencies without simulating AutoCAD.
+- **Check the result.** Inspect MCP `isError`. Plans can check native properties before and after edits and protect specified properties in `preserve`. The default final validation compares new high or critical findings with the baseline. Review lower severity issues separately.
+- **Recover from a timeout.** Look up `get_cad_plan_run` using the original request ID in the same drawing and thread. Check pending steps and inspect the DWG. An undo request is best effort. Verify restoration before continuing. Never replay an uncertain write blindly.
+- **Read large drawings in pages.** Continue a scan with `scan_id` and `offset=next_offset` until complete. `build_drawing_ir` defaults to an overview and up to 50 entities. Filter by layer, handles or bounding box. Use `export_drawing_ir` for a JSON file and check its manifest. The default plan verification scan covers up to 100,000 entities.
+- **Refresh after outside edits.** AutoCAD holds the live geometry. The server stores a local index, execution receipts and review state in `<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/workspace.db`. Keep the cache, logs and exports private. Back up an existing cache before upgrading.
+
+<details>
+<summary>Troubleshooting</summary>
+
+| Symptom | First check |
+| --- | --- |
+| AutoCAD is open but disconnected | Run `cad-mcp-doctor --check-autocad --json`. Close modal dialogs and check the Windows account. AutoCAD 2020 also supports starting with `acad.exe /Automation`. |
+| Handles or dimensions disagree | Check the full drawing path. Complete a new scan and inspect unresolved bindings before editing. |
+| A PDF is clipped or text is missing | Regenerate after annotation changes. Check window, paper size and orientation. Use a TrueType style for extractable text. |
+| A view only returned SVG | Check `data.stages` and `visual_evidence_generated`. Install the visual extra for raster helpers. Plan views give the most reliable pixel mapping. |
+| The executable is locked during an upgrade | Stop the relevant client process. See the [Windows upgrade helper](scripts/upgrade_cad_mcp.ps1) for backup and restart options. |
+
+</details>
+
+## Develop and verify
 
 ```powershell
 git clone https://github.com/LokmenoWer/best-cad-mcp.git
 cd best-cad-mcp
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev,visual,geometry]"
+python -m pip install -e ".[dev,geometry,visual]"
+python -m ruff check src tests scripts prompts
 python -m pytest -q -m "not autocad_com"
+python scripts/verify_mcp_v2_stdio.py --profile agent
+python scripts/benchmark_mcp.py --verify
 ```
 
-The opt-in live suite creates isolated test drawings and closes them. It does
-not use a production DWG:
+To exercise real AutoCAD, use an idle session with a millimetre template. Choose a **new** output directory. The first command leaves two test DWGs and a JSON report. It deliberately tests a rejected edit and verifies the undo on its own drawing.
 
 ```powershell
+python scripts/verify_design_workflow.py --output-dir .\build\flange-check
 $env:CAD_MCP_RUN_LIVE = "1"
-python -m pytest -q -p no:faulthandler tests/test_p0_autocad_live.py tests/test_block_expansion_live.py
+python -m pytest -q -m autocad_com tests/test_p0_autocad_live.py tests/test_block_expansion_live.py
 Remove-Item Env:CAD_MCP_RUN_LIVE
 ```
 
-That run checks native 1:2 dimensions and binding, document scope, lineweights,
-table layout and collisions, multileaders, fit and fixed-window A4 PDFs,
-required title text, and raster/overlay alignment.
-
-Contributions are welcome. Keep changes scoped, add a regression for behavior
-changes, and preserve the basic rhythm: scan, plan, validate, execute, verify.
-For agent comparisons, use the [agent loop experiment guide](docs/agent-benchmark.md)
-and record real runs rather than treating synthetic grounding tests as model
-benchmarks.
+The [validation report](docs/validation-v1.10.0.md) includes measurements, controls and limits. Use the [agent experiment guide](docs/agent-benchmark.md) to evaluate whole agent sessions.
 
 ## Acknowledgements and license
 
-The model-private annotation and pointer-style CAD context design was informed
-by the public [Pointer-CAD](https://github.com/Snitro/Pointer-CAD) project and
-paper. No Pointer-CAD source code is copied here.
+[Pointer-CAD](https://github.com/Snitro/Pointer-CAD) informed the design of private annotations and pointer-based drawing context. This repository contains no copied Pointer-CAD source.
 
-MIT. See [LICENSE](LICENSE).
+[MIT license](LICENSE).

@@ -6,13 +6,13 @@ from src.cad_understanding.plan import DANGEROUS_OPS, SAFE_PLAN_OPS
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_PROFILE_COUNTS = {"lean": 120, "core": 217, "full": 328}
+EXPECTED_PROFILE_COUNTS = {"agent": 60, "lean": 122, "core": 219, "full": 330}
 
 
 def _readme_profile_counts(path: Path) -> dict:
     text = path.read_text(encoding="utf-8")
     counts = {}
-    for profile in ("lean", "core", "full"):
+    for profile in EXPECTED_PROFILE_COUNTS:
         match = re.search(rf"\| `{profile}` \| (\d+) \|", text)
         assert match, f"{path.name} is missing the {profile} tool count"
         counts[profile] = int(match.group(1))
@@ -27,14 +27,16 @@ def test_registered_tool_profiles_match_both_readmes():
 
     assert core_hidden <= names
     assert lean_hidden <= names
+    assert server.AGENT_TOOLS <= names - core_hidden
     counts = {
+        "agent": len(server.AGENT_TOOLS),
         "full": len(names),
         "core": len(names - core_hidden),
         "lean": len(names - lean_hidden),
     }
 
     assert counts == EXPECTED_PROFILE_COUNTS
-    assert "Registers 328 tools" in (ROOT / "src" / "server.py").read_text(encoding="utf-8")
+    assert "Registers 330 tools" in (ROOT / "src" / "server.py").read_text(encoding="utf-8")
     assert _readme_profile_counts(ROOT / "README.md") == EXPECTED_PROFILE_COUNTS
     assert _readme_profile_counts(ROOT / "README.zh-CN.md") == EXPECTED_PROFILE_COUNTS
     assert "send_command" in names

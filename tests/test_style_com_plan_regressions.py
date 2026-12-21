@@ -162,7 +162,7 @@ def busy_plan():
     }
 
 
-def test_plan_retries_temporary_busy_exactly_once_with_delay(monkeypatch):
+def test_plan_never_replays_a_write_after_an_ambiguous_busy_error(monkeypatch):
     calls = []
     sleeps = []
 
@@ -173,17 +173,18 @@ def test_plan_retries_temporary_busy_exactly_once_with_delay(monkeypatch):
         return "Created line handle: L1"
 
     monkeypatch.setattr(plan_module, "_tool_dispatch", lambda: {"draw_line": sometimes_busy})
-    monkeypatch.setattr(plan_module.time, "sleep", sleeps.append)
+    monkeypatch.setattr("time.sleep", sleeps.append)
 
     result = plan_module.execute_cad_plan(
         busy_plan(), allow_modify=True, transactional=False, validate_after_plan=False
     )
 
-    assert result["ok"] is True
-    assert len(calls) == 2
-    assert sleeps == [0.5]
-    assert result["data"]["results"][0]["com_retry"]["attempt_count"] == 2
-    assert result["data"]["results"][0]["com_retry"]["retried"] is True
+    assert result["ok"] is False
+    assert len(calls) == 1
+    assert sleeps == []
+    assert result["data"]["com_retry"]["attempt_count"] == 1
+    assert result["data"]["com_retry"]["retried"] is False
+    assert result["data"]["com_error"]["category"] == "temporarily_busy"
 
 
 def test_plan_does_not_retry_real_step_failure(monkeypatch):
@@ -195,7 +196,7 @@ def test_plan_does_not_retry_real_step_failure(monkeypatch):
         return {"ok": False, "message": "ordinary step failure"}
 
     monkeypatch.setattr(plan_module, "_tool_dispatch", lambda: {"draw_line": failing})
-    monkeypatch.setattr(plan_module.time, "sleep", sleeps.append)
+    monkeypatch.setattr("time.sleep", sleeps.append)
 
     result = plan_module.execute_cad_plan(
         busy_plan(), allow_modify=True, transactional=False, validate_after_plan=False

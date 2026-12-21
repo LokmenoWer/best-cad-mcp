@@ -3,29 +3,23 @@
 from __future__ import annotations
 
 import json
+from tempfile import NamedTemporaryFile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.cad_database import CADDatabase
+from src.operation_result import failure_message
 
 from .common import (
-    all_blocks,
-    all_entities,
-    all_layers,
-    all_topology_primitives,
-    all_topology_relations,
     bbox_dict,
     bbox_from_row,
-    bbox_union,
     clean_row,
-    current_scope,
     decode_json,
     ensure_understanding_schema,
     get_db,
-    latest_validation_report,
     now_iso,
-    topology_summary,
 )
+from .ir_query import IRReader, entity_predicate
 from .ir import (
     BlockIR,
     CAD_IR_SCHEMA_VERSION,
@@ -51,24 +45,28 @@ IR_SECTIONS = [
     "quality",
 ]
 DEFAULT_ENTITY_LIMIT = 1000
+AGENT_ENTITY_LIMIT = 50
+AGENT_SECTIONS = ["overview", "entities"]
 MAX_ENTITY_LIMIT = 100000
 
 
 def _layer_ir(layer: Dict[str, Any], entity_counts: Dict[str, int]) -> Dict[str, Any]:
     name = str(layer.get("name") or "")
-    return to_dict(LayerIR(
-        name=name,
-        color=layer.get("color", 7),
-        linetype=str(layer.get("linetype") or "Continuous"),
-        lineweight=layer.get("lineweight", -1.0),
-        is_frozen=bool(layer.get("is_frozen", False)),
-        is_locked=bool(layer.get("is_locked", False)),
-        is_on=bool(layer.get("is_on", True)),
-        is_plottable=bool(layer.get("is_plottable", True)),
-        description=str(layer.get("description") or ""),
-        handle=str(layer.get("handle") or ""),
-        entity_count=int(entity_counts.get(name, 0)),
-    ))
+    return to_dict(
+        LayerIR(
+            name=name,
+            color=layer.get("color", 7),
+            linetype=str(layer.get("linetype") or "Continuous"),
+            lineweight=layer.get("lineweight", -1.0),
+            is_frozen=bool(layer.get("is_frozen", False)),
+            is_locked=bool(layer.get("is_locked", False)),
+            is_on=bool(layer.get("is_on", True)),
+            is_plottable=bool(layer.get("is_plottable", True)),
+            description=str(layer.get("description") or ""),
+            handle=str(layer.get("handle") or ""),
+            entity_count=int(entity_counts.get(name, 0)),
+        )
+    )
 
 
 def _implicit_layer_ir(name: str, entity_count: int) -> Dict[str, Any]:
@@ -81,56 +79,24 @@ def _block_ir(block: Dict[str, Any]) -> Dict[str, Any]:
         float(block.get("origin_y") or 0.0),
         float(block.get("origin_z") or 0.0),
     ]
-    return to_dict(BlockIR(
-        name=str(block.get("name") or ""),
-        entity_count=int(block.get("entity_count") or block.get("count") or 0),
-        is_layout=bool(block.get("is_layout", False)),
-        is_xref=bool(block.get("is_xref", False)),
-        origin=origin,
-        path=str(block.get("path") or ""),
-    ))
+    return to_dict(
+        BlockIR(
+            name=str(block.get("name") or ""),
+            entity_count=int(block.get("entity_count") or block.get("count") or 0),
+            is_layout=bool(block.get("is_layout", False)),
+            is_xref=bool(block.get("is_xref", False)),
+            origin=origin,
+            path=str(block.get("path") or ""),
+        )
+    )
 
 
-def _semantic_tags_by_handle(database: CADDatabase) -> Dict[str, List[str]]:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    tags: Dict[str, List[str]] = {}
-    with database._conn() as conn:
-        rows = conn.execute('''
-            SELECT object_type, entity_handles
-            FROM cad_semantic_objects
-            WHERE workspace_id = ? AND drawing_id = ?
-              AND conversation_id = ? AND thread_id = ?
-        ''', (
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        )).fetchall()
-    for row in rows:
-        handles = decode_json(row["entity_handles"], [])
-        for handle in handles if isinstance(handles, list) else []:
-            tags.setdefault(str(handle), [])
-            tag = str(row["object_type"] or "")
-            if tag and tag not in tags[str(handle)]:
-                tags[str(handle)].append(tag)
-    return tags
-
-
-def _read_semantic_objects(database: CADDatabase) -> List[Dict[str, Any]]:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    with database._conn() as conn:
-        rows = conn.execute('''
-            SELECT object_id, object_type, label, source, confidence,
-                   bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y,
-                   entity_handles, properties, created_at
-            FROM cad_semantic_objects
-            WHERE workspace_id = ? AND drawing_id = ?
-              AND conversation_id = ? AND thread_id = ?
-            ORDER BY object_type, label, object_id
-        ''', (
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        )).fetchall()
+def _read_semantic_objects(reader: IRReader) -> List[Dict[str, Any]]:
+    rows = reader.thread_rows(
+        "object_id, object_type, label, source, confidence, bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y, entity_handles, properties, created_at",
+        "cad_semantic_objects",
+        "object_type, label, object_id",
+    )
     objects = []
     for row in rows:
         item = clean_row(dict(row))
@@ -151,21 +117,12 @@ def _read_semantic_objects(database: CADDatabase) -> List[Dict[str, Any]]:
     return objects
 
 
-def _read_semantic_relations(database: CADDatabase) -> List[Dict[str, Any]]:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    with database._conn() as conn:
-        rows = conn.execute('''
-            SELECT relation_id, from_object_id, to_object_id, relation_type,
-                   confidence, evidence
-            FROM cad_semantic_relations
-            WHERE workspace_id = ? AND drawing_id = ?
-              AND conversation_id = ? AND thread_id = ?
-            ORDER BY relation_type, relation_id
-        ''', (
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        )).fetchall()
+def _read_semantic_relations(reader: IRReader) -> List[Dict[str, Any]]:
+    rows = reader.thread_rows(
+        "relation_id, from_object_id, to_object_id, relation_type, confidence, evidence",
+        "cad_semantic_relations",
+        "relation_type, relation_id",
+    )
     relations = []
     for row in rows:
         item = clean_row(dict(row))
@@ -174,22 +131,12 @@ def _read_semantic_relations(database: CADDatabase) -> List[Dict[str, Any]]:
     return relations
 
 
-def _read_constraints(database: CADDatabase) -> List[Dict[str, Any]]:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    with database._conn() as conn:
-        rows = conn.execute('''
-            SELECT constraint_id, constraint_type, source, target_handles,
-                   target_object_ids, value, actual, tolerance, unit,
-                   confidence, status, evidence, created_at
-            FROM cad_constraints
-            WHERE workspace_id = ? AND drawing_id = ?
-              AND conversation_id = ? AND thread_id = ?
-            ORDER BY constraint_type, constraint_id
-        ''', (
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        )).fetchall()
+def _read_constraints(reader: IRReader) -> List[Dict[str, Any]]:
+    rows = reader.thread_rows(
+        "constraint_id, constraint_type, source, target_handles, target_object_ids, value, actual, tolerance, unit, confidence, status, evidence, created_at",
+        "cad_constraints",
+        "constraint_type, constraint_id",
+    )
     constraints = []
     for row in rows:
         item = clean_row(dict(row))
@@ -200,22 +147,12 @@ def _read_constraints(database: CADDatabase) -> List[Dict[str, Any]]:
     return constraints
 
 
-def _read_views(database: CADDatabase) -> List[Dict[str, Any]]:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    with database._conn() as conn:
-        rows = conn.execute('''
-            SELECT snapshot_id, image_path, overlay_image_path,
-                   context_json_path, snapshot_data, created_at
-            FROM cad_view_snapshots
-            WHERE workspace_id = ? AND drawing_id = ?
-              AND conversation_id = ? AND thread_id = ?
-            ORDER BY created_at DESC
-            LIMIT 20
-        ''', (
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        )).fetchall()
+def _read_views(reader: IRReader) -> List[Dict[str, Any]]:
+    rows = reader.thread_rows(
+        "snapshot_id, image_path, overlay_image_path, context_json_path, snapshot_data, created_at",
+        "cad_view_snapshots",
+        "created_at DESC, snapshot_id",
+    )
     views = []
     for row in rows:
         item = clean_row(dict(row))
@@ -228,24 +165,12 @@ def _read_views(database: CADDatabase) -> List[Dict[str, Any]]:
     return views
 
 
-def _read_vlm_findings(database: CADDatabase) -> List[Dict[str, Any]]:
-    ensure_understanding_schema(database)
-    scope = current_scope(database)
-    with database._conn() as conn:
-        rows = conn.execute('''
-            SELECT finding_id, snapshot_id, source_model, prompt_version,
-                   issue_type, severity, status, confidence, overlay_id,
-                   pixel_bbox, world_bbox, claimed_handles, grounded_handles,
-                   grounding_candidates, evidence, raw_finding, created_at
-            FROM cad_vlm_findings
-            WHERE workspace_id = ? AND drawing_id = ?
-              AND conversation_id = ? AND thread_id = ?
-            ORDER BY created_at DESC, finding_id
-            LIMIT 200
-        ''', (
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        )).fetchall()
+def _read_vlm_findings(reader: IRReader) -> List[Dict[str, Any]]:
+    rows = reader.thread_rows(
+        "finding_id, snapshot_id, source_model, prompt_version, issue_type, severity, status, confidence, overlay_id, pixel_bbox, world_bbox, claimed_handles, grounded_handles, grounding_candidates, evidence, raw_finding, created_at",
+        "cad_vlm_findings",
+        "created_at DESC, finding_id",
+    )
     findings = []
     for row in rows:
         item = clean_row(dict(row))
@@ -264,29 +189,30 @@ def _read_vlm_findings(database: CADDatabase) -> List[Dict[str, Any]]:
     return findings
 
 
-def _maybe_rescan(rescan: bool) -> Optional[str]:
+def _maybe_rescan(rescan: bool, full: bool) -> Optional[str]:
     if not rescan:
         return None
     from src.cad_tools import query_tools
 
-    return query_tools.scan_all_entities(
+    result = query_tools.scan_all_entities(
         clear_db=True,
         max_entities=10000,
         clear_annotations=False,
         detail_level="standard",
         include_bounding_boxes=True,
         derive_topology=True,
-        topology_detail="full",
+        topology_detail="full" if full else "summary",
     )
+    if failure := failure_message(result):
+        raise ValueError(f"Rescan failed: {failure}")
+    return result
 
 
 def _normalize_sections(sections: Optional[Any]) -> Tuple[List[str], List[str]]:
     if sections is None:
         return list(IR_SECTIONS), []
     if isinstance(sections, str):
-        raw_sections = [
-            section.strip() for section in sections.replace(";", ",").split(",")
-        ]
+        raw_sections = [section.strip() for section in sections.replace(";", ",").split(",")]
     else:
         raw_sections = [str(section).strip() for section in sections]
 
@@ -316,33 +242,12 @@ def _normalize_sections(sections: Optional[Any]) -> Tuple[List[str], List[str]]:
             continue
         if key not in normalized:
             normalized.append(key)
-    warnings = [
-        f"Ignored unknown CAD-IR section(s): {', '.join(ignored)}."
-    ] if ignored else []
+    warnings = [f"Ignored unknown CAD-IR section(s): {', '.join(ignored)}."] if ignored else []
     return normalized, warnings
-
-
-def _normalize_entity_limit(entity_limit: Optional[int]) -> int:
-    if entity_limit is None:
-        return DEFAULT_ENTITY_LIMIT
-    try:
-        value = int(entity_limit)
-    except Exception:
-        return DEFAULT_ENTITY_LIMIT
-    return max(0, min(value, MAX_ENTITY_LIMIT))
 
 
 def _handle(entity: Dict[str, Any]) -> str:
     return str(entity.get("handle") or entity.get("native_handle") or "")
-
-
-def _count_by(items: Sequence[Dict[str, Any]], key: str,
-              default: str = "Unknown") -> Dict[str, int]:
-    counts: Dict[str, int] = {}
-    for item in items:
-        value = str(item.get(key) or default)
-        counts[value] = counts.get(value, 0) + 1
-    return dict(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])))
 
 
 def _counts_by_value(items: Sequence[Dict[str, Any]], key: str) -> Dict[str, int]:
@@ -353,9 +258,13 @@ def _counts_by_value(items: Sequence[Dict[str, Any]], key: str) -> Dict[str, int
     return dict(sorted(counts.items()))
 
 
-def _quality_issue(severity: str, issue_type: str, message: str,
-                   handles: Optional[List[str]] = None,
-                   evidence: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _quality_issue(
+    severity: str,
+    issue_type: str,
+    message: str,
+    handles: Optional[List[str]] = None,
+    evidence: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     issue = {
         "severity": severity,
         "issue_type": issue_type,
@@ -374,27 +283,6 @@ def _unique_append(values: List[str], *items: str) -> None:
             values.append(item)
 
 
-def _topology_maps(
-    topology_rows: Sequence[Dict[str, Any]],
-    primitives: Sequence[Dict[str, Any]],
-    relations: Sequence[Dict[str, Any]],
-) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, int], Dict[str, int]]:
-    summaries = {
-        str(row.get("handle") or row.get("entity_handle") or ""): row
-        for row in topology_rows
-        if row.get("handle") or row.get("entity_handle")
-    }
-    primitive_counts: Dict[str, int] = {}
-    relation_counts: Dict[str, int] = {}
-    for primitive in primitives:
-        handle = str(primitive.get("entity_handle") or "")
-        primitive_counts[handle] = primitive_counts.get(handle, 0) + 1
-    for relation in relations:
-        handle = str(relation.get("entity_handle") or "")
-        relation_counts[handle] = relation_counts.get(handle, 0) + 1
-    return summaries, primitive_counts, relation_counts
-
-
 def _constraint_flags_by_handle(
     constraints: Sequence[Dict[str, Any]],
 ) -> Dict[str, Dict[str, Any]]:
@@ -403,11 +291,14 @@ def _constraint_flags_by_handle(
         status = str(constraint.get("status") or "unknown")
         ctype = str(constraint.get("constraint_type") or "constraint")
         for handle in constraint.get("target_handles", []) or []:
-            item = flags.setdefault(str(handle), {
-                "count": 0,
-                "statuses": set(),
-                "types": set(),
-            })
+            item = flags.setdefault(
+                str(handle),
+                {
+                    "count": 0,
+                    "statuses": set(),
+                    "types": set(),
+                },
+            )
             item["count"] += 1
             item["statuses"].add(status)
             item["types"].add(ctype)
@@ -429,11 +320,14 @@ def _validation_flags_by_handle(
         severity = str(issue.get("severity") or "unknown")
         issue_type = str(issue.get("issue_type") or "validation_issue")
         for handle in issue.get("handles", []) or []:
-            item = flags.setdefault(str(handle), {
-                "count": 0,
-                "severities": set(),
-                "issue_types": set(),
-            })
+            item = flags.setdefault(
+                str(handle),
+                {
+                    "count": 0,
+                    "severities": set(),
+                    "issue_types": set(),
+                },
+            )
             item["count"] += 1
             item["severities"].add(severity)
             item["issue_types"].add(issue_type)
@@ -450,9 +344,6 @@ def _validation_flags_by_handle(
 def _entity_index_item(
     entity: Dict[str, Any],
     semantic_tags: List[str],
-    topology_summaries: Dict[str, Dict[str, Any]],
-    primitive_counts: Dict[str, int],
-    relation_counts: Dict[str, int],
     constraint_flags: Dict[str, Dict[str, Any]],
     validation_flags: Dict[str, Dict[str, Any]],
     include_raw: bool,
@@ -460,14 +351,10 @@ def _entity_index_item(
     handle = _handle(entity)
     entity_type = str(entity.get("type") or entity.get("entity_type") or "Unknown")
     bbox = bbox_from_row(entity)
-    primitive_count = primitive_counts.get(handle, 0)
-    relation_count = relation_counts.get(handle, 0)
-    has_summary = handle in topology_summaries
-    topology_detail = (
-        "full" if primitive_count or relation_count
-        else "summary" if has_summary
-        else "none"
-    )
+    primitive_count = entity["primitive_count"]
+    relation_count = entity["relation_count"]
+    has_summary = bool(entity["has_summary"])
+    topology_detail = "full" if primitive_count or relation_count else "summary" if has_summary else "none"
     item: Dict[str, Any] = {
         "handle": handle,
         "entity_type": entity_type,
@@ -494,22 +381,20 @@ def _entity_index_item(
     if handle in validation_flags:
         item["validation_flags"] = validation_flags[handle]
     if include_raw:
-        item.update({
-            "color": entity.get("color", 256),
-            "linetype": str(entity.get("linetype") or "ByLayer"),
-            "visible": bool(entity.get("visible", 1)),
-            "geometry": decode_json(entity.get("geometry")),
-            "properties": decode_json(entity.get("properties")),
-        })
+        item.update(
+            {
+                "color": entity.get("color", 256),
+                "linetype": str(entity.get("linetype") or "ByLayer"),
+                "visible": bool(entity.get("visible", 1)),
+                "geometry": decode_json(entity.get("geometry")),
+                "properties": decode_json(entity.get("properties")),
+            }
+        )
     return item
 
 
-def _layer_section(layers: Sequence[Dict[str, Any]],
-                   layer_counts: Dict[str, int]) -> Dict[str, Any]:
-    by_name = {
-        str(layer.get("name") or ""): _layer_ir(layer, layer_counts)
-        for layer in layers
-    }
+def _layer_section(layers: Sequence[Dict[str, Any]], layer_counts: Dict[str, int]) -> Dict[str, Any]:
+    by_name = {str(layer.get("name") or ""): _layer_ir(layer, layer_counts) for layer in layers}
     for name, count in layer_counts.items():
         by_name.setdefault(name, _implicit_layer_ir(name, count))
     items = [by_name[name] for name in sorted(by_name)]
@@ -518,8 +403,8 @@ def _layer_section(layers: Sequence[Dict[str, Any]],
 
 def _default_validation() -> Dict[str, Any]:
     return {
-        "passed": True,
-        "score": 100.0,
+        "passed": None,
+        "score": None,
         "issue_count": 0,
         "issues": [],
         "generated_at": "",
@@ -528,370 +413,400 @@ def _default_validation() -> Dict[str, Any]:
 
 
 def _build_quality(
-    entities: Sequence[Dict[str, Any]],
-    topology_summaries: Dict[str, Dict[str, Any]],
-    primitives: Sequence[Dict[str, Any]],
-    relations: Sequence[Dict[str, Any]],
-    semantic_tags: Dict[str, List[str]],
-    semantic_objects: Sequence[Dict[str, Any]],
-    semantic_relations: Sequence[Dict[str, Any]],
-    constraints: Sequence[Dict[str, Any]],
-    validation: Dict[str, Any],
-    views: Sequence[Dict[str, Any]],
-    vlm_findings: Sequence[Dict[str, Any]],
-    entity_limit: int,
-    included_entity_count: int,
-    entity_truncated: bool,
+    stats: dict,
+    validation: dict,
+    page: dict,
 ) -> Dict[str, Any]:
-    total_entities = len(entities)
-    entity_handles = [_handle(entity) for entity in entities]
-    missing_bbox = [
-        handle for entity, handle in zip(entities, entity_handles)
-        if bbox_from_row(entity) is None
-    ]
-    missing_topology = [
-        handle for handle in entity_handles if handle not in topology_summaries
-    ]
+    counts = stats["counts"]
+    total_entities = counts["entities"]
+    missing_bbox = stats["missing_bbox"]
+    missing_topology = stats["missing_topology"]
     topology_detail = (
-        "none" if not topology_summaries
-        else "full_or_partial" if primitives or relations
+        "none"
+        if not counts["topology_summaries"]
+        else "full_or_partial"
+        if counts["topology_primitives"] or counts["topology_relations"]
         else "summary"
     )
+    included_entity_count = page.get("count", 0)
+    entity_truncated = bool(page.get("truncated"))
     validation_has_report = bool(validation.get("generated_at"))
     issue_count = int(validation.get("issue_count") or len(validation.get("issues", []) or []))
     recommended_next_tools: List[str] = []
     issues: List[Dict[str, Any]] = []
 
     if total_entities == 0:
-        issues.append(_quality_issue(
-            "warning",
-            "empty_scan",
-            "CAD-IR contains no scanned entities.",
-        ))
+        issues.append(
+            _quality_issue(
+                "warning",
+                "empty_scan",
+                "CAD-IR contains no scanned entities.",
+            )
+        )
         _unique_append(recommended_next_tools, "scan_all_entities")
     if missing_bbox:
-        issues.append(_quality_issue(
-            "warning",
-            "missing_bbox",
-            f"{len(missing_bbox)} scanned entity/entities do not have a usable bounding box.",
-            missing_bbox,
-        ))
+        issues.append(
+            _quality_issue(
+                "warning",
+                "missing_bbox",
+                f"{missing_bbox} scanned entity/entities do not have a usable bounding box.",
+                stats["bbox_sample"],
+            )
+        )
         _unique_append(recommended_next_tools, "scan_all_entities")
     if missing_topology and total_entities:
-        issues.append(_quality_issue(
-            "warning",
-            "missing_topology_summary",
-            f"{len(missing_topology)} scanned entity/entities do not have topology summaries.",
-            missing_topology,
-        ))
+        issues.append(
+            _quality_issue(
+                "warning",
+                "missing_topology_summary",
+                f"{missing_topology} scanned entity/entities do not have topology summaries.",
+                stats["topology_sample"],
+            )
+        )
         _unique_append(recommended_next_tools, "scan_all_entities")
     elif topology_detail == "summary" and total_entities:
-        issues.append(_quality_issue(
-            "info",
-            "summary_only_topology",
-            "Topology summaries exist, but primitive/relation topology was not captured.",
-            evidence={"recommended_topology_detail": "full"},
-        ))
-    if not semantic_objects and total_entities:
-        issues.append(_quality_issue(
-            "info",
-            "semantics_not_detected",
-            "No semantic objects are cached for this thread.",
-        ))
+        issues.append(
+            _quality_issue(
+                "info",
+                "summary_only_topology",
+                "Topology summaries exist, but primitive/relation topology was not captured.",
+                evidence={"recommended_topology_detail": "full"},
+            )
+        )
+    if not counts["semantic_objects"] and total_entities:
+        issues.append(
+            _quality_issue(
+                "info",
+                "semantics_not_detected",
+                "No semantic objects are cached for this thread.",
+            )
+        )
         _unique_append(recommended_next_tools, "detect_semantic_objects")
-    if not constraints and total_entities:
-        issues.append(_quality_issue(
-            "info",
-            "constraints_not_extracted",
-            "No drawing constraints are cached for this thread.",
-        ))
+    if not counts["constraints"] and total_entities:
+        issues.append(
+            _quality_issue(
+                "info",
+                "constraints_not_extracted",
+                "No drawing constraints are cached for this thread.",
+            )
+        )
         _unique_append(recommended_next_tools, "bind_all_dimensions", "extract_drawing_constraints")
     if not validation_has_report and total_entities:
-        issues.append(_quality_issue(
-            "info",
-            "validation_not_run",
-            "No cached validation report exists for this thread.",
-        ))
+        issues.append(
+            _quality_issue(
+                "info",
+                "validation_not_run",
+                "No cached validation report exists for this thread.",
+            )
+        )
         _unique_append(recommended_next_tools, "validate_geometry")
-    if not views and total_entities:
-        issues.append(_quality_issue(
-            "info",
-            "no_view_snapshots",
-            "No mapped view snapshots are cached for visual grounding.",
-        ))
+    if not counts["views"] and total_entities:
+        issues.append(
+            _quality_issue(
+                "info",
+                "no_view_snapshots",
+                "No mapped view snapshots are cached for visual grounding.",
+            )
+        )
         _unique_append(recommended_next_tools, "export_view_image_with_mapping")
     if entity_truncated:
-        issues.append(_quality_issue(
-            "warning",
-            "entity_index_truncated",
-            f"Entity section contains {included_entity_count} of {total_entities} scanned entities.",
-            evidence={"entity_limit": entity_limit},
-        ))
+        issues.append(
+            _quality_issue(
+                "warning",
+                "entity_index_truncated",
+                f"Entity section contains {included_entity_count} of {page['total']} matching entities.",
+                evidence={"entity_limit": page["limit"], "entity_offset": page["offset"]},
+            )
+        )
 
     scan_state = (
-        "empty"
-        if total_entities == 0
-        else "scanned_with_gaps"
-        if missing_bbox or missing_topology or entity_truncated
-        else "scanned"
+        "empty" if total_entities == 0 else "scanned_with_gaps" if missing_bbox or missing_topology else "scanned"
     )
     coverage = {
         "entities": {
             "total": total_entities,
+            "matched": page.get("total", total_entities),
             "included_in_ir": included_entity_count,
             "truncated": entity_truncated,
         },
         "bbox": {
-            "with_bbox": total_entities - len(missing_bbox),
-            "missing": len(missing_bbox),
-            "ratio": round((total_entities - len(missing_bbox)) / total_entities, 3)
-            if total_entities else 0.0,
+            "with_bbox": total_entities - missing_bbox,
+            "missing": missing_bbox,
+            "ratio": round((total_entities - missing_bbox) / total_entities, 3) if total_entities else 0.0,
         },
         "topology": {
             "detail_level": topology_detail,
-            "summary_count": len(topology_summaries),
-            "missing_summary_count": len(missing_topology),
-            "primitive_count": len(primitives),
-            "relation_count": len(relations),
-            "ratio": round(len(topology_summaries) / total_entities, 3)
-            if total_entities else 0.0,
+            "summary_count": counts["topology_summaries"],
+            "missing_summary_count": missing_topology,
+            "primitive_count": counts["topology_primitives"],
+            "relation_count": counts["topology_relations"],
+            "ratio": round(counts["topology_summaries"] / total_entities, 3) if total_entities else 0.0,
         },
         "semantics": {
-            "object_count": len(semantic_objects),
-            "relation_count": len(semantic_relations),
-            "tagged_entity_count": len(semantic_tags),
-            "ratio": round(len(semantic_tags) / total_entities, 3)
-            if total_entities else 0.0,
+            "object_count": counts["semantic_objects"],
+            "relation_count": counts["semantic_relations"],
+            "tagged_entity_count": stats["tagged"],
+            "ratio": round(stats["tagged"] / total_entities, 3) if total_entities else 0.0,
         },
         "constraints": {
-            "constraint_count": len(constraints),
-            "status_counts": _counts_by_value(constraints, "status"),
+            "constraint_count": counts["constraints"],
+            "status_counts": stats["constraint_status"],
         },
         "validation": {
             "has_report": validation_has_report,
-            "passed": bool(validation.get("passed", True)),
+            "passed": validation.get("passed") if validation_has_report else None,
             "issue_count": issue_count,
-            "score": validation.get("score", 100.0),
+            "score": validation.get("score") if validation_has_report else None,
         },
         "views": {
-            "snapshot_count": len(views),
+            "snapshot_count": counts["views"],
         },
         "vlm_findings": {
-            "finding_count": len(vlm_findings),
-            "status_counts": _counts_by_value(vlm_findings, "status"),
-            "grounded_count": sum(1 for item in vlm_findings if item.get("grounded_handles")),
+            "finding_count": counts["vlm_findings"],
+            "status_counts": stats["finding_status"],
+            "grounded_count": stats["grounded"],
         },
     }
-    return to_dict(CadIRQuality(
-        scan_state=scan_state,
-        coverage=coverage,
-        issues=issues,
-        recommended_next_tools=recommended_next_tools,
-    ))
-
-
-def build_drawing_ir(rescan: bool = False,
-                     database: Optional[CADDatabase] = None,
-                     profile: str = "agent",
-                     sections: Optional[Any] = None,
-                     entity_limit: int = DEFAULT_ENTITY_LIMIT,
-                     include_raw: bool = False) -> Dict[str, Any]:
-    db = get_db(database)
-    ensure_understanding_schema(db)
-    scan_message = _maybe_rescan(rescan)
-    ctx = db.get_context()
-
-    requested_sections, section_warnings = _normalize_sections(sections)
-    limit = _normalize_entity_limit(entity_limit)
-    entities = all_entities(db)
-    layer_counts: Dict[str, int] = {}
-    for entity in entities:
-        layer = str(entity.get("layer") or "0")
-        layer_counts[layer] = layer_counts.get(layer, 0) + 1
-
-    layers = _layer_section(all_layers(db), layer_counts)
-    block_items = [_block_ir(block) for block in all_blocks(db)]
-    topology_rows = topology_summary(db, limit=100000)
-    primitives = all_topology_primitives(db)
-    topology_relations = all_topology_relations(db)
-    topology_summaries, primitive_counts, relation_counts = _topology_maps(
-        topology_rows,
-        primitives,
-        topology_relations,
+    return to_dict(
+        CadIRQuality(
+            scan_state=scan_state,
+            coverage=coverage,
+            issues=issues,
+            recommended_next_tools=recommended_next_tools,
+        )
     )
-    semantic_tags = _semantic_tags_by_handle(db)
-    semantic_objects = _read_semantic_objects(db)
-    semantic_relations = _read_semantic_relations(db)
-    constraints = _read_constraints(db)
-    validation = latest_validation_report(db) or _default_validation()
-    views = _read_views(db)
-    vlm_findings = _read_vlm_findings(db)
+
+
+def _entity_section(reader: IRReader, entities: list[dict], page: dict, include_raw: bool, report: dict) -> dict:
+    handles = [_handle(entity) for entity in entities]
+    tags, constraints, issues = reader.entity_annotations(handles, has_report=bool(report.get("issue_count")))
     constraint_flags = _constraint_flags_by_handle(constraints)
-    validation_flags = _validation_flags_by_handle(validation)
-
-    include_entities = "entities" in requested_sections
-    included_entity_count = min(len(entities), limit) if include_entities else 0
-    entity_truncated = include_entities and included_entity_count < len(entities)
-    entity_index = [
-        _entity_index_item(
-            entity,
-            semantic_tags.get(_handle(entity), []),
-            topology_summaries,
-            primitive_counts,
-            relation_counts,
-            constraint_flags,
-            validation_flags,
-            include_raw,
-        )
-        for entity in entities[:included_entity_count]
+    validation_flags = _validation_flags_by_handle({"issues": issues})
+    items = [
+        _entity_index_item(entity, tags.get(_handle(entity), []), constraint_flags, validation_flags, include_raw)
+        for entity in entities
     ]
+    return {**page, "include_raw": include_raw, "items": items}
 
-    extents = bbox_dict(bbox_union(bbox_from_row(entity) for entity in entities))
-    drawing = to_dict(DrawingOverviewIR(
-        name=ctx.drawing_name,
-        path=ctx.drawing_path,
-        units="unknown",
-        extents=extents,
-        counts={
-            "entities": len(entities),
-            "layers": layers["count"],
-            "blocks": len(block_items),
-            "topology_summaries": len(topology_rows),
-            "topology_primitives": len(primitives),
-            "topology_relations": len(topology_relations),
-            "semantic_objects": len(semantic_objects),
-            "semantic_relations": len(semantic_relations),
-            "constraints": len(constraints),
-            "validation_issues": int(validation.get("issue_count") or 0),
-            "views": len(views),
-            "vlm_findings": len(vlm_findings),
-        },
-    ))
-    quality = _build_quality(
-        entities,
-        topology_summaries,
-        primitives,
-        topology_relations,
-        semantic_tags,
-        semantic_objects,
-        semantic_relations,
-        constraints,
-        validation,
-        views,
-        vlm_findings,
-        limit,
-        included_entity_count,
-        entity_truncated,
-    )
 
-    payload_sections: Dict[str, Any] = {}
-    if "overview" in requested_sections:
-        payload_sections["overview"] = {
-            "entity_type_counts": _count_by(entities, "type"),
-            "layer_entity_counts": dict(sorted(layer_counts.items())),
-            "artifact_counts": drawing["counts"],
-            "recommended_next_tools": quality["recommended_next_tools"],
-        }
-    if include_entities:
-        payload_sections["entities"] = {
-            "total": len(entities),
-            "count": len(entity_index),
-            "truncated": entity_truncated,
-            "include_raw": bool(include_raw),
-            "items": entity_index,
-        }
-    if "layers" in requested_sections:
-        payload_sections["layers"] = layers
-    if "blocks" in requested_sections:
-        payload_sections["blocks"] = {
-            "count": len(block_items),
-            "items": block_items,
-        }
-    if "topology" in requested_sections:
-        payload_sections["topology"] = {
-            "summary": topology_rows,
-            "primitives": primitives,
-            "relations": topology_relations,
-            "counts": {
-                "summary": len(topology_rows),
-                "primitives": len(primitives),
-                "relations": len(topology_relations),
-            },
-        }
-    if "semantics" in requested_sections:
-        payload_sections["semantics"] = {
-            "objects": semantic_objects,
-            "relations": semantic_relations,
-            "counts": {
-                "objects": len(semantic_objects),
-                "relations": len(semantic_relations),
-            },
-        }
-    if "constraints" in requested_sections:
-        payload_sections["constraints"] = {
-            "items": constraints,
-            "count": len(constraints),
-            "status_counts": _counts_by_value(constraints, "status"),
-            "type_counts": _counts_by_value(constraints, "constraint_type"),
-        }
-    if "validation" in requested_sections:
-        payload_sections["validation"] = validation
-    if "views" in requested_sections:
-        payload_sections["views"] = {
-            "count": len(views),
-            "items": views,
-        }
-    if "vlm_findings" in requested_sections:
-        payload_sections["vlm_findings"] = {
-            "count": len(vlm_findings),
-            "items": vlm_findings,
-            "status_counts": _counts_by_value(vlm_findings, "status"),
-        }
-    if "quality" in requested_sections:
-        payload_sections["quality"] = quality
-
-    warnings = list(section_warnings)
-    if scan_message:
-        warnings.append(f"Rescan completed before building CAD-IR: {scan_message}")
-    if entity_truncated:
-        warnings.append(
-            f"Entity section truncated to {included_entity_count} of {len(entities)} scanned entities."
-        )
-
-    manifest = to_dict(CadIRManifest(
-        profile=str(profile or "agent"),
-        sections=requested_sections,
-        counts=drawing["counts"],
-        limits={
-            "entity_limit": limit,
-            "max_entity_limit": MAX_ENTITY_LIMIT,
-            "include_raw": bool(include_raw),
-        },
-        warnings=warnings,
-    ))
-    result = to_dict(DrawingIRV2(
-        schema_version=CAD_IR_SCHEMA_VERSION,
-        generated_at=now_iso(),
-        manifest=manifest,
-        drawing=drawing,
-        quality=quality,
-        sections=payload_sections,
-    ))
-    json.dumps(result, ensure_ascii=False, default=str)
+def _topology_section(
+    reader: IRReader,
+    counts: dict,
+    entities: list[dict],
+    page: dict,
+    limit: int | None,
+    primitive_offset: int,
+    relation_offset: int,
+    warnings: list[str],
+) -> dict:
+    summaries = reader.summaries([_handle(entity) for entity in entities])
+    result = {
+        "summary": summaries,
+        "counts": {"summary": len(summaries)},
+        "pages": {"summary_entities": page},
+    }
+    for name, offset in (("primitives", primitive_offset), ("relations", relation_offset)):
+        total = counts["topology_" + name]
+        items, info = reader.topology_page(name, total if limit is None else limit, offset, total)
+        result[name] = items
+        result["pages"][name] = info
+        result["counts"][name] = len(items)
+        if info["truncated"]:
+            warnings.append(f"Topology {name} truncated to {len(items)} of {info['total']} matching rows.")
     return result
 
 
+def _detail_sections(reader: IRReader, requested: list[str], stats: dict, validation: dict) -> dict:
+    sections = {}
+    if "layers" in requested:
+        sections["layers"] = _layer_section(reader.named_rows("cad_layers"), reader.distribution("layer"))
+    if "blocks" in requested:
+        blocks = [_block_ir(row) for row in reader.named_rows("cad_blocks")]
+        sections["blocks"] = {"count": len(blocks), "items": blocks}
+    if "semantics" in requested:
+        objects = _read_semantic_objects(reader)
+        relations = _read_semantic_relations(reader)
+        sections["semantics"] = {
+            "objects": objects,
+            "relations": relations,
+            "counts": {"objects": len(objects), "relations": len(relations)},
+        }
+    if "constraints" in requested:
+        constraints = _read_constraints(reader)
+        sections["constraints"] = {
+            "items": constraints,
+            "count": len(constraints),
+            "status_counts": stats["constraint_status"],
+            "type_counts": _counts_by_value(constraints, "constraint_type"),
+        }
+    if "validation" in requested:
+        sections["validation"] = validation
+    if "views" in requested:
+        views = _read_views(reader)
+        sections["views"] = {"count": len(views), "items": views}
+    if "vlm_findings" in requested:
+        findings = _read_vlm_findings(reader)
+        sections["vlm_findings"] = {
+            "count": len(findings),
+            "items": findings,
+            "status_counts": stats["finding_status"],
+        }
+    return sections
+
+
+def _read_ir(reader: IRReader, profile: str, requested: list[str], limits: dict, warnings: list[str]) -> dict:
+    ctx = reader.ctx
+    validation = reader.validation("validation" in requested) or _default_validation()
+    stats = reader.statistics(validation)
+    counts = stats["counts"]
+    drawing = to_dict(
+        DrawingOverviewIR(
+            name=ctx.drawing_name,
+            path=ctx.drawing_path,
+            units="unknown",
+            extents=stats["extents"],
+            counts=counts,
+        )
+    )
+    page: dict = {}
+    entities: list[dict] = []
+    include_raw = limits["include_raw"] and "entities" in requested
+    if "entities" in requested or "topology" in requested:
+        entities, page = reader.entity_page(
+            limits["entity_limit"], limits["entity_offset"], include_raw, counts["entities"]
+        )
+        if page["truncated"]:
+            warnings.append(f"Entity page truncated to {page['count']} of {page['total']} matching entities.")
+    quality = _build_quality(stats, validation, page if "entities" in requested else {})
+    scan = reader.scan_state()
+    quality["coverage"]["scan"] = scan
+    if scan and not scan.get("complete"):
+        quality["scan_state"] = "scanned_with_gaps"
+        _unique_append(quality["recommended_next_tools"], "scan_all_entities")
+        warnings.append("Model space was only partially scanned or changed. Rescan before validation.")
+
+    payload = {}
+    if "overview" in requested:
+        payload["overview"] = {
+            "entity_type_counts": reader.distribution("type"),
+            "layer_entity_counts": dict(sorted(reader.distribution("layer").items())),
+            "artifact_counts": counts,
+            "recommended_next_tools": quality["recommended_next_tools"],
+        }
+    if "entities" in requested:
+        payload["entities"] = _entity_section(reader, entities, page, include_raw, validation)
+    if "topology" in requested:
+        payload["topology"] = _topology_section(
+            reader,
+            counts,
+            entities,
+            page,
+            limits["topology_limit"],
+            limits["primitive_offset"],
+            limits["relation_offset"],
+            warnings,
+        )
+    payload.update(_detail_sections(reader, requested, stats, validation))
+    if "quality" in requested:
+        payload["quality"] = quality
+    manifest = to_dict(
+        CadIRManifest(
+            profile=profile,
+            sections=requested,
+            counts=counts,
+            limits=limits,
+            warnings=warnings,
+        )
+    )
+    # All nested sections are already plain data. Avoid asdict's recursive deep copy.
+    return vars(
+        DrawingIRV2(
+            schema_version=CAD_IR_SCHEMA_VERSION,
+            generated_at=now_iso(),
+            manifest=manifest,
+            drawing=drawing,
+            quality=quality,
+            sections=payload,
+        )
+    )
+
+
+def build_drawing_ir(
+    rescan: bool = False,
+    database: Optional[CADDatabase] = None,
+    profile: str = "full",
+    sections: Optional[Any] = None,
+    entity_limit: int | None = None,
+    include_raw: bool = False,
+    *,
+    entity_offset: int = 0,
+    handles: Sequence[str] | None = None,
+    layer: str | None = None,
+    bbox: Sequence[float] | None = None,
+    topology_limit: int | None = None,
+    primitive_offset: int = 0,
+    relation_offset: int = 0,
+    _file_export: bool = False,
+) -> Dict[str, Any]:
+    """Build a scoped snapshot. Filters apply to entity and topology pages, never to drawing totals."""
+    if profile not in ("agent", "full"):
+        raise ValueError("CAD-IR profile must be 'agent' or 'full'.")
+    if sections is None and profile == "agent":
+        sections = AGENT_SECTIONS
+    requested, warnings = _normalize_sections(sections)
+    if entity_limit is None:
+        entity_limit = AGENT_ENTITY_LIMIT if profile == "agent" else DEFAULT_ENTITY_LIMIT
+    if topology_limit is None and not _file_export:
+        topology_limit = entity_limit
+    if not 0 <= entity_limit <= MAX_ENTITY_LIMIT or (
+        topology_limit is not None and not 0 <= topology_limit <= MAX_ENTITY_LIMIT
+    ):
+        raise ValueError(f"Page limits must be between 0 and {MAX_ENTITY_LIMIT}.")
+    if min(entity_offset, primitive_offset, relation_offset) < 0:
+        raise ValueError("Page offsets must be non-negative.")
+    predicate = entity_predicate(handles, layer, bbox)
+    limits = {
+        "entity_limit": entity_limit,
+        "entity_offset": entity_offset,
+        "max_entity_limit": MAX_ENTITY_LIMIT,
+        "include_raw": include_raw,
+        "topology_limit": topology_limit,
+        "primitive_offset": primitive_offset,
+        "relation_offset": relation_offset,
+        "layer": layer,
+        "handle_count": len(handles) if handles is not None else None,
+        "bbox": bbox,
+    }
+    db = get_db(database)
+    ensure_understanding_schema(db)
+    scan_message = _maybe_rescan(rescan, "topology" in requested)
+    if scan_message:
+        warnings.append(f"Rescan completed before building CAD-IR: {scan_message}")
+    with db._conn() as conn:
+        return _read_ir(IRReader(conn, db.get_context(), predicate), profile, requested, limits, warnings)
+
+
 def get_cached_drawing_ir(database: Optional[CADDatabase] = None) -> Dict[str, Any]:
-    return build_drawing_ir(rescan=False, database=database)
+    return build_drawing_ir(rescan=False, database=database, profile="agent")
 
 
-def export_drawing_ir(filepath: str,
-                      rescan: bool = False,
-                      database: Optional[CADDatabase] = None,
-                      profile: str = "agent",
-                      sections: Optional[Any] = None,
-                      entity_limit: int = DEFAULT_ENTITY_LIMIT,
-                      include_raw: bool = False) -> Dict[str, Any]:
+def export_drawing_ir(
+    filepath: str,
+    rescan: bool = False,
+    database: Optional[CADDatabase] = None,
+    profile: str = "full",
+    sections: Optional[Any] = None,
+    entity_limit: int = MAX_ENTITY_LIMIT,
+    include_raw: bool = False,
+    *,
+    handles: Sequence[str] | None = None,
+    layer: str | None = None,
+    bbox: Sequence[float] | None = None,
+) -> Dict[str, Any]:
+    """Write JSON atomically. Return a small receipt even when exporting full topology."""
+    target = Path(filepath).expanduser().absolute()
+    if target.suffix.lower() != ".json":
+        raise ValueError("CAD-IR export requires a .json destination.")
     drawing_ir = build_drawing_ir(
         rescan=rescan,
         database=database,
@@ -899,14 +814,48 @@ def export_drawing_ir(filepath: str,
         sections=sections,
         entity_limit=entity_limit,
         include_raw=include_raw,
+        handles=handles,
+        layer=layer,
+        bbox=bbox,
+        _file_export=True,
     )
-    target = Path(filepath).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(
-        json.dumps(drawing_ir, indent=2, ensure_ascii=False, default=str),
-        encoding="utf-8",
-    )
-    return {"filepath": str(target), "drawing_ir": drawing_ir}
+    temporary = NamedTemporaryFile(dir=target.parent, suffix=".tmp", mode="w", encoding="utf-8", delete=False)
+    try:
+        with temporary as stream:
+            json.dump(drawing_ir, stream, ensure_ascii=False, allow_nan=False, default=str, separators=(",", ":"))
+        Path(temporary.name).replace(target)
+    finally:
+        Path(temporary.name).unlink(missing_ok=True)
+    return {
+        "filepath": str(target),
+        "size_bytes": target.stat().st_size,
+        "schema_version": drawing_ir["schema_version"],
+        "manifest": drawing_ir["manifest"],
+        "scan": drawing_ir["quality"]["coverage"]["scan"],
+    }
 
 
-__all__ = ["build_drawing_ir", "get_cached_drawing_ir", "export_drawing_ir"]
+def render_ir_summary(ir: dict) -> str:
+    """A text fallback for clients that cannot display structured tool results."""
+    drawing = ir["drawing"]
+    sections = ir["sections"]
+    lines = [
+        f"{ir['schema_version']} {drawing['name']} | {drawing['counts']['entities']} cached entities"
+        f" | {ir['quality']['scan_state']} | sections: {', '.join(sections)}"
+    ]
+    if overview := sections.get("overview"):
+        lines.append("Types: " + json.dumps(overview["entity_type_counts"], ensure_ascii=False))
+    if page := sections.get("entities"):
+        lines.append(f"Entities {page['count']}/{page['total']} | next entity_offset={page['next_offset']}")
+        lines.extend(f"{row['handle']} {row['entity_type']} @ {row['layer']}" for row in page["items"][:50])
+    if topology := sections.get("topology"):
+        for label, page in topology["pages"].items():
+            key = {"summary_entities": "entity", "primitives": "primitive", "relations": "relation"}[label]
+            lines.append(f"{label} {page['count']}/{page['total']} | next {key}_offset={page['next_offset']}")
+    lines.extend(ir["manifest"]["warnings"])
+    lines.append("See structuredContent.result.data.drawing_ir for this page or export_drawing_ir for JSON.")
+    return "\n".join(lines)
+
+
+__all__ = ["build_drawing_ir", "get_cached_drawing_ir", "export_drawing_ir", "render_ir_summary"]

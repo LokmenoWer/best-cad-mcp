@@ -1,0 +1,47 @@
+{
+  "reads": [
+    {
+      "cache_topology": "summary",
+      "total": 5000,
+      "page_size": 10,
+      "next_offset": 10,
+      "sections": [
+        "overview",
+        "entities"
+      ],
+      "result_bytes": 8501,
+      "read_ms": 119.35
+    },
+    {
+      "cache_topology": "full",
+      "total": 5000,
+      "page_size": 10,
+      "next_offset": 10,
+      "sections": [
+        "overview",
+        "entities"
+      ],
+      "result_bytes": 8316,
+      "read_ms": 46.63
+    }
+  ],
+  "bindings": {
+    "circles": 250,
+    "dimensions": 8,
+    "connections": 1,
+    "status": {
+      "ambiguous": 8
+    },
+    "top_candidates": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8"
+    ],
+    "binding_ms": 55.81
+  }
+}

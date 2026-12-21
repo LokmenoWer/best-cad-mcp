@@ -1,6 +1,7 @@
 """CAD MCP Tools — Entity editing: move, rotate, copy, delete, scale, mirror,
 offset, array, explode, and property manipulation."""
 from typing import List, Optional
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
 from src.cad_utils import com_get as _com_get, format_success, lisp_number as _lisp_number
@@ -56,8 +57,8 @@ def rotate_entity(handle: str, base_point: List[float],
     return f"旋转实体失败: {r['message']}"
 
 
-def copy_entity(handle: str, from_point: List[float] = None,
-                to_point: List[float] = None) -> str:
+def copy_entity(handle: str, from_point: Optional[List[float]] = None,
+                to_point: Optional[List[float]] = None) -> str:
     """复制实体。如果提供位移点，会在复制后移动新实体。
 
     Args:
@@ -65,12 +66,16 @@ def copy_entity(handle: str, from_point: List[float] = None,
         from_point: 位移基点 [x, y, z]（可选，默认不移）
         to_point:   位移目标点 [x, y, z]（可选）
     """
+    if (from_point is None) != (to_point is None):
+        return "ERROR: Provide both from_point and to_point or neither."
     r = ctrl.copy_entity(handle)
     if not r.get("success"):
         return f"复制实体失败: {r.get('message')}"
     new_h = r.get("new_handle")
     if not new_h:
         return "复制实体失败: AutoCAD 没有返回新句柄"
+    if str(new_h).strip().upper() == handle.strip().upper():
+        return "ERROR: Copy returned the source handle. Inspect the drawing before retrying."
     if from_point and to_point:
         moved = ctrl.move_entity(new_h, from_point, to_point)
         if not isinstance(moved, dict) or not moved.get("success"):
@@ -112,7 +117,13 @@ def delete_entities(handles: List[str]) -> str:
     Args:
         handles: 实体句柄列表
     """
+    if not isinstance(handles, list) or not handles or any(
+        not isinstance(h, str) or not h.strip() for h in handles
+    ):
+        return "ERROR: handles must be a non-empty list of individual entity handles."
     r = ctrl.delete_entities(handles)
+    if r.get("success") is False and not r.get("failed"):
+        return _controller_message(r)
     for h in r.get("deleted", []):
         db.delete_entity(h)
     deleted = len(r.get("deleted", []))
@@ -141,7 +152,7 @@ def mirror_entity(handle: str, line_start: List[float],
     """
     r = ctrl.mirror_entity(handle, line_start, line_end)
     if r["success"]:
-        return format_success(f"已镜像实体 {handle}",
+        return format_success(f"已镜像实体 {handle}", source_handle=handle,
                               new_handle=r.get("new_handle"))
     return f"镜像失败: {r['message']}"
 
@@ -174,7 +185,7 @@ def offset_entity(handle: str, distance: float) -> str:
     """
     r = ctrl.offset_entity(handle, distance)
     if r["success"]:
-        return format_success(f"已偏移实体 {handle}",
+        return format_success(f"已偏移实体 {handle}", source_handle=handle,
                               distance=distance,
                               new_handles=r.get("new_handles", []))
     return f"偏移失败: {r['message']}"
@@ -194,7 +205,7 @@ def array_rectangular(handle: str, rows: int, columns: int,
     r = ctrl.array_rectangular(handle, rows, columns, row_spacing, column_spacing)
     if r["success"]:
         return format_success(f"已矩形阵列: {rows}行×{columns}列",
-                              handles=r.get("new_handles", []),
+                              handles=r.get("new_handles", []), source_handle=handle,
                               total=len(r.get("new_handles", [])))
     return f"阵列失败: {r['message']}"
 
@@ -215,7 +226,7 @@ def array_polar(handle: str, count: int, fill_angle: float,
     r = ctrl.array_polar(handle, count, fill_angle, [center_x, center_y, center_z])
     if r["success"]:
         return format_success(f"已环形阵列 {count} 个，角度: {fill_angle}°",
-                              handles=r.get("new_handles", []),
+                              handles=r.get("new_handles", []), source_handle=handle,
                               total=len(r.get("new_handles", [])))
     return f"阵列失败: {r['message']}"
 
@@ -243,7 +254,8 @@ def set_entity_properties(handle: str,
                           lineweight: Optional[float] = None,
                           visible: Optional[bool] = None,
                           thickness: Optional[float] = None,
-                          elevation: Optional[float] = None) -> str:
+                          elevation: Optional[float] = None,
+                          closed: Optional[bool] = None) -> str:
     """设置实体的显示属性。
 
     Args:
@@ -256,15 +268,18 @@ def set_entity_properties(handle: str,
         visible:        是否可见
         thickness:      拉伸厚度（3D挤出高度）
         elevation:      标高（Z方向基面）
+        closed:         设置多段线的闭合状态
     """
     kwargs = {k: v for k, v in {
         "color": color, "layer": layer, "linetype": linetype,
         "linetypescale": linetype_scale, "lineweight": lineweight,
-        "visible": visible, "thickness": thickness, "elevation": elevation,
+        "visible": visible, "thickness": thickness, "elevation": elevation, "closed": closed,
     }.items() if v is not None}
     if not kwargs:
         return "错误: 至少指定一个要修改的属性"
     r = ctrl.set_entity_properties(handle, **kwargs)
+    if any(key in kwargs for key in ("closed", "thickness", "elevation")) and (r.get("success") or r.get("native_readback")):
+        _invalidate_cached_geometry(handle)
     if r["success"]:
         # Update database
         ent = db.get_entity(handle)
@@ -356,7 +371,7 @@ def set_entity_plot_style(handle: str, plot_style: str) -> str:
     """
     r = ctrl.set_entity_plot_style(handle, plot_style)
     if r["success"]:
-        return r["message"]
+        return _controller_message(r)
     return f"设置打印样式失败: {r['message']}"
 
 

@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import inspect
+import json
 import sys
 import threading
 import time
@@ -37,6 +38,10 @@ def test_project_requires_mcp_v2_and_exposes_native_server():
     assert version("mcp").split(".", 1)[0] == "2"
     assert isinstance(server.mcp, MCPServer)
     assert server.mcp.version == project["version"]
+    registry = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    package = next(item for item in registry["packages"] if item["identifier"] == project["name"])
+    assert registry["version"] == project["version"] == package["version"]
+    assert (ROOT / "docs" / "releases" / f"v{project['version']}.md").is_file()
     assert server.mcp.title == "best-cad-mcp"
 
 
@@ -248,7 +253,7 @@ def test_modern_protocol_runs_over_real_stdio(tmp_path):
 
     assert protocol == "2026-07-28"
     # Keep the protocol fixture aligned with the documented lean profile.
-    assert len(tools.tools) == 120
+    assert len(tools.tools) == 122
     assert "import_dxf" in {tool.name for tool in tools.tools}
     assert resources.resources
     assert prompts.prompts
@@ -267,3 +272,45 @@ def test_modern_protocol_runs_over_real_stdio(tmp_path):
     assert structured.structured_content["result"]["ok"] is True
     assert [block.type for block in image.content] == ["text", "image"]
     assert image.content[1].mime_type == "image/png"
+
+
+@pytest.mark.parametrize("mode",["2026-07-28","legacy"])
+def test_wire_result_keys_and_published_schemas_are_stable(mode):
+    """The client must not need to detect SDK-specific scalar or dict wrapping rules."""
+    async def exercise():
+        async with Client(server.mcp,mode=mode,raise_exceptions=True) as client:
+            tools = (await client.list_tools()).tools
+            schemas = {tool.name:tool.output_schema for tool in tools}
+            routed = await client.call_tool("recommend_cad_tools",{"intent":"draw a circle"})
+            command = await client.call_tool("get_tool_help", {"tool_name": "cadplan.draw_circle"})
+            result = await client.call_tool(
+                "compile_cad_workflow",
+                {
+                    "mode": "create",
+                    "spec": {
+                        "kind": "ring",
+                        "layer": "M-OUTLINE",
+                        "center": [0, 0],
+                        "outer_diameter": 40,
+                        "bore_diameter": 20,
+                    },
+                },
+            )
+            failed = await client.call_tool("validate_cad_plan", {"plan": {"steps": []}})
+            return schemas, routed, command, result, failed
+
+    schemas, routed, command, result, failed = asyncio.run(exercise())
+    for tool, kind in (
+        ("recommend_cad_tools", "string"),
+        ("get_tool_help", "string"),
+        ("compile_cad_workflow", "object"),
+        ("validate_cad_plan", "object"),
+    ):
+        assert schemas[tool]["type"] == "object"
+        assert schemas[tool]["properties"]["result"]["type"] == kind
+        assert "result" in schemas[tool]["required"]
+    assert not routed.is_error and routed.structured_content["result"] == routed.content[0].text
+    assert "route" in routed.structured_content
+    assert "plan_operation" in command.structured_content
+    assert not result.is_error and result.structured_content["result"]["data"]["step_count"] == 2
+    assert failed.is_error and failed.structured_content["result"]["ok"] is False

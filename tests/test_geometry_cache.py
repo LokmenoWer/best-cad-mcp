@@ -101,7 +101,8 @@ def test_moved_copy_does_not_store_the_unmoved_geometry(monkeypatch):
     result = edit_tools.copy_entity("16E", [0, 0, 0], [5, 0, 0])
 
     assert result.startswith("OK:")
-    assert parse_tool_result_handles(result) == ["16E", "20A"]
+    assert parse_tool_result_handles(result) == ["20A"]
+    assert "source_handle: 16E" in result
     db.upsert_entity.assert_not_called()
 
 

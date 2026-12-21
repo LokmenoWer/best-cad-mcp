@@ -27,12 +27,14 @@ from .common import (
     get_db,
     is_closed_polyline,
     latest_validation_report,
+    store_validation_report,
     line_length,
     line_points,
     now_iso,
     point_distance,
     stable_id,
 )
+from .schema import CURRENT_SCAN_ID_SQL
 from .result import ToolResult, error_result, ok_result
 
 SeverityWeight = {"low": 4, "medium": 10, "high": 18, "critical": 30}
@@ -65,28 +67,6 @@ def _issue(issue_type: str,
         "repair_hint": repair_hint,
         "suggested_tools": suggested_tools or [],
     }
-
-
-def _store_report(database: CADDatabase, report: Dict[str, Any]) -> None:
-    scope = current_scope(database)
-    with database._conn() as conn:
-        conn.execute('''
-            INSERT OR REPLACE INTO cad_validation_reports
-                (report_id, passed, score, issue_count, issues,
-                 recommended_next_tools, generated_at, workspace_id, drawing_id,
-                 conversation_id, thread_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ''', (
-            stable_id("report", report.get("generated_at"), report.get("issue_count")),
-            int(bool(report.get("passed"))),
-            report.get("score"),
-            report.get("issue_count"),
-            json.dumps(report.get("issues", []), ensure_ascii=False),
-            json.dumps(report.get("recommended_next_tools", []), ensure_ascii=False),
-            report.get("generated_at"),
-            scope["workspace_id"], scope["drawing_id"],
-            scope["conversation_id"], scope["thread_id"],
-        ))
 
 
 def _enabled(checks: Optional[List[str]], name: str) -> bool:
@@ -203,6 +183,8 @@ def _document_scope_error(database: CADDatabase,
         )
     path_mismatch = bool(scanned_path or active_path) and scanned_path != active_path
     id_mismatch = bool(scanned_path) and ctx.drawing_id != scope["expected_drawing_id"]
+    if not scanned_path and not active_path and active_document.get("name"):
+        id_mismatch = str(active_document["name"]).casefold() != ctx.drawing_name.casefold()
     if path_mismatch or id_mismatch:
         return error_result(
             "Active document and scanned drawing scope differ; rescan the active document before scoring.",
@@ -224,6 +206,13 @@ def validate_geometry(checks: Optional[List[str]] = None,
     scope_error = _document_scope_error(db, active_document)
     if scope_error is not None:
         return scope_error
+    scan = db.get_scan_state()
+    if scan and not scan.get("complete"):
+        return error_result(
+            "Whole-drawing validation needs a complete, current scan.",
+            data={"error_code": "scan_incomplete", "scan": scan},
+            next_tools=["scan_all_entities"],
+        )
     ensure_understanding_schema(db)
     entities = all_entities(db)
     blocks = all_blocks(db)
@@ -304,12 +293,12 @@ def validate_geometry(checks: Optional[List[str]] = None,
 
     if _enabled(checks, "dimension_value_mismatch"):
         with db._conn() as conn:
-            rows = conn.execute('''
+            rows = conn.execute(f'''
                 SELECT constraint_id, target_handles, value, actual, tolerance, status
                 FROM cad_constraints
                 WHERE workspace_id = ? AND drawing_id = ?
                   AND conversation_id = ? AND thread_id = ?
-                  AND status = 'violated'
+                  AND scan_id={CURRENT_SCAN_ID_SQL} AND status = 'violated'
             ''', tuple(current_scope(db).values())).fetchall()
         for row in rows:
             handles = decode_json(row["target_handles"], [])
@@ -395,7 +384,11 @@ def validate_geometry(checks: Optional[List[str]] = None,
         },
         "recommended_next_tools": ["propose_repair_plan", "export_view_image_with_mapping"] if issues else ["summarize_drawing"],
     }
-    _store_report(db, report)
+    if not store_validation_report(db, report, expected_scan=scan):
+        return error_result(
+            "The scan changed during validation. Discarded the report.",
+            data={"error_code": "scan_changed"}, next_tools=["scan_all_entities", "validate_geometry"],
+        )
     return ok_result(
         f"Validation completed with {len(issues)} issues.",
         data={"validation_report": report},
@@ -423,7 +416,14 @@ def get_validation_report(database: Optional[CADDatabase] = None) -> ToolResult:
 
 def propose_repair_plan(issue_ids: List[str],
                         database: Optional[CADDatabase] = None) -> ToolResult:
-    report = latest_validation_report(get_db(database))
+    database = get_db(database)
+    scan = database.get_scan_state()
+    if scan and not scan.get("complete"):
+        return error_result(
+            "A complete current scan is required before proposing repairs.",
+            next_tools=["scan_all_entities", "validate_geometry"],
+        )
+    report = latest_validation_report(database)
     if not report:
         return error_result("No validation report is available.", next_tools=["validate_geometry"])
     selected = [
@@ -434,119 +434,47 @@ def propose_repair_plan(issue_ids: List[str],
     affected: List[str] = []
     alternatives: List[Dict[str, Any]] = []
     risk_levels: List[str] = []
+    scheduled: set[str] = set()
     for index, issue in enumerate(selected, start=1):
-        handles = issue.get("handles", [])
+        handles = list(dict.fromkeys(str(handle) for handle in issue.get("handles", []) if handle))
         affected.extend(handles)
         issue_type = issue.get("issue_type")
-        op = "draw_text"
-        args: Dict[str, Any] = {"issue_id": issue.get("issue_id"), "handles": handles}
-        writes = False
-        step_risk = "low"
-        rationale = issue.get("repair_hint", "")
-        if issue_type == "zero_length_lines" and handles:
-            op = "delete_entity"
-            args = {"handle": handles[-1]}
-            writes = True
-            step_risk = "high"
+        suggestion = {"issue_id": issue.get("issue_id"), "handles": handles}
+        rationale = issue.get("repair_hint") or "Inspect the drawing and confirm design intent."
+        target = handles[-1] if handles else None
+        postconditions = []
+        if not target or target in scheduled:
+            alternatives.append({**suggestion, "option": "manual_review", "reason": rationale})
+            continue
+        if issue_type == "zero_length_lines" or (issue_type == "duplicate_entities" and len(handles) > 1):
+            op, args, step_risk = "delete_entity", {"handle": target}, "high"
             alternatives.append({
-                "issue_id": issue.get("issue_id"),
-                "option": "redraw_line",
-                "reason": "Delete is high risk when the tiny line encodes intentional construction geometry.",
+                **suggestion, "option": "keep_geometry",
+                "reason": "Check for intentional construction geometry or stacked disciplines before deleting.",
             })
-        elif issue_type == "duplicate_entities" and handles:
-            op = "delete_entity" if len(handles) == 1 else "delete_entities"
-            args = {"handle": handles[-1]} if len(handles) == 1 else {"handles": handles[1:]}
-            writes = True
-            step_risk = "high"
-            alternatives.append({
-                "issue_id": issue.get("issue_id"),
-                "option": "keep_duplicate",
-                "reason": "Duplicate geometry may be intentional for stacked disciplines or plotting weights.",
-            })
-        elif issue_type == "tiny_gaps_between_endpoints" and len(handles) >= 2:
-            op = "move_entity"
-            evidence = issue.get("evidence", {})
-            args = {
-                "handle": handles[-1],
-                "from_point": evidence.get("p2") or [0, 0, 0],
-                "to_point": evidence.get("p1") or [0, 0, 0],
-            }
-            writes = True
-            step_risk = "medium"
-            alternatives.append({
-                "issue_id": issue.get("issue_id"),
-                "option": "extend_endpoint",
-                "reason": "Extending a segment can preserve alignment better than moving the whole entity.",
-            })
-        elif issue_type == "unclosed_polylines" and handles:
-            op = "set_entity_properties"
-            args = {"handle": handles[-1], "closed": True}
-            writes = True
-            step_risk = "medium"
-        elif issue_type == "dimension_value_mismatch" and handles:
-            op = "set_entity_properties"
-            args = {
-                "handle": handles[0],
-                "requires_dimension_binding_review": True,
-                "expected": issue.get("expected"),
-                "actual": issue.get("actual"),
-            }
-            writes = False
-            step_risk = "medium"
-            alternatives.append({
-                "issue_id": issue.get("issue_id"),
-                "option": "edit_geometry_or_annotation",
-                "reason": "The correct repair depends on whether the dimension or measured geometry is authoritative.",
-            })
-        elif issue_type == "wrong_or_empty_layer" and handles:
-            op = "set_entity_properties"
-            args = {"handle": handles[-1], "layer": "0"}
-            writes = True
-            step_risk = "low"
-        elif issue_type == "missing_dimensions_candidate":
-            op = "add_linear_dimension"
-            args = {
-                "x1": 0,
-                "y1": 0,
-                "x2": 0,
-                "y2": 0,
-                "text_x": 0,
-                "text_y": 0,
-            }
-            writes = False
-            step_risk = "low"
-            rationale = "Replace placeholder points with production-critical edges or holes before execution."
-        elif issue_type == "unresolved_or_empty_blocks":
-            op = "create_block"
-            args = {
-                "requires_manual_block_review": True,
-                "issue_id": issue.get("issue_id"),
-            }
-            writes = False
-            step_risk = "medium"
-            alternatives.append({
-                "issue_id": issue.get("issue_id"),
-                "option": "purge_or_reload",
-                "reason": "Purging/reloading blocks can affect drawing references and needs explicit user approval.",
-            })
+        elif issue_type == "unclosed_polylines":
+            op, args, step_risk = "set_entity_properties", {"handle": target, "closed": True}, "medium"
+            postconditions = [{"type": "closed", "target": target, "value": True}]
+        elif issue_type == "wrong_or_empty_layer":
+            op, args, step_risk = "set_entity_properties", {"handle": target, "layer": "0"}, "low"
+            postconditions = [{"type": "layer", "target": target, "value": "0"}]
         else:
-            args = {
-                "text": f"Review issue {issue.get('issue_id')}",
-                "insert_x": 0,
-                "insert_y": 0,
-                "layer": "TEXT-NOTE",
-            }
-            rationale = "No automatic repair is safe; manual review placeholder only."
+            # A missing dimension, a tiny gap or an ambiguous binding needs an operator's
+            # choice of geometry. Moving the entire entity can create a new gap elsewhere.
+            alternatives.append({**suggestion, "option": "manual_review", "reason": rationale})
+            continue
         steps.append({
             "step_id": f"repair_{index}",
             "op": op,
             "args": args,
-            "expect": {"issue_type": issue.get("issue_type")},
+            "expect": {"issue_type": issue_type},
+            "postconditions": postconditions,
             "depends_on": [],
-            "writes": writes,
+            "writes": True,
             "risk_level": step_risk,
             "rationale": rationale,
         })
+        scheduled.add(target)
         risk_levels.append(step_risk)
     risk = "high" if "high" in risk_levels else "medium" if "medium" in risk_levels else "low"
     if any(issue.get("severity") in {"high", "critical"} for issue in selected) and risk == "low":
@@ -559,7 +487,7 @@ def propose_repair_plan(issue_ids: List[str],
         "constraints": [],
         "risk_level": risk,
         "requires_confirmation": True,
-        "dry_run_available": True,
+        "dry_run_available": bool(steps),
         "affected_handles": sorted(set(affected)),
         "alternatives": alternatives,
     }
@@ -568,5 +496,5 @@ def propose_repair_plan(issue_ids: List[str],
         data={"plan": plan, "issues": selected},
         handles=plan["affected_handles"],
         warnings=["This tool only proposes repairs; it does not modify the DWG."],
-        next_tools=["validate_cad_plan", "dry_run_cad_plan"],
+        next_tools=["validate_cad_plan", "dry_run_cad_plan"] if steps else ["get_validation_report"],
     )

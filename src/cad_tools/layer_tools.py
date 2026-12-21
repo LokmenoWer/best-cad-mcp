@@ -1,4 +1,5 @@
 """CAD MCP Tools — Layer management (full CRUD, freeze/thaw, lock/unlock, isolate)."""
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
 from src.cad_utils import format_success
@@ -42,7 +43,7 @@ def delete_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.delete_layer(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def rename_layer(old_name: str, new_name: str) -> str:
@@ -53,7 +54,7 @@ def rename_layer(old_name: str, new_name: str) -> str:
         new_name: 新图层名
     """
     r = ctrl.rename_layer(old_name, new_name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def freeze_layer(name: str) -> str:
@@ -63,7 +64,7 @@ def freeze_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_layer_state(name, frozen=True)
-    return r["message"]
+    return _controller_message(r)
 
 
 def thaw_layer(name: str) -> str:
@@ -73,7 +74,7 @@ def thaw_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_layer_state(name, frozen=False)
-    return r["message"]
+    return _controller_message(r)
 
 
 def lock_layer(name: str) -> str:
@@ -83,7 +84,7 @@ def lock_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_layer_state(name, locked=True)
-    return r["message"]
+    return _controller_message(r)
 
 
 def unlock_layer(name: str) -> str:
@@ -93,7 +94,7 @@ def unlock_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_layer_state(name, locked=False)
-    return r["message"]
+    return _controller_message(r)
 
 
 def turn_off_layer(name: str) -> str:
@@ -103,7 +104,7 @@ def turn_off_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_layer_state(name, on=False)
-    return r["message"]
+    return _controller_message(r)
 
 
 def turn_on_layer(name: str) -> str:
@@ -113,7 +114,7 @@ def turn_on_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_layer_state(name, on=True)
-    return r["message"]
+    return _controller_message(r)
 
 
 def set_current_layer(name: str) -> str:
@@ -123,7 +124,7 @@ def set_current_layer(name: str) -> str:
         name: 图层名称
     """
     r = ctrl.set_current_layer(name)
-    return r["message"]
+    return _controller_message(r)
 
 
 def get_all_layers() -> str:
@@ -153,7 +154,7 @@ def isolate_layer(name: str) -> str:
     try:
         r = ctrl.isolate_layer(name)
         if r.get("success"):
-            return r["message"]
+            return _controller_message(r)
         return f"隔离图层失败: {r.get('message', '')}"
     except Exception as e:
         return f"隔离图层失败: {e}"
@@ -164,7 +165,7 @@ def unisolate_layers() -> str:
     try:
         r = ctrl.unisolate_layers()
         if r.get("success"):
-            return r["message"]
+            return _controller_message(r)
         return f"取消隔离失败: {r.get('message', '')}"
     except Exception as e:
         return f"取消隔离失败: {e}"

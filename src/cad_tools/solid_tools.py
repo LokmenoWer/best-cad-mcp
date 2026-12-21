@@ -1,7 +1,9 @@
 """CAD MCP Tools — 3D solids, regions, meshes, boolean operations, and 3D editing."""
 from typing import Optional, List
+from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
+from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import format_success, resolve_color, com_get as _com_get, com_set as _com_set
 
 ctrl = get_controller()
@@ -25,9 +27,8 @@ def draw_box(center_x: float, center_y: float, center_z: float,
         layer:  图层名称
         color:  颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_box(center_x, center_y, center_z, length, width, height)
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
@@ -52,9 +53,8 @@ def draw_cone(center_x: float, center_y: float, center_z: float,
         layer:       图层名称
         color:       颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_cone(center_x, center_y, center_z, base_radius, height)
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
@@ -79,9 +79,8 @@ def draw_cylinder(center_x: float, center_y: float, center_z: float,
         layer:  图层名称
         color:  颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_cylinder(center_x, center_y, center_z, radius, height)
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
@@ -105,9 +104,8 @@ def draw_sphere(center_x: float, center_y: float, center_z: float,
         layer:  图层名称
         color:  颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_sphere(center_x, center_y, center_z, radius)
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
@@ -131,9 +129,8 @@ def draw_torus(center_x: float, center_y: float, center_z: float,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_torus(center_x, center_y, center_z, torus_radius, tube_radius)
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
@@ -159,9 +156,8 @@ def draw_wedge(center_x: float, center_y: float, center_z: float,
         layer:  图层名称
         color:  颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_wedge(center_x, center_y, center_z, length, width, height)
     if color != "bylayer":
         try: _com_set(solid, "Color", resolve_color(color))
@@ -187,9 +183,8 @@ def draw_elliptical_cone(center_x: float, center_y: float, center_z: float,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_elliptical_cone(center_x, center_y, center_z,
                                       major_radius, minor_radius, height)
     if color != "bylayer":
@@ -217,9 +212,8 @@ def draw_elliptical_cylinder(center_x: float, center_y: float, center_z: float,
         layer:        图层名称
         color:        颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     solid = ctrl.add_elliptical_cylinder(center_x, center_y, center_z,
                                           major_radius, minor_radius, height)
     if color != "bylayer":
@@ -251,9 +245,8 @@ def add_region(entity_handles: List[str],
     """
     if not entity_handles:
         return "错误: 至少需要一个实体句柄"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         regions = ctrl.add_region(entity_handles)
         handles = []
@@ -285,9 +278,8 @@ def extrude_region(region_handle: str, height: float,
         taper_angle:   拔模角度（度，-90~90，0=垂直拉伸）
         layer:         图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         solid = ctrl.add_extruded_solid(region_handle, height, taper_angle)
         if layer:
@@ -307,9 +299,8 @@ def extrude_region_along_path(region_handle: str, path_handle: str,
         path_handle:   路径曲线句柄（多段线、样条曲线、圆弧等）
         layer:         图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         solid = ctrl.add_extruded_solid_along_path(region_handle, path_handle)
         if layer:
@@ -333,9 +324,8 @@ def revolve_region(region_handle: str,
         angle:                 旋转角度（度，默认360=完整旋转体）
         layer:                 图层名称
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     try:
         solid = ctrl.add_revolved_solid(
             region_handle,
@@ -456,9 +446,8 @@ def draw_3d_mesh(m_size: int, n_size: int, vertices: List[float],
     expected = m_size * n_size * 3
     if len(vertices) != expected:
         return f"错误: 需要 {expected} 个坐标值（{m_size}×{n_size}×3），得到 {len(vertices)}"
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     mesh = ctrl.add_3d_mesh(m_size, n_size, vertices)
     if color != "bylayer":
         try: _com_set(mesh, "Color", resolve_color(color))
@@ -478,9 +467,8 @@ def draw_polyface_mesh(vertices: List[float], face_list: List[int],
         layer:     图层名称
         color:     颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     mesh = ctrl.add_polyface_mesh(vertices, face_list)
     if color != "bylayer":
         try: _com_set(mesh, "Color", resolve_color(color))
@@ -505,9 +493,8 @@ def draw_3d_face(x1: float, y1: float, z1: float,
         layer:    图层名称
         color:    颜色
     """
-    if layer:
-        ctrl.create_layer(layer)
-        ctrl.set_current_layer(layer)
+    if error := _prepare_drawing_layer(ctrl, layer):
+        return error
     p4 = (x4, y4, z4) if x4 is not None else None
     face = ctrl.add_3d_face((x1, y1, z1), (x2, y2, z2), (x3, y3, z3), p4)
     if color != "bylayer":
@@ -596,4 +583,4 @@ def transform_entity(handle: str, matrix: List[List[float]]) -> str:
     if len(matrix) != 4 or any(len(row) != 4 for row in matrix):
         return "错误: 变换矩阵必须是4×4"
     r = ctrl.transform_entity(handle, matrix)
-    return r["message"]
+    return _controller_message(r)

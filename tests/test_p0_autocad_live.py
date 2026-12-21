@@ -248,7 +248,7 @@ def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path)
                     min(image.width, x + radius + 1), min(image.height, y + radius + 1),
                 )
                 assert patch_box[0] < patch_box[2] and patch_box[1] < patch_box[3], pixel
-                assert min(image.crop(patch_box).getdata()) < 160, {
+                assert image.crop(patch_box).getextrema()[0] < 160, {
                     "world_point": [238.5, 145.0], "pixel": pixel,
                     "mapping_view_source": snapshot["mapping_view_source"],
                 }

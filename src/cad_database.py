@@ -27,6 +27,7 @@ from dataclasses import dataclass, asdict
 from typing import Optional, List, Dict, Any, Tuple, Union
 from pathlib import Path
 from contextlib import contextmanager
+from src.scan_state import ScanPage
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,10 @@ _THREAD_SCOPED_TABLES = {
     "cad_constraints",
     "cad_validation_reports",
     "cad_view_snapshots",
+    "cad_vlm_findings",
     "cad_image_traces",
+    "cad_plan_runs",
+    "cad_plan_steps",
 }
 _WORKSPACE_SCOPED_TABLES = {
     "cad_workspaces",
@@ -190,6 +194,7 @@ class CADDatabase:
 
     def __init__(self, db_path: Optional[str] = None):
         self._using_default_db_path = db_path is None
+        self._understanding_schema_ready = False
         self.db_path = db_path or _get_default_db_path()
         self._active_context = _default_context()
         self._context_var: contextvars.ContextVar[CADWorkspaceContext] = (
@@ -343,6 +348,7 @@ class CADDatabase:
 
     def _migrate_workspace_schema(self, conn: sqlite3.Connection) -> None:
         ctx = self.get_context()
+        self._ensure_column(conn, "cad_drawings", "scan_state", "TEXT DEFAULT '{}'")
         for column, definition in {
             "workspace_id": "TEXT DEFAULT ''",
             "drawing_id": "TEXT DEFAULT ''",
@@ -1698,6 +1704,7 @@ class CADDatabase:
             with self._conn() as conn:
                 self._ensure_context_rows(conn, ctx)
                 c = conn.cursor()
+                self._mark_scan_stale(conn)
                 c.execute('''
                     INSERT INTO cad_entities
                         (handle, name, type, layer, color, linetype, lineweight,
@@ -1742,9 +1749,13 @@ class CADDatabase:
     def upsert_entities_batch(self, entities: List[Dict[str, Any]],
                               derive_topology: bool = True,
                               derive_bbox: bool = True,
-                              topology_detail: str = "full") -> int:
-        """Batch insert/update entities. Returns count of successfully upserted."""
-        if not entities:
+                              topology_detail: str = "full", *,
+                              scan: Optional[ScanPage] = None,
+                              scan_receipt: Optional[dict] = None,
+                              clear_annotations: bool = False,
+                              clear_understanding: bool = False) -> int:
+        """Publish a batch, optional replacement, derived data and coverage atomically."""
+        if not entities and scan is None:
             return 0
 
         ctx = self.get_context()
@@ -1786,11 +1797,21 @@ class CADDatabase:
                 skipped += 1
                 logger.error("Failed to prepare entity for batch upsert: %s", e)
 
-        if not rows:
+        if scan and (skipped or scan.saved != len(rows)):
+            raise ValueError("Could not prepare all scanned records. Previous snapshot preserved.")
+        if not rows and scan is None:
             return 0
 
         with self._conn() as conn:
             self._ensure_context_rows(conn, ctx)
+            if scan:
+                state = scan.advance(self._read_scan_state(conn))
+                if not scan.offset and scan.mode == "replace":
+                    self._clear_entities_conn(conn, clear_annotations, clear_understanding)
+                elif clear_understanding:
+                    self._clear_understanding_cache_conn(conn)
+            else:
+                self._mark_scan_stale(conn)
             conn.executemany('''
                 INSERT INTO cad_entities
                     (handle, name, type, layer, color, linetype, lineweight,
@@ -1825,6 +1846,17 @@ class CADDatabase:
             else:
                 for scoped_handle, entity_type, geometry in topology_rows:
                     self._replace_entity_topology(conn, scoped_handle, entity_type, geometry)
+            if scan:
+                if state["mode"] == "replace":
+                    scope, params = self._entity_scope_clause()
+                    count = conn.execute(f"SELECT COUNT(*) FROM cad_entities WHERE {scope}", params).fetchone()[0]
+                    if count != state["saved"]:
+                        raise ValueError("Overlapping pages or duplicate handles. Restart the scan.")
+                self._write_scan_state(conn, state)
+        # Publish the exact state that committed. A subsequent SELECT could see
+        # a replacement scan from another client or the next continuation.
+        if scan and scan_receipt is not None:
+            scan_receipt.update(state)
         if skipped:
             logger.info("Skipped %s invalid entities during batch upsert", skipped)
         return len(rows)
@@ -1842,6 +1874,7 @@ class CADDatabase:
     def delete_entity(self, handle: str) -> bool:
         scoped_handle = self._entity_key(handle)
         with self._conn() as conn:
+            self._mark_scan_stale(conn)
             conn.execute("DELETE FROM cad_geometry_relations WHERE entity_handle = ?", (scoped_handle,))
             conn.execute("DELETE FROM cad_geometry_primitives WHERE entity_handle = ?", (scoped_handle,))
             conn.execute("DELETE FROM cad_topology_summary WHERE entity_handle = ?", (scoped_handle,))
@@ -1900,6 +1933,7 @@ class CADDatabase:
     def _invalidate_scoped_geometry(self) -> int:
         scope_sql, scope_params = self._entity_scope_clause()
         with self._conn() as conn:
+            self._mark_scan_stale(conn)
             rows = conn.execute(
                 f"SELECT handle, properties FROM cad_entities WHERE {scope_sql}",
                 scope_params,
@@ -1926,26 +1960,55 @@ class CADDatabase:
             self._delete_topology_for_handles(conn, scoped_handles)
             return len(scoped_handles)
 
+    def _read_scan_state(self, conn: sqlite3.Connection) -> dict:
+        scope, params = self._entity_scope_clause()
+        row = conn.execute(f"SELECT scan_state FROM cad_drawings WHERE {scope}", params).fetchone()
+        return json.loads(row["scan_state"] or "{}") if row else {}
+
+    def get_scan_state(self) -> dict:
+        """Last published model-space scan, scoped to this workspace and drawing."""
+        with self._conn() as conn:
+            return self._read_scan_state(conn)
+
+    def _write_scan_state(self, conn: sqlite3.Connection, state: dict) -> None:
+        scope, params = self._entity_scope_clause()
+        conn.execute(f"UPDATE cad_drawings SET scan_state=? WHERE {scope}", (json.dumps(state), *params))
+
+    def _mark_scan_stale(self, conn: sqlite3.Connection) -> None:
+        state = self._read_scan_state(conn)
+        if state and not state.get("stale"):
+            state.update(complete=False, stale=True, next_offset=None)
+            self._write_scan_state(conn, state)
+
+    def mark_scan_stale(self) -> None:
+        with self._conn() as conn:
+            self._mark_scan_stale(conn)
+
     def clear_entities(self, clear_annotations: bool = False,
                        clear_understanding: bool = False):
-        scope_sql, scope_params = self._entity_scope_clause()
         with self._conn() as conn:
-            handle_subquery = f"SELECT handle FROM cad_entities WHERE {scope_sql}"
-            for table in (
-                "cad_geometry_relations",
-                "cad_geometry_primitives",
-                "cad_topology_summary",
-            ):
-                conn.execute(
-                    f"DELETE FROM {table} WHERE entity_handle IN ({handle_subquery})",
-                    scope_params,
-                )
-            conn.execute(f"DELETE FROM cad_entities WHERE {scope_sql}", scope_params)
-            if clear_annotations:
-                thread_sql, thread_params = self._thread_scope_clause()
-                conn.execute(f"DELETE FROM cad_spatial_annotations WHERE {thread_sql}", thread_params)
-            if clear_understanding:
-                self._clear_understanding_cache_conn(conn)
+            self._clear_entities_conn(conn, clear_annotations, clear_understanding)
+            self._write_scan_state(conn, {})
+
+    def _clear_entities_conn(self, conn: sqlite3.Connection, clear_annotations: bool,
+                             clear_understanding: bool) -> None:
+        scope_sql, scope_params = self._entity_scope_clause()
+        handle_subquery = f"SELECT handle FROM cad_entities WHERE {scope_sql}"
+        for table in (
+            "cad_geometry_relations",
+            "cad_geometry_primitives",
+            "cad_topology_summary",
+        ):
+            conn.execute(
+                f"DELETE FROM {table} WHERE entity_handle IN ({handle_subquery})",
+                scope_params,
+            )
+        conn.execute(f"DELETE FROM cad_entities WHERE {scope_sql}", scope_params)
+        if clear_annotations:
+            thread_sql, thread_params = self._thread_scope_clause()
+            conn.execute(f"DELETE FROM cad_spatial_annotations WHERE {thread_sql}", thread_params)
+        if clear_understanding:
+            self._clear_understanding_cache_conn(conn)
 
     def _clear_understanding_cache_conn(self, conn: sqlite3.Connection) -> Dict[str, int]:
         thread_sql, thread_params = self._thread_scope_clause()
@@ -1978,37 +2041,19 @@ class CADDatabase:
                                   keep_per_scope: int) -> int:
         if keep_per_scope < 1 or not self._table_exists(conn, table):
             return 0
-        groups = conn.execute(
-            f"SELECT {self._scope_group_columns()} FROM {table} "
-            f"GROUP BY {self._scope_group_columns()}"
-        ).fetchall()
-        deleted = 0
-        for group in groups:
-            params = (
-                group["workspace_id"], group["drawing_id"],
-                group["conversation_id"], group["thread_id"],
-                keep_per_scope,
+        cursor = conn.execute(f"""
+            DELETE FROM {table} WHERE rowid IN (
+                SELECT rid FROM (
+                    SELECT rowid AS rid,
+                           row_number() OVER (
+                               PARTITION BY {self._scope_group_columns()}
+                               ORDER BY {order_column} DESC, {pk_column} DESC
+                           ) AS position
+                    FROM {table}
+                ) WHERE position > ?
             )
-            rows = conn.execute(f'''
-                SELECT {pk_column}
-                FROM {table}
-                WHERE workspace_id = ? AND drawing_id = ?
-                  AND conversation_id = ? AND thread_id = ?
-                ORDER BY {order_column} DESC, {pk_column} DESC
-                LIMIT -1 OFFSET ?
-            ''', params).fetchall()
-            ids = [row[pk_column] for row in rows]
-            for i in range(0, len(ids), 900):
-                chunk = ids[i:i + 900]
-                if not chunk:
-                    continue
-                placeholders = ",".join("?" for _ in chunk)
-                cursor = conn.execute(
-                    f"DELETE FROM {table} WHERE {pk_column} IN ({placeholders})",
-                    chunk,
-                )
-                deleted += max(cursor.rowcount, 0)
-        return deleted
+        """, (keep_per_scope,))
+        return max(cursor.rowcount, 0)
 
     def get_maintenance_status(self) -> Dict[str, Any]:
         with self._conn() as conn:
@@ -2352,7 +2397,7 @@ class CADDatabase:
             params.extend(bbox)
 
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-        query = f"SELECT * FROM cad_entities {where} LIMIT ? OFFSET ?"
+        query = f"SELECT * FROM cad_entities {where} ORDER BY native_handle LIMIT ? OFFSET ?"
         params.extend([limit, offset])
 
         with self._conn() as conn:
@@ -2711,6 +2756,7 @@ class CADDatabase:
             "cad_constraints",
             "cad_validation_reports",
             "cad_view_snapshots",
+            "cad_vlm_findings",
             "cad_image_traces",
         ):
             if not self._table_exists(conn, table):
@@ -2723,6 +2769,31 @@ class CADDatabase:
                   AND drawing_id = cad_current_drawing_id()
                   AND conversation_id = cad_current_conversation_id()
                   AND thread_id = cad_current_thread_id()
+            ''')
+        if self._table_exists(conn, "cad_plan_runs"):
+            # A manually assigned drawing_id may outlive a file replacement.
+            # Keep the private request digest out of MCP-facing SQL results.
+            ctx = self.get_context()
+            conn.create_function("cad_current_drawing_revision", 0,
+                                 lambda: make_drawing_id(ctx.drawing_name, ctx.drawing_path),
+                                 deterministic=True)
+            conn.execute('''
+                CREATE TEMP VIEW IF NOT EXISTS cad_plan_runs AS
+                SELECT run_id, request_id, plan_id, workspace_id, drawing_id,
+                       conversation_id, thread_id, status, step_count, completed_steps,
+                       pending_step, started_at, updated_at, finished_at, evidence
+                FROM main.cad_plan_runs
+                WHERE workspace_id = cad_current_workspace_id()
+                  AND drawing_id = cad_current_drawing_id()
+                  AND conversation_id = cad_current_conversation_id()
+                  AND thread_id = cad_current_thread_id()
+                  AND drawing_revision = cad_current_drawing_revision()
+            ''')
+            conn.execute('''
+                CREATE TEMP VIEW IF NOT EXISTS cad_plan_steps AS
+                SELECT s.*
+                FROM main.cad_plan_steps AS s
+                JOIN temp.cad_plan_runs USING(run_id, workspace_id, drawing_id, conversation_id, thread_id)
             ''')
 
     @staticmethod

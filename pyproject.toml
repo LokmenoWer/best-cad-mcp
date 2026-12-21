@@ -1,10 +1,11 @@
 [project]
 name = "best-cad-mcp"
-version = "1.9.1"
+version = "1.10.0"
 description = "Comprehensive Windows AutoCAD MCP server with 300+ specialized tools for handle-first drawing, editing, understanding, validation, visual grounding, plotting, and guarded CAD automation."
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     {name = "CAD MCP Developer"}
 ]
@@ -14,7 +15,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "Intended Audience :: Manufacturing",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
@@ -29,6 +29,7 @@ dependencies = [
     "mcp[cli]>=2.0.0,<3.0.0",
     "packaging>=24.2",
     "pypdf>=5.0,<7.0",
+    "pydantic>=2.10,<3.0",
     "pywin32>=311; sys_platform == 'win32'",
     "comtypes>=1.4.0; sys_platform == 'win32'",
     "pyautocad>=0.2.0; sys_platform == 'win32'",
@@ -56,6 +57,7 @@ dev = [
 ]
 
 [project.scripts]
+best-cad-mcp = "src.server:main"
 cad-mcp = "src.server:main"
 cad-mcp-doctor = "src.doctor:main"
 
@@ -83,13 +85,17 @@ ignore = ["E701"]
 "src/cad_understanding/__init__.py" = ["F401"]
 "scripts/*.py" = ["E402"]
 
+[tool.setuptools]
+include-package-data = false
+
 [tool.setuptools.packages.find]
 where = ["."]
-exclude = ["build*"]
+include = ["src", "src.*", "prompts"]
+namespaces = false
 
 [tool.setuptools.package-data]
 prompts = ["*.md"]
 
 [build-system]
-requires = ["setuptools>=75.0", "wheel"]
+requires = ["setuptools>=77.0.3", "wheel"]
 build-backend = "setuptools.build_meta"

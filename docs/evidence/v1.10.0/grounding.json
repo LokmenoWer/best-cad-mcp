@@ -1,0 +1,344 @@
+{
+  "module": "src/cad_understanding/view_grounding.py",
+  "baseline_commit": "1b92127c8285ec9dd38046be64123ca930c5a418",
+  "baseline_sha256": "f87b2a64fcbb70f77e5aab85748f474c892b1910754d809baec775aa6e7aa31a",
+  "current_sha256": "1f8b1db3f76e18fb5f7a2f405f657409b25bbfdbba680d1f94f560c6ef586947",
+  "platform": "Windows AMD64",
+  "python": "3.13.7",
+  "sqlite": "3.50.4",
+  "settings": {
+    "baseline_ref": "1b92127",
+    "cases": [
+      "mixed",
+      "full",
+      "polyline",
+      "summary"
+    ],
+    "stages": [
+      "primitive_overlays",
+      "all_overlays",
+      "region"
+    ],
+    "count": 60,
+    "vertices": 40,
+    "samples": 3
+  },
+  "method": "One untimed warm-up then alternating timed calls on the same SQLite fixture. Full ordered JSON equality on every invocation.",
+  "cases": {
+    "mixed": {
+      "entities": 60,
+      "primitives": 15,
+      "query": [
+        24,
+        14,
+        36,
+        30
+      ],
+      "input_sha256": "39548c6d34ec2963173d9e8379bddf5b18175e174d225bece0bb77e6eb4514e3",
+      "primitive_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 6420,
+        "result_sha256": "7867f1cad6f5c07eae9951942aad89def76dcbb7d334bb894e88305b096b9f13",
+        "speedup": 50.40511161867925,
+        "baseline": {
+          "connections": 60,
+          "samples_ms": [
+            291.9812,
+            302.3349,
+            313.1517
+          ],
+          "median_ms": 302.3349
+        },
+        "current": {
+          "connections": 1,
+          "samples_ms": [
+            5.1473,
+            5.9981,
+            6.4288
+          ],
+          "median_ms": 5.9981
+        }
+      },
+      "all_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 57126,
+        "result_sha256": "88ac9244bae3a05787012e11eac18d8c53614a0ad2c1b3acbe69ca7ea0626741",
+        "speedup": 9.132949002493376,
+        "baseline": {
+          "connections": 64,
+          "samples_ms": [
+            312.6398,
+            286.6763,
+            293.3969
+          ],
+          "median_ms": 293.3969
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            32.1251,
+            33.3227,
+            27.2713
+          ],
+          "median_ms": 32.1251
+        }
+      },
+      "region": {
+        "complete_json_equal": true,
+        "result_bytes": 12528,
+        "result_sha256": "254801dfb39e0f34c611bb71c1ac235af4061f9208e7b72ce4f01116334fb429",
+        "speedup": 22.97435985020215,
+        "baseline": {
+          "connections": 139,
+          "samples_ms": [
+            799.6448,
+            664.807,
+            739.8525
+          ],
+          "median_ms": 739.8525
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            32.2034,
+            30.5317,
+            37.5559
+          ],
+          "median_ms": 32.2034
+        },
+        "candidate_count": 4
+      }
+    },
+    "full": {
+      "entities": 60,
+      "primitives": 180,
+      "query": [
+        24,
+        14,
+        36,
+        30
+      ],
+      "input_sha256": "39548c6d34ec2963173d9e8379bddf5b18175e174d225bece0bb77e6eb4514e3",
+      "primitive_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 77245,
+        "result_sha256": "ab3418ed21ddd3f975bac5c8e4e459142c3a8ce34d7a4194b55c2e2972481f53",
+        "speedup": 33.54386063374828,
+        "baseline": {
+          "connections": 60,
+          "samples_ms": [
+            284.6594,
+            298.8389,
+            308.0659
+          ],
+          "median_ms": 298.8389
+        },
+        "current": {
+          "connections": 1,
+          "samples_ms": [
+            8.9089,
+            12.7027,
+            7.9621
+          ],
+          "median_ms": 8.9089
+        }
+      },
+      "all_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 198776,
+        "result_sha256": "cd56b48530d0d32c4d42d490ea435839f732a9b787470bb53f6175b25981e2c6",
+        "speedup": 9.746766346267949,
+        "baseline": {
+          "connections": 64,
+          "samples_ms": [
+            285.0931,
+            314.1797,
+            295.6896
+          ],
+          "median_ms": 295.6896
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            26.7349,
+            30.3372,
+            31.5927
+          ],
+          "median_ms": 30.3372
+        }
+      },
+      "region": {
+        "complete_json_equal": true,
+        "result_bytes": 17873,
+        "result_sha256": "9154f0e0e8423de710096fafd5ae8ac153775674852ac60d5a088280206260bb",
+        "speedup": 26.68680845691199,
+        "baseline": {
+          "connections": 304,
+          "samples_ms": [
+            1395.0369,
+            1335.8913,
+            1539.7516
+          ],
+          "median_ms": 1395.0369
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            53.9827,
+            52.2744,
+            52.1032
+          ],
+          "median_ms": 52.2744
+        },
+        "candidate_count": 4
+      }
+    },
+    "polyline": {
+      "entities": 1,
+      "primitives": 79,
+      "query": [
+        25,
+        175,
+        47,
+        225
+      ],
+      "input_sha256": "d56e2b26e1866afc489011efad098c8d30aab7ccebd4507bdba6c60e44a5ea77",
+      "primitive_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 42464,
+        "result_sha256": "e8a8334b0b15913ccc3cd122dea479fd3beb10ac0205b5e004c3de5d1cba7beb",
+        "speedup": 0.8886505274877462,
+        "baseline": {
+          "connections": 1,
+          "samples_ms": [
+            7.2205,
+            6.545,
+            6.1287
+          ],
+          "median_ms": 6.545
+        },
+        "current": {
+          "connections": 1,
+          "samples_ms": [
+            8.3837,
+            5.7133,
+            7.3651
+          ],
+          "median_ms": 7.3651
+        }
+      },
+      "all_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 89636,
+        "result_sha256": "c4c27d9025a9e5dc8d97f258f8f8b59a30898ee42670cc223dc2984eedafd768",
+        "speedup": 0.9772180832138352,
+        "baseline": {
+          "connections": 5,
+          "samples_ms": [
+            27.1908,
+            24.8831,
+            29.1543
+          ],
+          "median_ms": 27.1908
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            26.358,
+            36.4866,
+            27.8247
+          ],
+          "median_ms": 27.8247
+        }
+      },
+      "region": {
+        "complete_json_equal": true,
+        "result_bytes": 32311,
+        "result_sha256": "d0c812f7b4b8b4f879a8c94aa625831f93f1c9851d81af6bab9ae8577f40f46a",
+        "speedup": 21.889473135622044,
+        "baseline": {
+          "connections": 85,
+          "samples_ms": [
+            749.2921,
+            813.3135,
+            798.0289
+          ],
+          "median_ms": 798.0289
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            34.9345,
+            37.906,
+            36.4572
+          ],
+          "median_ms": 36.4572
+        },
+        "candidate_count": 1
+      }
+    },
+    "summary": {
+      "entities": 60,
+      "primitives": 0,
+      "query": [
+        24,
+        14,
+        36,
+        30
+      ],
+      "input_sha256": "39548c6d34ec2963173d9e8379bddf5b18175e174d225bece0bb77e6eb4514e3",
+      "primitive_overlays": {
+        "skipped": "Summary-only scans do not contain primitive overlays."
+      },
+      "all_overlays": {
+        "complete_json_equal": true,
+        "result_bytes": 44289,
+        "result_sha256": "c847cd9e55f7ab901211170012d24f87b0954f38d58b922c73aaf94a8d09dbb5",
+        "speedup": 10.341588180088213,
+        "baseline": {
+          "connections": 64,
+          "samples_ms": [
+            278.7875,
+            282.3444,
+            275.6876
+          ],
+          "median_ms": 278.7875
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            26.9579,
+            28.8898,
+            23.7804
+          ],
+          "median_ms": 26.9579
+        }
+      },
+      "region": {
+        "complete_json_equal": true,
+        "result_bytes": 10418,
+        "result_sha256": "b550c59be9dd5dd8a790bde1b51e8464146f909585847065458e84cb716de640",
+        "speedup": 17.82546494992847,
+        "baseline": {
+          "connections": 124,
+          "samples_ms": [
+            585.0214,
+            615.1523,
+            610.54
+          ],
+          "median_ms": 610.54
+        },
+        "current": {
+          "connections": 5,
+          "samples_ms": [
+            34.251,
+            27.1807,
+            37.0281
+          ],
+          "median_ms": 34.251
+        },
+        "candidate_count": 4
+      }
+    }
+  }
+}

@@ -9,7 +9,11 @@ import math
 import random
 import re
 import string
+import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from src.com_errors import classify_com_error
+from src.operation_result import OperationText
 
 
 # ── Color Helpers ───────────────────────────────────────────────
@@ -145,14 +149,54 @@ def format_entity_list(entities: List[Dict], max_items: int = 50) -> str:
     return "\n".join(lines)
 
 def format_success(message: str, **kwargs) -> str:
-    """Format a success result string."""
+    """Preserve native fields for CADPlan while keeping client text compatible."""
+    for key in ("handle", "new_handle"):
+        if key in kwargs and not str(kwargs[key] or "").strip():
+            return format_error("AutoCAD returned no entity handle. Rescan before retrying.")
     parts = [f"OK: {message}"]
     for k, v in kwargs.items():
         parts.append(f"  {k}: {v}")
-    return "\n".join(parts)
+    return OperationText("\n".join(parts), **kwargs)
 
 def format_error(message: str) -> str:
-    return f"ERROR: {message}"
+    return OperationText(f"ERROR: {message}", ok=False)
+
+
+def prepare_drawing_layer(controller: Any, name: Optional[str]) -> Optional[str]:
+    """Stop creation when a requested layer cannot be created or activated."""
+    if name is None:
+        return None
+    if not name.strip():
+        return format_error("Layer name cannot be blank.")
+    for action in (controller.create_layer, controller.set_current_layer):
+        result = action(name)
+        if not result or not result.get("success"):
+            reason = result.get("message") if isinstance(result, dict) else "No confirmation from AutoCAD."
+            return format_error(f"Could not prepare layer {name!r}: {reason}")
+    return None
+
+
+def created_handle(entity: Any) -> str:
+    """Read a newly created object's identity without replaying its creation."""
+    if isinstance(entity, dict):
+        if entity.get("success") is False or entity.get("error"):
+            raise RuntimeError(entity.get("message") or entity.get("error") or "AutoCAD creation failed.")
+        handle = entity.get("new_handle") or entity.get("handle")
+    else:
+        for attempt in range(2):
+            try:
+                try:
+                    handle = entity.Handle
+                except AttributeError:
+                    handle = getattr(entity, "handle", None)
+                break
+            except Exception as exc:
+                if attempt or not classify_com_error(exc)["retryable"]:
+                    raise
+                time.sleep(0.5)
+    if not str(handle or "").strip():
+        raise RuntimeError("AutoCAD returned no entity handle. Rescan before retrying.")
+    return str(handle).strip()
 
 
 # ── Validation Helpers ─────────────────────────────────────────
