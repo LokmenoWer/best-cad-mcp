@@ -302,7 +302,7 @@ def test_nested_contract_matches_every_live_signature_even_in_compact_profile(ro
         ("format_table", {"table_handle": "one"}, "one"),
         ("delete_entities", {"handles": "many"}, "none"),
         ("create_block", {"entity_handles": "many"}, "none"),
-        ("add_hatch", {}, "one"),
+        ("add_hatch", {"boundary_handles": "many"}, "one"),
         ("hatch_add_boundary", {"handle": "one", "boundary_handles": "many"}, "one"),
     ],
 )

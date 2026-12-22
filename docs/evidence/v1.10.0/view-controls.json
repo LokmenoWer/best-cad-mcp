@@ -1,0 +1,83 @@
+{
+  "landmarks": [
+    [
+      45,
+      35
+    ],
+    [
+      120,
+      55
+    ],
+    [
+      81,
+      75
+    ],
+    [
+      99,
+      75
+    ],
+    [
+      90,
+      66
+    ],
+    [
+      90,
+      84
+    ]
+  ],
+  "limit_px": 3,
+  "twisted": {
+    "image_sha256": "a689528d622a1121dab469025bd826f2c552dd6dc60af1839d7ad5059abe7553",
+    "observed": {
+      "max_round_trip_error_mm": 2.0097183471152322e-14,
+      "nearest_stroke_px": [
+        0.073,
+        1.3744,
+        0.1461,
+        0.2054,
+        0.2313,
+        0.1002
+      ],
+      "within_limit": 6
+    },
+    "wrong_orientation": {
+      "max_round_trip_error_mm": 1.4210854715202004e-14,
+      "nearest_stroke_px": [
+        356.0722,
+        173.7412,
+        96.5115,
+        4.5734,
+        18.2994,
+        102.546
+      ],
+      "within_limit": 0
+    }
+  },
+  "bottom": {
+    "image_sha256": "45255ba35a6fc674fcdc179040b5b4aab5e36a302ced402b33667296a42343aa",
+    "observed": {
+      "max_round_trip_error_mm": 2.842170943040401e-14,
+      "nearest_stroke_px": [
+        0.2932,
+        0.7472,
+        0.4494,
+        0.4176,
+        0.5003,
+        0.3552
+      ],
+      "within_limit": 6
+    },
+    "wrong_orientation": {
+      "max_round_trip_error_mm": 2.842170943040401e-14,
+      "nearest_stroke_px": [
+        239.3772,
+        172.9558,
+        41.5565,
+        42.4114,
+        9.0085,
+        8.8717
+      ],
+      "within_limit": 0
+    }
+  }
+}

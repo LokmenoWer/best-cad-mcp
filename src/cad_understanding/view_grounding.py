@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import json
 import math
 import re
@@ -11,7 +10,9 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src import cad_export
 from src.cad_database import CADDatabase
+from src.operation_result import failure_message
 
 from .common import (
     all_entities,
@@ -35,6 +36,7 @@ from .common import (
 from .result import ToolResult, error_result, ok_result
 
 DEFAULT_IMAGE_SIZE = (1600, 1000)
+_RASTER_SUFFIXES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 AUTOCAD_WMF_SELECTION_FRAME_PADDING_RATIO = 0.00375
 SNAPSHOT_SCHEMA_VERSION = "cad-view-snapshot/v3"
 OVERLAY_SIDECAR_SCHEMA_VERSION = "cad-overlay-items/v2"
@@ -138,10 +140,13 @@ def compute_view_transform(view: Dict[str, Any],
     limitations: List[str] = []
     direction = _normalize_direction(view.get("direction") or view.get("view_direction"))
     is_plan = abs(direction[0]) <= 1e-9 and abs(direction[1]) <= 1e-9 and abs(abs(direction[2]) - 1.0) <= 1e-9
-    confidence = 0.98 if is_plan else 0.45
     if not is_plan:
         limitations.append("non_plan_view")
         warnings.append("Exact 3D/non-plan projection is unavailable; using a 2D plan-view approximation.")
+    bottom = is_plan and direction[2] < 0
+    if bottom:
+        limitations.append("bottom_view")
+        warnings.append("The bottom view reverses the display X axis. Verify landmarks before selecting geometry.")
 
     width, height = _view_dimensions(view, image_width, image_height)
     center = _point(view.get("center") or view.get("target"), [0.0, 0.0, 0.0])
@@ -163,10 +168,14 @@ def compute_view_transform(view: Dict[str, Any],
     ]
     center_work = apply_matrix_2d(world_to_work, center[0], center[1])
 
-    # World/UCS work coordinates -> DCS view coordinates.
+    # The arbitrary-axis basis for -Z is (-X, Y). Reflect about the
+    # camera center before applying the twist in display coordinates.
+    # VIEWTWIST is the WCS-to-display rotation. For example, after
+    # UCSFOLLOW on the (4, 3) axis AutoCAD reports 2π - atan2(3, 4).
+    x_sign = -1.0 if bottom else 1.0
     work_to_view = [
-        [cos_t, sin_t, -(cos_t * center_work[0] + sin_t * center_work[1])],
-        [-sin_t, cos_t, sin_t * center_work[0] - cos_t * center_work[1]],
+        [x_sign * cos_t, -sin_t, -x_sign * cos_t * center_work[0] + sin_t * center_work[1]],
+        [x_sign * sin_t, cos_t, -(x_sign * sin_t * center_work[0] + cos_t * center_work[1])],
         [0.0, 0.0, 1.0],
     ]
     view_to_pixel = [
@@ -212,7 +221,7 @@ def compute_view_transform(view: Dict[str, Any],
         "world_extent": extent,
         "content_bbox": content_bbox,
         "scale": scale,
-        "confidence": round(confidence, 3),
+        "confidence": 0.45 if limitations else 0.98,
         "warnings": warnings,
         "limitations": limitations,
         "transform_chain": {
@@ -260,15 +269,28 @@ def bbox_world_to_pixel(bbox: Tuple[float, float, float, float],
     ]
 
 
+def _visible_pixel_bbox(bbox: Optional[BBox],
+                        view_extent: BBox,
+                        matrix: Sequence[Sequence[float]],
+                        content_bbox: Optional[Sequence[float]]) -> Optional[List[float]]:
+    """Test both sets of axes for a world rectangle and a rotated viewport."""
+    if bbox is None or not bbox_intersects(bbox, view_extent):
+        return None
+    pixels = bbox_world_to_pixel(bbox, matrix)
+    if content_bbox is not None and (not all(map(math.isfinite, pixels)) or not bbox_intersects(pixels, content_bbox)):
+        return None
+    return pixels
+
+
 def _read_bmp_size(filepath: str) -> Optional[Tuple[int, int]]:
     try:
         with open(filepath, "rb") as fh:
             header = fh.read(26)
-        if header[:2] != b"BM":
+        if len(header) < 26 or header[:2] != b"BM":
             return None
         width = int.from_bytes(header[18:22], "little", signed=True)
         height = abs(int.from_bytes(header[22:26], "little", signed=True))
-        return width, height
+        return (width, height) if width > 0 and height > 0 else None
     except Exception:
         return None
 
@@ -300,6 +322,23 @@ def _read_wmf_size(filepath: str) -> Optional[Tuple[int, int]]:
 
 
 def _try_convert_wmf_to_raster(wmf_path: Path) -> Optional[Path]:
+    """Keep old raster evidence intact until a fresh conversion succeeds."""
+    target = wmf_path.with_suffix(".png")
+    if not target.exists():
+        return _convert_wmf_to_png(wmf_path)
+    try:
+        with cad_export.staging_path(target) as staged:
+            source = staged.with_suffix(".wmf")
+            shutil.copyfile(wmf_path, source)
+            if _convert_wmf_to_png(source) is not None:
+                staged.replace(target)
+                return target
+    except OSError:
+        pass
+    return None
+
+
+def _convert_wmf_to_png(wmf_path: Path) -> Optional[Path]:
     """Convert a WMF file to PNG using available system tools.
 
     Tries ImageMagick (magick/convert), then wand, then Inkscape, then
@@ -366,74 +405,11 @@ def _try_convert_wmf_to_raster(wmf_path: Path) -> Optional[Path]:
         except Exception:
             pass
 
-    # AutoCAD's COM export is most reliable as WMF on Windows.  GDI+ can
-    # rasterize that native vector artifact without requiring a separate
-    # graphics package, so keep it as the final Windows-only fallback.
-    powershell = shutil.which("powershell.exe") or shutil.which("powershell")
-    if powershell:
-        script = r"""
-& {
-param([string]$SourcePath, [string]$TargetPath)
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Drawing
-$metafile = [System.Drawing.Imaging.Metafile]::FromFile($SourcePath)
-try {
-    $sourceWidth = [Math]::Max(1, [int]$metafile.Width)
-    $sourceHeight = [Math]::Max(1, [int]$metafile.Height)
-    # Placeable WMFs report logical-unit dimensions that can be tens of
-    # thousands of units wide.  Scale both up and down to a bounded raster.
-    $scale = [Math]::Max(0.01, [Math]::Min(4.0, 2400.0 / [Math]::Max($sourceWidth, $sourceHeight)))
-    $width = [Math]::Max(1, [int][Math]::Round($sourceWidth * $scale))
-    $height = [Math]::Max(1, [int][Math]::Round($sourceHeight * $scale))
-    $bitmap = New-Object System.Drawing.Bitmap($width, $height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
-    try {
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        try {
-            $graphics.Clear([System.Drawing.Color]::White)
-            $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
-            $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-            $destination = [System.Drawing.Rectangle]::FromLTRB(0, 0, $width, $height)
-            $graphics.DrawImage($metafile, $destination)
-        }
-        finally {
-            $graphics.Dispose()
-        }
-        $bitmap.Save($TargetPath, [System.Drawing.Imaging.ImageFormat]::Png)
-    }
-    finally {
-        $bitmap.Dispose()
-    }
-}
-finally {
-    $metafile.Dispose()
-}
-}
-"""
-        try:
-            source_literal = str(wmf_path.resolve()).replace("'", "''")
-            target_literal = str(png_path.resolve()).replace("'", "''")
-            invocation = script.rstrip() + f" '{source_literal}' '{target_literal}'"
-            encoded_command = base64.b64encode(
-                invocation.encode("utf-16-le")
-            ).decode("ascii")
-            result = subprocess.run(
-                [
-                    powershell,
-                    "-NoLogo",
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-EncodedCommand",
-                    encoded_command,
-                ],
-                capture_output=True,
-                timeout=45,
-            )
-            if result.returncode == 0 and png_path.exists() and png_path.stat().st_size > 0:
-                return png_path
-        except Exception:
-            pass
-
-    return None
+    try:
+        cad_export.render_metafile(wmf_path, png_path)
+    except Exception:
+        return None
+    return png_path
 
 
 def _pillow_capability() -> Dict[str, Any]:
@@ -449,7 +425,8 @@ def _pillow_capability() -> Dict[str, Any]:
         return {"available": False, "version": "", "error": f"{type(exc).__name__}: {exc}"}
 
 
-def _image_size(filepath: str) -> Tuple[int, int]:
+def _image_size(filepath: str) -> Optional[Tuple[int, int]]:
+    """Keep an unreadable file distinct from a real 1600 by 1000 image."""
     suffix = Path(filepath).suffix.lower()
     if suffix == ".bmp":
         size = _read_bmp_size(filepath)
@@ -464,8 +441,22 @@ def _image_size(filepath: str) -> Tuple[int, int]:
 
         with Image.open(filepath) as image:
             return int(image.width), int(image.height)
+    except ImportError:
+        # Windows can rasterize a WMF to PNG even without the visual extra.
+        if suffix == ".png":
+            try:
+                with open(filepath, "rb") as stream:
+                    header = stream.read(24)
+                if len(header) == 24 and header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+                    width = int.from_bytes(header[16:20], "big")
+                    height = int.from_bytes(header[20:24], "big")
+                    if width and height:
+                        return width, height
+            except OSError:
+                pass
+        return None
     except Exception:
-        return DEFAULT_IMAGE_SIZE
+        return None
 
 
 def _svg_escape(value: Any) -> str:
@@ -774,7 +765,8 @@ def _entity_semantic_tags(database: CADDatabase) -> Dict[str, List[str]]:
 
 def _build_semantic_overlay_items(database: CADDatabase,
                                   view_extent: BBox,
-                                  matrix: Sequence[Sequence[float]]) -> List[Dict[str, Any]]:
+                                  matrix: Sequence[Sequence[float]],
+                                  content_bbox: Optional[Sequence[float]] = None) -> List[Dict[str, Any]]:
     """Expose multi-handle semantic shapes instead of flattening them to tags."""
     ensure_understanding_schema(database)
     scope = current_scope(database)
@@ -805,7 +797,8 @@ def _build_semantic_overlay_items(database: CADDatabase,
             float(row["bbox_min_x"]), float(row["bbox_min_y"]),
             float(row["bbox_max_x"]), float(row["bbox_max_y"]),
         )
-        if not bbox_intersects(world_bbox, view_extent):
+        pixel_bbox = _visible_pixel_bbox(world_bbox, view_extent, matrix, content_bbox)
+        if pixel_bbox is None:
             continue
         handles = [
             str(handle) for handle in decode_json(row["entity_handles"], [])
@@ -853,9 +846,7 @@ def _build_semantic_overlay_items(database: CADDatabase,
             "handles": handles,
             "native_handle": handles[0] if handles else "",
             "entity_type": str(row["object_type"] or "semantic_object"),
-            "pixel_bbox": _finite_pixel_bbox(
-                bbox_world_to_pixel(world_bbox, matrix)
-            ) or [],
+            "pixel_bbox": _finite_pixel_bbox(pixel_bbox) or [],
             "pixel_polygon": pixel_polygon,
             "pixel_path": pixel_path,
             "world_bbox": bbox_dict(world_bbox),
@@ -1213,11 +1204,17 @@ def _primitives_by_handle(database: CADDatabase, handles: Iterable[str]) -> dict
         params = (unique[0], database._entity_key(unique[0]))
     else:
         scope, drawing = database._entity_scope_clause("e")
+        # Most entities on a summary scan have no primitive rows. Probe the
+        # primitive index first, then verify ownership only for actual hits.
+        # CROSS JOIN keeps SQLite from reordering this into an entity scan.
+        prefix = database._scope_key(*drawing, "")
         query = f"""SELECT p.*, e.native_handle
-                    FROM cad_entities e JOIN cad_geometry_primitives p ON p.entity_handle=e.handle
-                    WHERE {scope} AND e.native_handle IN (SELECT value FROM json_each(?))
+                    FROM json_each(?) j
+                    CROSS JOIN cad_geometry_primitives p ON p.entity_handle = ? || j.value
+                    CROSS JOIN cad_entities e ON e.handle = p.entity_handle
+                    WHERE {scope} AND e.native_handle = j.value
                     ORDER BY e.native_handle, p.primitive_type, p.sequence_index, p.primitive_key"""
-        params = (*drawing, json.dumps(unique))
+        params = (json.dumps(unique), prefix, *drawing)
     result: dict[str, list[dict]] = {}
     with database._conn() as conn:
         for row in conn.execute(query, params):
@@ -1232,16 +1229,23 @@ def _primitives_by_handle(database: CADDatabase, handles: Iterable[str]) -> dict
 def _build_primitive_overlay_items(database: CADDatabase,
                                    entity_items: List[Dict[str, Any]],
                                    view_extent: BBox,
-                                   matrix: Sequence[Sequence[float]]) -> List[Dict[str, Any]]:
+                                   matrix: Sequence[Sequence[float]],
+                                   content_bbox: Optional[Sequence[float]] = None) -> List[Dict[str, Any]]:
     primitive_items: List[Dict[str, Any]] = []
     by_handle = _primitives_by_handle(database, (str(item.get("handle") or "") for item in entity_items))
+    if not by_handle:
+        return []
     for entity_item in entity_items:
         handle = str(entity_item.get("handle") or "")
+        primitives = by_handle.get(handle)
+        if not primitives:
+            continue
         parent_id = str(entity_item.get("overlay_id") or "")
-        for primitive_index, primitive in enumerate(by_handle.get(handle, []), start=1):
+        for primitive_index, primitive in enumerate(primitives, start=1):
             world_path = _primitive_world_path(primitive)
             world_bbox = _path_bbox(world_path) or _primitive_bbox(primitive)
-            if not world_bbox or not bbox_intersects(world_bbox, view_extent):
+            pixel_bbox = _visible_pixel_bbox(world_bbox, view_extent, matrix, content_bbox)
+            if pixel_bbox is None:
                 continue
             primitive_items.append({
                 "overlay_id": f"{parent_id}.P{primitive_index:02d}",
@@ -1254,9 +1258,7 @@ def _build_primitive_overlay_items(database: CADDatabase,
                 "primitive_key": primitive.get("primitive_key"),
                 "primitive_type": primitive.get("primitive_type"),
                 "role": primitive.get("role"),
-                "pixel_bbox": _finite_pixel_bbox(
-                    bbox_world_to_pixel(world_bbox, matrix)
-                ) or [],
+                "pixel_bbox": _finite_pixel_bbox(pixel_bbox) or [],
                 "pixel_path": _transform_finite_path(matrix, world_path),
                 "world_bbox": bbox_dict(world_bbox),
                 "world_path": world_path,
@@ -1271,15 +1273,16 @@ def _overlay_items_for_granularity(database: CADDatabase,
                                    screen_bboxes: Dict[str, List[float]],
                                    view_extent: BBox,
                                    matrix: Sequence[Sequence[float]],
-                                   overlay_granularity: str) -> Tuple[
+                                   overlay_granularity: str,
+                                   content_bbox: Optional[Sequence[float]] = None) -> Tuple[
                                        List[Dict[str, Any]],
                                        List[Dict[str, Any]],
                                        List[Dict[str, Any]],
                                        List[Dict[str, Any]],
                                    ]:
     entity_items = _build_overlay_items(database, visible_handles, screen_bboxes, matrix)
-    primitive_items = _build_primitive_overlay_items(database, entity_items, view_extent, matrix)
-    semantic_items = _build_semantic_overlay_items(database, view_extent, matrix)
+    primitive_items = _build_primitive_overlay_items(database, entity_items, view_extent, matrix, content_bbox)
+    semantic_items = _build_semantic_overlay_items(database, view_extent, matrix, content_bbox)
     granularity = (overlay_granularity or "entity").lower().strip()
     if granularity == "primitive":
         return primitive_items, primitive_items, semantic_items, entity_items
@@ -1535,16 +1538,17 @@ def _load_snapshot(database: CADDatabase, snapshot_id: str) -> Optional[Dict[str
 
 def _visible_entity_bboxes(database: CADDatabase,
                            view_extent: Tuple[float, float, float, float],
-                           matrix: Sequence[Sequence[float]]) -> Tuple[List[str], Dict[str, List[float]]]:
+                           matrix: Sequence[Sequence[float]],
+                           content_bbox: Optional[Sequence[float]] = None) -> Tuple[List[str], Dict[str, List[float]]]:
     visible = []
     screen_bboxes: Dict[str, List[float]] = {}
     for entity in all_entities(database):
-        bbox = bbox_from_row(entity)
-        if bbox is None or not bbox_intersects(bbox, view_extent):
+        pixels = _visible_pixel_bbox(bbox_from_row(entity), view_extent, matrix, content_bbox)
+        if pixels is None:
             continue
         handle = str(entity.get("handle"))
         visible.append(handle)
-        screen_bboxes[handle] = bbox_world_to_pixel(bbox, matrix)
+        screen_bboxes[handle] = pixels
     return visible, screen_bboxes
 
 
@@ -1588,35 +1592,93 @@ def _expand_extent_proportionally(extent: BBox,
     return min_x - pad_x, min_y - pad_y, max_x + pad_x, max_y + pad_y
 
 
+def _space_name(value: Any) -> str:
+    # ActiveSpace is acPaperSpace=0 even inside a floating model viewport.
+    name = str(value).strip().lower()
+    if name in {"0", "paper", "paperspace"}:
+        return "paper"
+    if name in {"1", "model", "modelspace"}:
+        return "model"
+    return "unknown"
+
+
+def _native_space(controller: Any) -> Optional[str]:
+    read = getattr(controller, "get_active_space", None)
+    if not callable(read):
+        return None
+    try:
+        info = read()
+    except Exception:
+        return "unknown"
+    if not isinstance(info, dict):
+        return None
+    if info.get("error") or info.get("success") is False:
+        return "unknown"
+    return _space_name(info.get("active_space"))
+
+
+def _unsupported_space(space: str) -> ToolResult:
+    return error_result(
+        "View mapping requires the Model tab. Switch to Model or use export_view_image for an image without mapping.",
+        data={
+            "error_code": "paper_space_unsupported" if space == "paper" else "active_space_unknown",
+            "status": "failed",
+            "space": space,
+        },
+        next_tools=["get_active_space_info", "export_view_image"],
+    )
+
+
 def get_current_view_context(filepath: Optional[str] = None,
                              image_size: Optional[Tuple[int, int]] = None) -> Dict[str, Any]:
     """Read the current AutoCAD view through tool/controller layers when available."""
     warnings: List[str] = []
     view: Dict[str, Any]
+    live = False
     try:
         from src.cad_tools import file_tools, view_tools
 
         if not getattr(view_tools.ctrl, "has_document", False):
             raise RuntimeError("AutoCAD controller has no active document")
+        live = True
         raw = view_tools.get_current_view()
         view = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
-        if not isinstance(view, dict) or view.get("error"):
-            raise ValueError(view.get("error") if isinstance(view, dict) else "invalid view payload")
+        if not isinstance(view, dict) or not view:
+            raise ValueError("Invalid view payload.")
+        if view.get("error") or view.get("success") is False:
+            raise ValueError(view.get("error") or view.get("message") or "AutoCAD view unavailable.")
+        if view.get("wcs"):
+            # World-space entities must be projected relative to the actual
+            # camera, even when a user has moved or rotated the drafting UCS.
+            view.update(view["wcs"])
+            view.pop("ucs", None)
+        center = view.get("center") or view.get("target")
+        direction = view.get("direction") or view.get("view_direction")
+        if (
+            not _finite_point2(center)
+            or not direction
+            or len(direction) != 3
+            or not all(map(math.isfinite, direction))
+            or math.hypot(*direction) <= 1e-12
+            or not all(math.isfinite(view[k]) and view[k] > 0 for k in ("width", "height"))
+            or not math.isfinite(view.get("twist", 0.0))
+        ):
+            raise ValueError("Invalid AutoCAD view center, size or direction.")
+        info = json.loads(file_tools.get_document_info())
+        if info.get("error") or info.get("success") is False:
+            raise ValueError(info.get("error") or info.get("message") or "Document unavailable.")
+        active_space = _native_space(view_tools.ctrl) or _space_name(info.get("active_space", view.get("active_space")))
         view_source = "current_autocad_view"
-        try:
-            info = json.loads(file_tools.get_document_info())
-        except Exception:
-            info = {}
-        active_space = str(info.get("active_space") or view.get("active_space") or "model").lower()
     except Exception as exc:
         view = {"center": [0, 0, 0], "height": 100, "width": 160, "target": [0, 0, 0], "direction": [0, 0, 1]}
         active_space = "model"
-        view_source = "default_fallback"
-        warnings.append(f"Could not read current AutoCAD view; used default mapping view: {exc}")
+        view_source = "unavailable_autocad_view" if live else "default_fallback"
+        warnings.append(f"Could not read current AutoCAD view: {exc}")
 
-    image_width, image_height = image_size or (_image_size(filepath) if filepath else DEFAULT_IMAGE_SIZE)
+    size = image_size or (_image_size(filepath) if filepath else None)
+    image_width, image_height = size or DEFAULT_IMAGE_SIZE
     context = {
-        "space": "paper" if active_space in {"paper", "1"} else "model",
+        "space": active_space,
         "view_source": view_source,
         "ucs": view.get("ucs") or {},
         "view": {
@@ -1644,7 +1706,13 @@ def get_current_view_context(filepath: Optional[str] = None,
     context["transform_chain"] = transform["transform_chain"]
     context["limitations"] = transform["limitations"]
     context["warnings"].extend(transform["warnings"])
-    context["confidence"] = transform["confidence"]
+    if view_source != "current_autocad_view":
+        context["limitations"].append("estimated_view_extent")
+    if active_space != "model":
+        context["limitations"].append("model_space_unavailable")
+    if size is None:
+        context["limitations"].append("estimated_image_size")
+    context["confidence"] = 0.45 if context["limitations"] else transform["confidence"]
     return context
 
 
@@ -1660,7 +1728,6 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     db = get_db(database)
     if filepath is None or not str(filepath).strip():
         out_dir = Path.cwd() / "cad_visual_exports"
-        out_dir.mkdir(parents=True, exist_ok=True)
         filepath = str(out_dir / f"cad_view_mapped_{stable_id('shot', now_iso())}.wmf")
     path = Path(filepath)
 
@@ -1673,20 +1740,14 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         from src.cad_tools import file_tools
 
         if getattr(file_tools.ctrl, "has_document", False):
+            space = _native_space(file_tools.ctrl)
+            if space is not None and space != "model":
+                return _unsupported_space(space)
             cad_export_attempted = True
-            # A failed export must never turn an artifact from an earlier run
-            # into fresh visual evidence. The exporter replaces these outputs.
-            stale_paths = [path]
-            if path.suffix.lower() == ".wmf":
-                stale_paths.append(path.with_suffix(".png"))
-            for stale_path in dict.fromkeys(stale_paths):
-                if stale_path.exists():
-                    stale_path.unlink()
+            # AutoCAD exports into a private same-volume directory. Never
+            # delete unrelated paths or treat a failed replacement as fresh.
             export_message = file_tools.export_view_image(str(path))
-            cad_export_failed = bool(re.search(
-                r"(^\s*ERROR\b|\bfailed\b|\bfailure\b|失败|错误)",
-                str(export_message), re.IGNORECASE,
-            ))
+            cad_export_failed = bool(failure_message(export_message))
             if cad_export_failed:
                 warnings.append(f"CAD view export reported failure: {export_message}")
         else:
@@ -1720,18 +1781,20 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
                 "render it externally. Coordinate grounding (ground_vlm_region / "
                 "map_pixel_region_to_world_bbox) still works without a VLM-readable image."
             )
-    elif path.suffix.lower() in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}:
+    elif path.suffix.lower() in _RASTER_SUFFIXES:
         vlm_ready = cad_artifact_available
         if not vlm_ready:
             vlm_blocked_reason = f"Expected raster image was not produced at {path}."
 
-    image_width, image_height = _image_size(str(raster_path))
-    # Degraded mode: if the image dimensions had to fall back to the hardcoded
-    # default (e.g. unreadable WMF header and no PIL), the aspect ratio is wrong
-    # and every pixel↔world transform would be skewed. Recover the aspect ratio
-    # from the scanned entity extent so grounding stays usable.
+    size = None if cad_export_failed else _image_size(str(raster_path))
+    image_width, image_height = size or DEFAULT_IMAGE_SIZE
     image_size_source = "image_file" if vlm_ready else "wmf_header_or_file"
-    if (image_width, image_height) == DEFAULT_IMAGE_SIZE:
+    if size is None:
+        image_size_source = "default_fallback"
+        if vlm_ready:
+            vlm_ready = False
+            vlm_blocked_reason = "The exported raster dimensions could not be read."
+            warnings.append(vlm_blocked_reason)
         recovered = _scanned_entity_extent(db)
         if recovered:
             ex_w = float(recovered[2]) - float(recovered[0])
@@ -1744,12 +1807,28 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
                     "Image dimensions were unreadable; estimated the aspect ratio from scanned "
                     "entity extents. Pixel mapping is approximate (transform_confidence=low)."
                 )
-        else:
-            image_size_source = "default_fallback"
+    # Never replace a prior mapping, overlay or tile set with evidence from a
+    # failed raster read. An offline WMF metadata preset is still supported.
+    artifact_failed = (
+        (cad_export_attempted and not cad_artifact_available)
+        or (raster_path.suffix.lower() in _RASTER_SUFFIXES and not vlm_ready)
+    )
     context = get_current_view_context(str(path), (image_width, image_height))
     warnings.extend(context.get("warnings", []))
+    mapping_view_source = context.get("view_source") or "current_autocad_view"
+    if not artifact_failed:
+        if context.get("space", "model") != "model":
+            return _unsupported_space(context["space"])
+        if mapping_view_source == "unavailable_autocad_view" or (
+            cad_export_attempted and mapping_view_source == "default_fallback"
+        ):
+            return error_result(
+                "AutoCAD did not return a usable camera. No mapping was published.",
+                data={"status": "failed", "error_code": "live_view_unavailable"},
+                warnings=warnings,
+                next_tools=["get_current_view", "get_document_info"],
+            )
     scanned_extent = _scanned_entity_extent(db)
-    mapping_view_source = "current_autocad_view"
     if (
         path.suffix.lower() == ".wmf" and scanned_extent
         and context.get("view_source") == "default_fallback"
@@ -1781,11 +1860,15 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     warnings.extend(w for w in transform["warnings"] if w not in warnings)
     visible_handles: List[str] = []
     entity_screen_bboxes: Dict[str, List[float]] = {}
-    if include_entity_bboxes:
+    if include_entity_bboxes and not artifact_failed:
         visible_handles, entity_screen_bboxes = _visible_entity_bboxes(
-            db, transform["world_extent"], transform["world_to_pixel"]
+            db, transform["world_extent"], transform["world_to_pixel"], transform["content_bbox"]
         )
-        if not visible_handles and scanned_extent:
+        if not visible_handles and scanned_extent and mapping_view_source == "current_autocad_view":
+            # A real viewport may legitimately contain no geometry. Moving
+            # the camera to the scan bounds here invents visible handles.
+            warnings.append("No scanned entities intersect the current AutoCAD view.")
+        elif not visible_handles and scanned_extent and mapping_view_source == "default_fallback":
             fallback_extent = (
                 _expand_extent_proportionally(
                     scanned_extent,
@@ -1808,11 +1891,11 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
                 viewport=context.get("viewport"),
             )
             visible_handles, entity_screen_bboxes = _visible_entity_bboxes(
-                db, transform["world_extent"], transform["world_to_pixel"]
+                db, transform["world_extent"], transform["world_to_pixel"], transform["content_bbox"]
             )
             mapping_view_source = "scanned_entity_extent_fallback"
             warnings.append(
-                "Current AutoCAD view contained no scanned entities; mapping fell back to scanned entity extents."
+                "No live viewport was available. Mapping fell back to scanned entity extents."
             )
 
     (
@@ -1820,18 +1903,21 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         primitive_overlay_items,
         semantic_overlay_items,
         entity_overlay_items,
-    ) = _overlay_items_for_granularity(
+    ) = ([], [], [], []) if artifact_failed else _overlay_items_for_granularity(
         db,
         visible_handles,
         entity_screen_bboxes,
         transform["world_extent"],
         transform["world_to_pixel"],
         overlay_granularity,
+        transform["content_bbox"],
     )
     overlay_path = ""
     overlay_items_path = ""
     overlay_vlm_ready = False
-    if include_overlay:
+    if not artifact_failed and (include_overlay or include_tiles):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    if include_overlay and not artifact_failed:
         overlay = create_overlay_artifact(
             str(raster_path),
             overlay_items,
@@ -1849,7 +1935,7 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         "tile_size": tile_size,
         "tile_overlap": tile_overlap,
     }
-    if include_tiles:
+    if include_tiles and not artifact_failed:
         tile_index = _build_tile_index(
             str(raster_path),
             overlay_path,
@@ -1861,8 +1947,6 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         )
         warnings.extend(tile_index.get("warnings", []))
 
-    raster_suffixes = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
-    requested_raster = path.suffix.lower() in raster_suffixes
     cad_export_status = (
         "success" if cad_export_attempted and cad_artifact_available
         else "existing_artifact" if cad_file_exists and not cad_export_attempted
@@ -1875,13 +1959,18 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         else "success" if overlay_vlm_ready
         else "degraded"
     )
-    transform_confidence = (
-        "low" if image_size_source.startswith("estimated") or image_size_source == "default_fallback"
-        else "normal"
-    )
-    mapping_status = "degraded" if transform_confidence == "low" else "success"
+    if image_size_source.startswith("estimated") or image_size_source == "default_fallback":
+        transform["limitations"].append("estimated_image_size")
+    if mapping_view_source in {"default_fallback", "scanned_entity_extent_for_wmf_export", "scanned_entity_extent_fallback"}:
+        transform["limitations"].append("estimated_view_extent")
+    # Forward the same uncertainty to pixel lookups and ranking. These tools
+    # consume the numeric confidence and limitations on the saved snapshot.
+    if transform["limitations"]:
+        transform["confidence"] = min(transform["confidence"], 0.45)
+    transform_confidence = "low" if transform["limitations"] else "normal"
+    mapping_status = "failed" if artifact_failed else "degraded" if transform_confidence == "low" else "success"
     overall_status = (
-        "failed" if cad_export_attempted and not cad_artifact_available
+        "failed" if artifact_failed
         else "ready" if vlm_ready and mapping_status == "success" and overlay_status != "degraded"
         else "degraded"
     )
@@ -1937,9 +2026,11 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         "export_message": export_message,
     }
     context_path = path.with_name(f"{path.stem}_mapping.json")
-    snapshot["context_json_path"] = str(context_path)
-    context_path.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-    _store_snapshot(db, snapshot)
+    if not artifact_failed:
+        snapshot["context_json_path"] = str(context_path)
+        with cad_export.staged_output(context_path) as staged:
+            staged.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        _store_snapshot(db, snapshot)
     if vlm_ready:
         readiness = f" VLM-ready image at {snapshot['vlm_image_path']} (send THIS file to the VLM)."
     else:
@@ -1951,7 +2042,7 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     next_tools = ["get_snapshot_image", "ground_vlm_region", "ground_vlm_overlay_id", "get_visible_entities_in_view", "explain_entity"]
     if not vlm_ready:
         next_tools = ["check_runtime_environment"] + next_tools
-    if (requested_raster and not vlm_ready) or (cad_export_attempted and not cad_artifact_available):
+    if artifact_failed:
         return error_result(
             "View image export did not produce the requested raster image." + readiness,
             data={"snapshot": snapshot, "status": "failed", "stages": stages},
@@ -2923,7 +3014,8 @@ def _semantic_shape_candidates(database: CADDatabase,
             viewport=snapshot.get("viewport"),
         )
         items = _build_semantic_overlay_items(
-            database, transform["world_extent"], snapshot["world_to_pixel"]
+            database, transform["world_extent"], snapshot["world_to_pixel"],
+            snapshot.get("content_bbox") or transform["content_bbox"]
         )
     needs_geometry_refresh = any(
         len(item.get("pixel_polygon") or []) < 3
@@ -2942,7 +3034,8 @@ def _semantic_shape_candidates(database: CADDatabase,
         refreshed_by_id = {
             str(item.get("object_id") or ""): item
             for item in _build_semantic_overlay_items(
-                database, transform["world_extent"], snapshot["world_to_pixel"]
+                database, transform["world_extent"], snapshot["world_to_pixel"],
+                snapshot.get("content_bbox") or transform["content_bbox"]
             )
         }
     candidates: List[Dict[str, Any]] = []

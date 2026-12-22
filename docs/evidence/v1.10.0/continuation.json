@@ -1,0 +1,86 @@
+{
+  "source_sha256": "576c2000482dc0e6ddf714f3949834d9e8ac3bceb7f22dfe76a0f11dbfd82609",
+  "mechanism": "Fail the postcondition after scale 3, close the MCP process and connect from a new one.",
+  "rollback_on_error": false,
+  "recorded_steps": [
+    "read_back",
+    "read_back",
+    "unconfirmed",
+    "not_started",
+    "not_started",
+    "not_started",
+    "not_started",
+    "not_started"
+  ],
+  "radius_5_before_resume": [
+    "98",
+    "99",
+    "9A"
+  ],
+  "duplicate_request_refused": true,
+  "stale_scan_refused": true,
+  "unbound_request_refused": true,
+  "resumed_handles": [
+    "9B",
+    "9C",
+    "9D",
+    "9E",
+    "9F"
+  ],
+  "target_display": {
+    "initial": {
+      "handles": [
+        "98",
+        "99",
+        "9A",
+        "9B",
+        "9C",
+        "9D",
+        "9E",
+        "9F"
+      ],
+      "show_and_clear_accepted": true,
+      "unchanged_dbmod": 0
+    },
+    "resume": {
+      "handles": [
+        "9B",
+        "9C",
+        "9D",
+        "9E",
+        "9F"
+      ],
+      "show_and_clear_accepted": true,
+      "unchanged_dbmod": 1
+    }
+  },
+  "compact_resume": {
+    "inline_json_bytes": 4835,
+    "reference_json_bytes": 83,
+    "identical_preview": true
+  },
+  "protected_during_resume": [
+    "95",
+    "96",
+    "97",
+    "98",
+    "99",
+    "9A"
+  ],
+  "reopened_steps": 0,
+  "verified": {
+    "entities": 525,
+    "unchanged": 517,
+    "changed": [
+      "98",
+      "99",
+      "9A",
+      "9B",
+      "9C",
+      "9D",
+      "9E",
+      "9F"
+    ],
+    "max_hole_center_shift_mm": 0.0
+  }
+}

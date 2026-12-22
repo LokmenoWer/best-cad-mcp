@@ -1,0 +1,454 @@
+{
+  "runs": [
+    {
+      "profile": "full",
+      "protocol": "2026-07-28",
+      "tools": 331,
+      "calls": {
+        "check_runtime_environment": 1,
+        "is_autocad_idle": 1,
+        "list_open_documents": 1
+      }
+    },
+    {
+      "profile": "agent",
+      "protocol": "2026-07-28",
+      "tools": 63,
+      "calls": {
+        "check_runtime_environment": 1,
+        "compile_cad_workflow": 2,
+        "dry_run_cad_plan": 3,
+        "execute_cad_plan": 1,
+        "export_drawing_ir": 1,
+        "get_cad_plan_run": 1,
+        "get_dimension_measurement": 2,
+        "get_document_info": 38,
+        "get_entity_properties": 22,
+        "list_open_documents": 2,
+        "open_drawing": 1,
+        "save_drawing": 1,
+        "scan_all_entities": 1,
+        "validate_cad_plan": 1
+      }
+    },
+    {
+      "profile": "full",
+      "protocol": "2026-07-28",
+      "tools": 331,
+      "calls": {
+        "check_runtime_environment": 1,
+        "close_drawing": 1,
+        "get_document_info": 2,
+        "is_autocad_idle": 1,
+        "list_open_documents": 2
+      }
+    },
+    {
+      "profile": "agent",
+      "protocol": "2025-11-25",
+      "tools": 63,
+      "calls": {
+        "check_runtime_environment": 1,
+        "compile_cad_workflow": 1,
+        "export_drawing_ir": 1,
+        "get_dimension_measurement": 2,
+        "get_document_info": 32,
+        "get_entity_properties": 22,
+        "list_open_documents": 2,
+        "open_drawing": 1,
+        "save_drawing": 1,
+        "scan_all_entities": 1,
+        "set_dimension_text_override": 1
+      }
+    },
+    {
+      "profile": "full",
+      "protocol": "2026-07-28",
+      "tools": 331,
+      "calls": {
+        "check_runtime_environment": 1,
+        "close_drawing": 1,
+        "get_document_info": 2,
+        "is_autocad_idle": 1,
+        "list_open_documents": 2
+      }
+    },
+    {
+      "profile": "agent",
+      "protocol": "2026-07-28",
+      "tools": 63,
+      "calls": {
+        "check_runtime_environment": 1,
+        "get_dimension_measurement": 2,
+        "get_document_info": 28,
+        "get_entity_properties": 22,
+        "list_open_documents": 2,
+        "open_drawing": 1,
+        "save_drawing": 1,
+        "set_dimension_text_override": 1
+      }
+    },
+    {
+      "profile": "full",
+      "protocol": "2026-07-28",
+      "tools": 331,
+      "calls": {
+        "check_runtime_environment": 1,
+        "close_drawing": 1,
+        "get_document_info": 2,
+        "is_autocad_idle": 1,
+        "list_open_documents": 2
+      }
+    },
+    {
+      "profile": "agent",
+      "protocol": "2026-07-28",
+      "tools": 63,
+      "calls": {
+        "check_runtime_environment": 1,
+        "get_dimension_measurement": 1,
+        "get_document_info": 13,
+        "get_entity_properties": 11,
+        "list_open_documents": 2,
+        "open_drawing": 1
+      }
+    },
+    {
+      "profile": "full",
+      "protocol": "2026-07-28",
+      "tools": 331,
+      "calls": {
+        "check_runtime_environment": 1,
+        "close_drawing": 1,
+        "get_document_info": 2,
+        "is_autocad_idle": 1,
+        "list_open_documents": 2
+      }
+    }
+  ],
+  "version": "1.10.0",
+  "sdk": "2.4.0",
+  "original_sha256": "576c2000482dc0e6ddf714f3949834d9e8ac3bceb7f22dfe76a0f11dbfd82609",
+  "ok": true,
+  "before": {
+    "circles": {
+      "bore": {
+        "handle": "96",
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "diameter": 40.0
+      },
+      "hole_001": {
+        "handle": "98",
+        "center": [
+          378.30294036547406,
+          200.07270415933377,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_002": {
+        "handle": "99",
+        "center": [
+          355.5727041593338,
+          222.80294036547406,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_003": {
+        "handle": "9A",
+        "center": [
+          323.42729584066626,
+          222.80294036547406,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_004": {
+        "handle": "9B",
+        "center": [
+          300.69705963452594,
+          200.07270415933377,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_005": {
+        "handle": "9C",
+        "center": [
+          300.69705963452594,
+          167.92729584066623,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_006": {
+        "handle": "9D",
+        "center": [
+          323.42729584066626,
+          145.19705963452594,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_007": {
+        "handle": "9E",
+        "center": [
+          355.5727041593338,
+          145.19705963452597,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hole_008": {
+        "handle": "9F",
+        "center": [
+          378.30294036547406,
+          167.92729584066623,
+          0.0
+        ],
+        "diameter": 9.0
+      },
+      "hub": {
+        "handle": "97",
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "diameter": 54.0
+      },
+      "rim": {
+        "handle": "95",
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "diameter": 116.0
+      }
+    },
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  },
+  "finished": {
+    "steps": 8,
+    "protected": 3,
+    "targets": [
+      "98",
+      "99",
+      "9A",
+      "9B",
+      "9C",
+      "9D",
+      "9E",
+      "9F"
+    ]
+  },
+  "after": {
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  },
+  "remaining": 0,
+  "reopened": {
+    "circles": {
+      "bore": {
+        "handle": "96",
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "diameter": 40.0
+      },
+      "hole_001": {
+        "handle": "98",
+        "center": [
+          378.30294036547406,
+          200.07270415933377,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_002": {
+        "handle": "99",
+        "center": [
+          355.5727041593338,
+          222.80294036547406,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_003": {
+        "handle": "9A",
+        "center": [
+          323.42729584066626,
+          222.80294036547406,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_004": {
+        "handle": "9B",
+        "center": [
+          300.69705963452594,
+          200.07270415933377,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_005": {
+        "handle": "9C",
+        "center": [
+          300.69705963452594,
+          167.92729584066623,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_006": {
+        "handle": "9D",
+        "center": [
+          323.42729584066626,
+          145.19705963452594,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_007": {
+        "handle": "9E",
+        "center": [
+          355.5727041593338,
+          145.19705963452597,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hole_008": {
+        "handle": "9F",
+        "center": [
+          378.30294036547406,
+          167.92729584066623,
+          0.0
+        ],
+        "diameter": 10.0
+      },
+      "hub": {
+        "handle": "97",
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "diameter": 54.0
+      },
+      "rim": {
+        "handle": "95",
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "diameter": 116.0
+      }
+    },
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  },
+  "model_fields": [
+    "entity_type",
+    "layer",
+    "geometry",
+    "properties",
+    "color",
+    "linetype",
+    "visible"
+  ],
+  "model_entities": 525,
+  "only_radius_changed": [
+    "98",
+    "99",
+    "9A",
+    "9B",
+    "9C",
+    "9D",
+    "9E",
+    "9F"
+  ],
+  "annotation": {
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "参考 REF <> ±0.1",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  },
+  "annotation_reopened": {
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "参考 REF <> ±0.1",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  },
+  "cleared": {
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  },
+  "cleared_reopened": {
+    "label": {
+      "handle": "1EA",
+      "measurement": 40.0,
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ]
+    }
+  }
+}

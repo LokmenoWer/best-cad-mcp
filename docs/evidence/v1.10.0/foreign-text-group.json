@@ -1,0 +1,10 @@
+{
+  "target": "84",
+  "dbmod_before": "DBMOD = 0",
+  "dbmod_after": "DBMOD = 0",
+  "readable": true,
+  "refused": [
+    "find_text(highlight)",
+    "replace_text"
+  ]
+}

@@ -18,7 +18,7 @@ from mcp.client.stdio import StdioServerParameters, stdio_client
 
 MODERN_PROTOCOL = "2026-07-28"
 LEGACY_PROTOCOL = "2025-11-25"
-PROFILE_COUNTS = {"agent": 60, "lean": 122, "core": 219, "full": 330}
+PROFILE_COUNTS = {"agent": 63, "lean": 125, "core": 222, "full": 331}
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 FILE_BACKED_PROMPT_NAMES = (
     "copy_drawing_from_image",

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 READMES = [
     ROOT / "README.md",
     ROOT / "README.zh-CN.md",
+    ROOT / "examples" / "planetary-drive" / "README.md",
     ROOT / "examples" / "a4-mechanical-detail" / "README.md",
     ROOT / "examples" / "live-flange-coupling-demo" / "README.md",
 ]
@@ -25,6 +26,14 @@ def test_local_markdown_links_resolve(readme: Path):
     missing = []
     for target in LOCAL_LINK_RE.findall(text):
         target = target.strip().split("#", 1)[0]
+        # The English README is also the long description on PyPI.
+        for base in ("github.com/LokmenoWer/best-cad-mcp/blob/", "raw.githubusercontent.com/LokmenoWer/best-cad-mcp/"):
+            prefix = "https://" + base
+            if target.startswith(prefix):
+                ref, _, resource = target[len(prefix) :].partition("/")
+                assert ref in {"master", "v1.10.0"} and resource, target
+                target = resource
+                break
         if not target or target.startswith(("https://", "http://", "mailto:")):
             continue
         path = (readme.parent / target).resolve()
@@ -34,7 +43,7 @@ def test_local_markdown_links_resolve(readme: Path):
 
 
 @pytest.mark.parametrize("filename", ["README.md", "README.zh-CN.md"])
-def test_main_readmes_link_all_three_real_autocad_examples(filename: str):
+def test_main_readmes_retain_earlier_autocad_examples(filename: str):
     text = (ROOT / filename).read_text(encoding="utf-8")
 
     for artifact in (
@@ -64,3 +73,45 @@ def test_flange_readme_matches_latest_recorded_run():
     assert f"{phase_count} bounded generation phases with {step_count} steps" in readme
     assert report["verification_summary"]["post_repair_geometry_issue_count"] == 0
     assert "0 autonomous repair plans" in readme
+
+
+@pytest.mark.parametrize("filename, suffix", [("README.md", ""), ("README.zh-CN.md", "-zh")])
+def test_bilingual_walkthrough_tracks_the_downloadable_case(filename: str, suffix: str):
+    import tomllib
+
+    text = (ROOT / filename).read_text(encoding="utf-8")
+    folder = ROOT / "examples" / "planetary-drive"
+    native = json.loads((folder / "verification.json").read_text(encoding="utf-8"))
+    compare = json.loads((folder / "dxf-verification.json").read_text(encoding="utf-8"))
+    for target in (
+        "orbit-09.dwg",
+        "orbit-10.dwg",
+        "orbit-09.DXF",
+        "orbit-10.DXF",
+        "orbit-10.pdf",
+        "verification.json",
+        "dxf-verification.json",
+        "generate_demo.py",
+    ):
+        assert f"examples/planetary-drive/{target}" in text
+    images = re.findall(r"!\[[^\]]+\]\(([^)]+)\)", text)
+    assert [Path(path).name for path in images] == [
+        f"orbit-hero{suffix}.jpg",
+        f"orbit-proof{suffix}.png",
+        f"orbit-recovery{suffix}.png",
+        f"orbit-label{suffix}.png",
+        "orbit-sheet.png",
+    ]
+    if not suffix:
+        assert all(path.startswith("https://raw.githubusercontent.com/") for path in images)
+        assert "<!-- mcp-name: io.github.LokmenoWer/best-cad-mcp -->" in text
+    assert "P-018" in text and str(native["entities"]) in text and str(compare["unchanged"]) in text
+    assert all(handle in text for handle in (compare["changed_handles"][0], compare["changed_handles"][-1]))
+    assert native["reopen_status"] in text and "get_cad_plan_run" in text
+    setup, request = [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", text, re.S)]
+    codex = tomllib.loads(re.search(r"```toml\n(.*?)\n```", text, re.S).group(1))
+    assert setup["mcpServers"]["best-cad-mcp"]["env"] == codex["mcp_servers"]["best-cad-mcp"]["env"]
+    spec = request["spec"]
+    assert spec["kind"] == "flange" and spec["count"] == len(compare["changed_handles"])
+    assert spec["hole_diameter"] == 9 and spec["pitch_diameter"] == 84
+    assert spec["layer"] == "M-FLANGE" and spec["center"] == [339.5, 184]

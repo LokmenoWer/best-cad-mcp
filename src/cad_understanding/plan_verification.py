@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.operation_result import failure_message
-from .plan_contract import POINT_CONDITIONS, finite_number, valid_circle, valid_point
+from .plan_contract import POINT_CONDITIONS, finite_number, valid_circle, valid_dimension_text, valid_point
 
 
 class NewHighSeverity(RuntimeError):
@@ -26,6 +26,8 @@ def _point_matches(actual: Any, expected: Any, tolerance: float) -> bool:
 def _matches(kind: str, actual: Any, expected: Any, tolerance: float) -> bool:
     if kind == "closed":
         return isinstance(actual, bool) and actual is expected
+    if kind == "text_override":
+        return valid_dimension_text(actual) and actual == expected
     if kind in {"layer", "entity_type"}:
         return isinstance(actual, str) and actual.casefold() == expected.casefold()
     if kind in POINT_CONDITIONS:

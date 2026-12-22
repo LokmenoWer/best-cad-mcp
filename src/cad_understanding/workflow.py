@@ -181,11 +181,11 @@ def _observations(db: CADDatabase, layer: str) -> tuple[dict, dict]:
     return observed, snapshot
 
 
-def check_design_snapshot(expected: dict, *, fresh: bool) -> None:
+def check_design_snapshot(expected: dict, *, fresh: bool, database: CADDatabase | None = None) -> None:
     """Check the compile revision, then independently compare a fresh native scan before dispatch."""
     from src.cad_tools import query_tools
 
-    _, current = _observations(query_tools.db, expected["layer"])
+    _, current = _observations(database if database is not None else query_tools.db, expected["layer"])
     if not all(current[key] == expected[key] for key in ("workspace_id", "drawing_id", "fingerprint")) or (
         not fresh and current["scan_id"] != expected["scan_id"]
     ):
@@ -302,6 +302,7 @@ def _delta(spec: _Layout, features: dict, observed: dict, matched: dict, snapsho
             "design_snapshot": snapshot,
             "preconditions": before,
             "postconditions": after,
+            "preserve": [{"target": matched[name], "properties": ["circle"]} for name in changes["keep"]],
             "bindings": refs,
             "requires_confirmation": True,
             "steps": steps,

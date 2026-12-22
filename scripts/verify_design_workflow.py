@@ -44,15 +44,27 @@ class Session:
         start = time.perf_counter()
         result = await self.client.call_tool(tool, args)
         self.timeline.append(
-            {"tool": tool, "ms": round((time.perf_counter() - start) * 1000, 1), "is_error": bool(result.is_error)}
+            {
+                "tool": tool,
+                "ms": round((time.perf_counter() - start) * 1000, 1),
+                "is_error": bool(result.is_error),
+                **({"expected_error": True} if expect_error else {}),
+            }
         )
         structured = result.structured_content or {}
         payload = structured.get("result", result.content[0].text if result.content else "")
         if bool(result.is_error) != expect_error:
             if isinstance(payload, dict):
                 data = payload.get("data", {})
+                report = (
+                    data.get("after_artifacts", {}).get("validation", {}).get("data", {}).get("validation_report", {})
+                )
+                violations = [item for item in report.get("issues", []) if item.get("severity") in {"high", "critical"}]
                 detail = [
                     payload.get("message"),
+                    data.get("snapshot", {}).get("export_message") if isinstance(data.get("snapshot"), dict) else None,
+                    (payload.get("warnings") or [])[:2],
+                    violations[:2],
                     data.get("phase"),
                     data.get("failed_step"),
                     data.get("failed_result"),
@@ -77,18 +89,48 @@ class Session:
             )
         return info
 
-    async def execute(self, plan, request_id):
+    async def execute(self, plan, request_id, *, reference=None):
+        argument = reference if reference is not None else plan
+        if reference is not None:
+            require(set(reference) == {"workflow_ref"}, "Expected only a short workflow reference.")
+            require((await self.call("validate_cad_plan", plan=reference))["ok"], "Reference validation failed")
         require((await self.call("validate_cad_plan", plan=plan))["ok"], "Plan validation failed")
         preview = await self.call("dry_run_cad_plan", plan=plan)
         require(preview["ok"] and len(preview["data"]["steps"]) == len(plan["steps"]), "Incomplete dry-run.")
+        if reference is not None:
+            actual = await self.call("dry_run_cad_plan", plan=reference)
+            require(actual == preview, "The reference changed the proposed edit or guards.")
         await self.inspect()
-        result = await self.call("execute_cad_plan", plan=plan, allow_modify=True, request_id=request_id)
+        result = await self.call("execute_cad_plan", plan=argument, allow_modify=True, request_id=request_id)
         history = (await self.call("get_cad_plan_run", request_id=request_id))["data"]
         require(
             history["run"]["status"] == "completed" and history["run"]["completed_steps"] == len(plan["steps"]), history
         )
         require(all(c["ok"] for c in result["data"]["final_checks"]), "A design condition failed.")
         return result["data"]
+
+
+async def verify_display(cad, plan, targets):
+    """Verify AutoCAD accepted the exact display set with no DBMOD change."""
+    await cad.inspect()
+    expected = sorted(targets)
+    before = await cad.call("get_variable", variable_name="DBMOD")
+    require(before.startswith("DBMOD = "), before)
+    for mode in ("show", "clear"):
+        preview = await cad.call("dry_run_cad_plan", plan=plan, target_display=mode)
+        require(preview["ok"], preview)
+        require(preview["data"]["target_display"] == {"mode": mode, "handles": expected}, preview)
+        require(await cad.call("get_variable", variable_name="DBMOD") == before, "Display changed DBMOD.")
+    return {"handles": expected, "show_and_clear_accepted": True, "unchanged_dbmod": int(before.split("=")[1])}
+
+
+def plan_sizes(plan, reference):
+    """Count only the plan value as minified UTF-8 JSON. No protocol framing or model tokenizer."""
+
+    def size(value):
+        return len(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode())
+
+    return {"inline_json_bytes": size(plan), "reference_json_bytes": size(reference), "identical_preview": True}
 
 
 async def verify_rollback(cad: Session, bore: str) -> dict:
@@ -166,15 +208,24 @@ async def verify_document_identity(cad: Session, original: Path, copy: Path, des
         expect_error=True,
     )
     require(mismatched["data"]["status"] == "blocked", mismatched)
+    wrong_display = await cad.call("dry_run_cad_plan", plan=preview, target_display="show", expect_error=True)
+    require(wrong_display["data"]["error_code"] == "target_display_failed", wrong_display)
     wrong_plan = await cad.call(
         "execute_cad_plan", plan=preview, request_id="wrong.drawing", allow_modify=True, expect_error=True
     )
-    require(wrong_plan["data"]["phase"] == "baseline" and not wrong_plan["data"]["completed_steps"], wrong_plan)
+    require(wrong_plan["data"]["error_code"] == "drawing_changed", wrong_plan)
+    absent = await cad.call("get_cad_plan_run", request_id="wrong.drawing", expect_error=True)
+    require(absent["data"]["error_code"] == "run_not_found", absent)
 
     # Reconstruct a stale local cache selection while the copy is active in AutoCAD.
     await cad.inspect()
     await cad.call("activate_workspace_drawing", drawing_name=original.name, drawing_path=str(original))
-    for _ in range(2):
+    for attempt in range(2):
+        if attempt:
+            # A passive information read must not reauthorize the old handles.
+            await cad.inspect()
+        wrong_display = await cad.call("dry_run_cad_plan", plan=edit, target_display="show", expect_error=True)
+        require(wrong_display["data"]["error_code"] == "target_display_failed", wrong_display)
         wrong_handle = await cad.call(
             "execute_cad_plan", plan=edit, request_id="wrong.handle", allow_modify=True, expect_error=True
         )
@@ -186,7 +237,10 @@ async def verify_document_identity(cad: Session, original: Path, copy: Path, des
         "same_handle_count": len(other["bindings"]),
         "binding_reuse_blocked": True,
         "compiled_plan_blocked": True,
+        "no_receipt_in_wrong_drawing": True,
+        "target_display_rejected_in_copy": {"compiled": 1, "handwritten": 2},
         "stale_cache_handwritten_attempts_blocked": 2,
+        "document_read_between_attempts": True,
         "copy_bore_radius_mm": props.get("properties", props)["radius"],
     }
 
@@ -239,12 +293,20 @@ async def verify(client, output: Path) -> dict:
         )["data"]
         require(delta["step_count"] == 8 and len(delta["changes"]["keep"]) == 3, delta)
         require(all(step["op"] == "scale_entity" for step in delta["plan"]["steps"]), "Unexpected write.")
-        delta["plan"]["preserve"] = [
-            {"target": handles[name], "properties": ["circle"]} for name in ("rim", "hub", "bore")
-        ]
-        update = await cad.execute(delta["plan"], "flange.resize")
+        require(
+            {item["target"] for item in delta["plan"]["preserve"]} == {handles[k] for k in ("rim", "hub", "bore")},
+            "Missing preservation checks.",
+        )
+        short = await cad.call(
+            "compile_cad_workflow", spec=changed, bindings=handles, binding_id=creation["binding_id"], compact=True
+        )
+        ref = short["data"]["plan"]
+        displayed = await verify_display(cad, ref, [handles[key] for key in delta["changes"]["update"]])
+        update = await cad.execute(delta["plan"], "flange.resize", reference=ref)
         require(update["bindings"] == handles, "A handle changed.")
         require(len(update["preservation_checks"]) == 3 and all(c["ok"] for c in update["preservation_checks"]), update)
+        stale = await cad.call("dry_run_cad_plan", plan=ref, expect_error=True)
+        require(stale["data"]["error_code"] == "workflow_ref_unavailable", stale)
         undo = await verify_rollback(cad, handles["bore"])
         restored = await cad.call("scan_all_entities", detail_level="standard")
         require(restored["complete"] and restored["saved"] == 11, restored)
@@ -313,6 +375,8 @@ async def verify(client, output: Path) -> dict:
             "expired_plan_refused": True,
             "normal_and_layer_checked": True,
             "edit_steps": delta["step_count"],
+            "target_display": displayed,
+            "compact_resize": {**plan_sizes(delta["plan"], ref), "stale_reference_refused": True},
             "protection_probe": undo,
             "unchanged_features": delta["changes"]["keep"],
             "preserved_handles": len(handles),

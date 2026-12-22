@@ -1,0 +1,16 @@
+{
+  "reopened": true,
+  "display_heights_mm": {
+    "9A": {
+      "TITLE2": 2.5,
+      "HEADER2": 2.0
+    },
+    "85": {
+      "TITLE4": 3.0,
+      "HEADER4": 2.5,
+      "PCD 84": 2.0
+    }
+  },
+  "skipped_data_row": "9A",
+  "unchanged_dbmod": 0
+}

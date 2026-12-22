@@ -1,0 +1,110 @@
+{
+  "method": "Same shuffled cache via local MCP stdio. Times include file writes and exclude setup and comparison.",
+  "change": "Force idx_entities_scope for whole-drawing aggregates vs SQLite default index selection.",
+  "python": "3.11.15",
+  "sqlite": "3.50.4",
+  "mcp": "2.4.0",
+  "protocol": "2026-07-28",
+  "entities": 100001,
+  "page_size": 50000,
+  "topology": "none",
+  "ordered_handles_sha256": "bd639d19e76c531704d19e345922fa015ec3c76c2018b67542d7ea95abbd2070",
+  "every_handle_type_layer_bbox_checked": true,
+  "equal_excluding_generated_at": true,
+  "trials": [
+    {
+      "index": "scope",
+      "pages_ms": [
+        5100.856,
+        4577.522,
+        570.437
+      ],
+      "total_ms": 10248.815,
+      "bytes": [
+        20604941,
+        20704665,
+        3759
+      ]
+    },
+    {
+      "index": "default",
+      "pages_ms": [
+        10953.743,
+        10980.537,
+        7309.88
+      ],
+      "total_ms": 29244.16,
+      "bytes": [
+        20604941,
+        20704665,
+        3759
+      ]
+    },
+    {
+      "index": "default",
+      "pages_ms": [
+        11796.285,
+        10461.005,
+        8141.7
+      ],
+      "total_ms": 30398.99,
+      "bytes": [
+        20604941,
+        20704665,
+        3759
+      ]
+    },
+    {
+      "index": "scope",
+      "pages_ms": [
+        4649.039,
+        4582.622,
+        607.463
+      ],
+      "total_ms": 9839.124,
+      "bytes": [
+        20604941,
+        20704665,
+        3759
+      ]
+    },
+    {
+      "index": "scope",
+      "pages_ms": [
+        4441.541,
+        4380.603,
+        603.361
+      ],
+      "total_ms": 9425.505,
+      "bytes": [
+        20604941,
+        20704665,
+        3759
+      ]
+    },
+    {
+      "index": "default",
+      "pages_ms": [
+        11665.217,
+        12434.514,
+        7855.876
+      ],
+      "total_ms": 31955.607,
+      "bytes": [
+        20604941,
+        20704665,
+        3759
+      ]
+    }
+  ],
+  "medians": {
+    "scope": {
+      "total_ms": 9839.124,
+      "last_page_ms": 603.361
+    },
+    "default": {
+      "total_ms": 30398.99,
+      "last_page_ms": 7855.876
+    }
+  }
+}

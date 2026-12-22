@@ -416,6 +416,8 @@ def _build_quality(
     stats: dict,
     validation: dict,
     page: dict,
+    *,
+    include_entities: bool,
 ) -> Dict[str, Any]:
     counts = stats["counts"]
     total_entities = counts["entities"]
@@ -428,8 +430,10 @@ def _build_quality(
         if counts["topology_primitives"] or counts["topology_relations"]
         else "summary"
     )
-    included_entity_count = page.get("count", 0)
-    entity_truncated = bool(page.get("truncated"))
+    # A topology-only request uses the same filtered page for its summaries,
+    # but it does not include the entity index itself.
+    included_entity_count = page["count"] if include_entities else 0
+    entity_truncated = include_entities and page["truncated"]
     validation_has_report = bool(validation.get("generated_at"))
     issue_count = int(validation.get("issue_count") or len(validation.get("issues", []) or []))
     recommended_next_tools: List[str] = []
@@ -676,8 +680,9 @@ def _read_ir(reader: IRReader, profile: str, requested: list[str], limits: dict,
             limits["entity_limit"], limits["entity_offset"], include_raw, counts["entities"]
         )
         if page["truncated"]:
-            warnings.append(f"Entity page truncated to {page['count']} of {page['total']} matching entities.")
-    quality = _build_quality(stats, validation, page if "entities" in requested else {})
+            label = "Entity" if "entities" in requested else "Topology summary"
+            warnings.append(f"{label} page truncated to {page['count']} of {page['total']} matching entities.")
+    quality = _build_quality(stats, validation, page, include_entities="entities" in requested)
     scan = reader.scan_state()
     quality["coverage"]["scan"] = scan
     if scan and not scan.get("complete"):
@@ -802,11 +807,18 @@ def export_drawing_ir(
     handles: Sequence[str] | None = None,
     layer: str | None = None,
     bbox: Sequence[float] | None = None,
+    entity_offset: int = 0,
+    topology_limit: int | None = None,
+    primitive_offset: int = 0,
+    relation_offset: int = 0,
+    expected_scan_id: str | None = None,
 ) -> Dict[str, Any]:
-    """Write JSON atomically. Return a small receipt even when exporting full topology."""
+    """Write a JSON page atomically. Optionally pin the scan across multiple exports."""
     target = Path(filepath).expanduser().absolute()
     if target.suffix.lower() != ".json":
         raise ValueError("CAD-IR export requires a .json destination.")
+    if expected_scan_id is not None and (not expected_scan_id.strip() or rescan):
+        raise ValueError("Use a nonempty expected_scan_id with rescan=false.")
     drawing_ir = build_drawing_ir(
         rescan=rescan,
         database=database,
@@ -817,8 +829,22 @@ def export_drawing_ir(
         handles=handles,
         layer=layer,
         bbox=bbox,
+        entity_offset=entity_offset,
+        topology_limit=topology_limit,
+        primitive_offset=primitive_offset,
+        relation_offset=relation_offset,
         _file_export=True,
     )
+    # Use the scan from the same SQLite read transaction as the exported rows.
+    scan = drawing_ir["quality"]["coverage"]["scan"]
+    if expected_scan_id is not None and (
+        scan.get("scan_id") != expected_scan_id or not scan.get("complete") or scan.get("stale")
+    ):
+        raise ValueError("The expected scan is missing, incomplete or stale. Check the drawing and restart the export.")
+    payload = drawing_ir["sections"]
+    pages = dict(payload.get("topology", {}).get("pages", {}))
+    if "entities" in payload:
+        pages["entities"] = {k: v for k, v in payload["entities"].items() if k not in {"items", "include_raw"}}
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = NamedTemporaryFile(dir=target.parent, suffix=".tmp", mode="w", encoding="utf-8", delete=False)
     try:
@@ -832,7 +858,8 @@ def export_drawing_ir(
         "size_bytes": target.stat().st_size,
         "schema_version": drawing_ir["schema_version"],
         "manifest": drawing_ir["manifest"],
-        "scan": drawing_ir["quality"]["coverage"]["scan"],
+        "scan": scan,
+        "pages": pages,
     }
 
 

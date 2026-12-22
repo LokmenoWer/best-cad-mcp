@@ -25,7 +25,7 @@ from .common import (
     point3,
     stable_id,
 )
-from .dimension_binding import bind_dimensions_data
+from .dimension_binding import bind_dimensions_data, expected_dimension_value
 from .schema import CURRENT_SCAN_ID_SQL
 from .result import ToolResult, error_result, ok_result
 
@@ -186,7 +186,7 @@ def extract_dimension_constraints(database: Optional[CADDatabase] = None) -> Too
     warnings = []
     for binding in bind_dimensions_data(db):
         handle = binding["dimension_handle"]
-        value = binding.get("text_value") if binding.get("text_value") is not None else binding.get("measurement")
+        value = expected_dimension_value(binding)
         best_target = binding.get("best_target") or {}
         actual = best_target.get("actual") if binding.get("status") == "bound" else None
         tolerance = 1e-3 if binding.get("status") == "bound" else None

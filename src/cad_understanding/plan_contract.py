@@ -69,10 +69,25 @@ NO_OUTPUT_OPS = frozenset(
         "chamfer_polyline",
     }
 )
-POINT_CONDITIONS = frozenset({"center", "start_point", "end_point"})
+POINT_CONDITIONS = frozenset({"center", "start_point", "end_point", "text_position"})
 POSTCONDITIONS = POINT_CONDITIONS | frozenset(
-    {"exists", "closed", "entity_type", "radius", "diameter", "distance", "layer", "circle"}
+    {
+        "exists",
+        "closed",
+        "entity_type",
+        "radius",
+        "diameter",
+        "distance",
+        "layer",
+        "circle",
+        "measurement",
+        "text_override",
+    }
 )
+
+
+def valid_dimension_text(value: Any) -> bool:
+    return isinstance(value, str) and len(value) <= 256 and "\x00" not in value
 
 
 def valid_point(value: Any) -> bool:
@@ -145,6 +160,10 @@ def _geometry_errors(op: str, args: dict):
             yield name, "Cannot be empty."
         if name in HANDLE_LIST_ARGS and (not value or any(not h.strip() for h in value)):
             yield name, "Expected one or more non-empty entity handles."
+        if name in HANDLE_LIST_ARGS or name in ("handle", "table_handle"):
+            handles = value if name in HANDLE_LIST_ARGS else [value]
+            if any(h.strip().startswith("$") for h in handles):
+                yield name, "Unresolved handle. Supply literal handles inside variables, not nested references."
         if name in ("from_point", "to_point", "base_point", "line_start", "line_end") and len(value) not in (2, 3):
             yield name, "Expected [x,y] or [x,y,z]."
         if (
@@ -168,6 +187,10 @@ def _geometry_errors(op: str, args: dict):
             yield name, "Must be greater than zero."
         if name in ("row", "col", "distance1", "distance2", "arrow_size") and value < 0:
             yield name, "Cannot be negative."
+        if op == "insert_block" and name in ("x_scale", "y_scale", "z_scale") and value == 0:
+            yield name, "A block scale factor cannot be zero."
+    if op == "set_dimension_text_override" and not valid_dimension_text(args["text"]):
+        yield "text", "TextOverride accepts up to 256 characters without embedded NULs."
     if op == "draw_line" and all(args.get(f"start_{axis}", 0) == args.get(f"end_{axis}", 0) for axis in "xyz"):
         yield "end_x", "The line must have two distinct endpoints."
     if op == "draw_rectangle" and (args["x1"] == args["x2"] or args["y1"] == args["y2"]):

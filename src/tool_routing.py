@@ -1078,6 +1078,11 @@ class ToolRouter:
             for name, entry in self.routes.items()
             if (score := _route_score(entry, query, words, state)) > 0
         }
+        # Removing a selection set must never fall back to erasing geometry,
+        # including when the current tool profile hides selection management.
+        if re.search(r"(?:删除|移除|清空)(?:指定|该|这个|当前)?选(?:择)?集|\b(?:delete|remove|clear|empty) (?:named )?selection set\b", query):
+            for erase in ("delete_entity", "delete_entities"):
+                scores.pop(erase, None)
         # A single delete is also valid input for the batch API in the compact profile.
         if (
             "delete_entity" not in self.routes

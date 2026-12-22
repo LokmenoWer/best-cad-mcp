@@ -1,0 +1,80 @@
+{
+  "reopened": true,
+  "text": "参考 直径 40 ±0.1",
+  "height": 2.5,
+  "width": 0.9,
+  "faces": [
+    {
+      "requested": "SimSun",
+      "handle": "94",
+      "style": "Face00",
+      "dxf_family": "SimSun"
+    },
+    {
+      "requested": "宋体",
+      "handle": "97",
+      "style": "Face01",
+      "dxf_family": "SimSun"
+    },
+    {
+      "requested": "NSimSun",
+      "handle": "99",
+      "style": "Face02",
+      "dxf_family": "NSimSun"
+    },
+    {
+      "requested": "新宋体",
+      "handle": "9C",
+      "style": "Face03",
+      "dxf_family": "NSimSun"
+    },
+    {
+      "requested": "SimHei",
+      "handle": "9E",
+      "style": "Face04",
+      "dxf_family": "SimHei"
+    },
+    {
+      "requested": "黑体",
+      "handle": "A1",
+      "style": "Face05",
+      "dxf_family": "SimHei"
+    },
+    {
+      "requested": "Microsoft YaHei",
+      "handle": "A3",
+      "style": "Face06",
+      "dxf_family": "Microsoft YaHei"
+    },
+    {
+      "requested": "微软雅黑",
+      "handle": "A6",
+      "style": "Face07",
+      "dxf_family": "Microsoft YaHei"
+    },
+    {
+      "requested": "FangSong",
+      "handle": "A8",
+      "style": "Face08",
+      "dxf_family": "FangSong"
+    },
+    {
+      "requested": "仿宋",
+      "handle": "AB",
+      "style": "Face09",
+      "dxf_family": "FangSong"
+    },
+    {
+      "requested": "KaiTi",
+      "handle": "AD",
+      "style": "Face10",
+      "dxf_family": "KaiTi"
+    },
+    {
+      "requested": "楷体",
+      "handle": "B0",
+      "style": "Face11",
+      "dxf_family": "KaiTi"
+    }
+  ]
+}

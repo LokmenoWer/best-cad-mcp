@@ -26,7 +26,6 @@ from .common import (
     line_length,
     line_points,
     point3,
-    point_distance,
 )
 from .result import ToolResult, error_result, ok_result
 
@@ -40,18 +39,36 @@ def _float(value: Any) -> Optional[float]:
         return None
 
 
-def _numeric_from_text(value: Any) -> Optional[float]:
+_NUMBER = re.compile(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)")
+_FEATURE_COUNT = re.compile(r"^\d+\s*[x×]\s*", re.IGNORECASE)
+_RADIAL_PREFIX = re.compile(r"(%%c|[ø⌀∅r])\s*$", re.IGNORECASE)
+_DIAMETER_ESCAPE = re.compile(r"\\U\+(?:00d8|00f8|2205|2300)", re.IGNORECASE)
+_MTEXT_FORMAT = re.compile(r"\\[ACFHQWT][^;{}]*;", re.IGNORECASE)
+
+
+def _override_value(value: Any) -> tuple[float | None, str | None]:
+    """Keep the literal value and the quantity explicitly named by a callout."""
     text = str(value or "").strip()
-    if not text:
-        return None
-    # Repeated-feature annotations such as 4×%%c37 describe four Ø37 holes;
-    # the leading quantity is not the dimension's expected value.
-    text = re.sub(r"^\s*\d+\s*[x×]\s*", "", text, flags=re.IGNORECASE)
-    normalized = (
-        text.replace("%%c", "").replace("%%C", "").replace("Ø", "").replace("ø", "").replace("R", "").replace("r", "")
-    )
-    match = re.search(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)", normalized)
-    return _float(match.group(0)) if match else None
+    if not text or "<>" in text:
+        # AutoCAD substitutes the live measurement. The other numbers can be
+        # a tolerance, quantity or reference number, e.g. 4×<> ±0.1.
+        return None, None
+    # The ISO-25 display block in the DWG uses U+2205 for the diameter
+    # symbol. Also accept escaped Unicode in legacy MTEXT and skip format
+    # arguments (alignment, color, font, height, obliquing, width, tracking).
+    if "\\" in text:
+        text = _DIAMETER_ESCAPE.sub("∅", _MTEXT_FORMAT.sub("", text)).strip("{} ")
+    text = _FEATURE_COUNT.sub("", text)
+    number = _NUMBER.search(text)
+    if not number:
+        return None, None
+    literal = float(number.group())
+    if not math.isfinite(literal):
+        return None, None
+    prefix = _RADIAL_PREFIX.search(text, 0, number.start())
+    if prefix and (prefix[1].lower() != "r" or not prefix.start() or not text[prefix.start() - 1].isalpha()):
+        return literal, "radial" if prefix[1].lower() == "r" else "diametric"
+    return literal, None
 
 
 def _first_value(*sources: Dict[str, Any], keys: List[str]) -> Any:
@@ -63,6 +80,12 @@ def _first_value(*sources: Dict[str, Any], keys: List[str]) -> Any:
 
 
 def _dimension_kind(entity: Dict[str, Any], geometry: Dict[str, Any], properties: Dict[str, Any]) -> str:
+    # A layer name or text override cannot change a native radius into a diameter.
+    native_kind = entity_type(entity)
+    if "radialdimension" in native_kind:
+        return "radial"
+    if "diametricdimension" in native_kind:
+        return "diametric"
     tokens = " ".join(
         [
             entity_type(entity),
@@ -158,9 +181,13 @@ def extract_dimension_geometry(entity: Dict[str, Any]) -> Dict[str, Any]:
         entity,
         keys=["text_override", "dimension_text", "text", "text_string", "TextOverride"],
     )
-    text_value = _numeric_from_text(text_override)
+    text_value, text_kind = _override_value(text_override)
     measurement = _measurement(entity, geometry, properties)
     dimension_type = _dimension_kind(entity, geometry, properties)
+    if measurement is None and dimension_type in _CIRCULAR and text_kind:
+        # Only a text-only scan can take its measurement type from the label.
+        dimension_type = text_kind
+    convert_text = text_kind and dimension_type in _CIRCULAR and text_kind != dimension_type
     bbox = bbox_from_row(entity)
     associated = _first_value(
         geometry,
@@ -181,6 +208,7 @@ def extract_dimension_geometry(entity: Dict[str, Any]) -> Dict[str, Any]:
         "style_name": str(style_name) if style_name is not None else None,
         "text_position": point3(text_position),
         "text_value": text_value,
+        **({"text_value_type": text_kind} if convert_text else {}),
         "text_override": str(text_override) if text_override is not None else None,
         "points": _dimension_points(geometry, properties),
         "associated_handles": [str(handle) for handle in associated],
@@ -190,15 +218,57 @@ def extract_dimension_geometry(entity: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+_CIRCULAR = {"radial", "diametric"}
+_LINEAR = {"linear", "aligned", "unknown"}
+_MAX_CANDIDATES = 10
+_SPATIAL_RANGE = 12.0
+_MISSING_GEOMETRY_SCORE = 0.35
+_CIRCLE_WEIGHTS = (0.55, 0.25, 0.20)
+_LINE_WEIGHTS = (0.47, 0.38, 0.15)
+
+
+def expected_dimension_value(dimension: dict) -> float | None:
+    """Compare the literal override with geometry in the native measurement type."""
+    value = dimension["text_value"]
+    if value is None:
+        return dimension["measurement"]
+    text_kind = dimension.get("text_value_type")
+    if text_kind and text_kind != dimension["dimension_type"]:
+        value = value / 2 if text_kind == "diametric" else value * 2
+        if not math.isfinite(value):
+            return None
+    return value
+
+
+def _measurement_values(dimension: dict) -> tuple[float | None, float | None]:
+    """Return the design value and the value used for candidate ranking."""
+    measured = dimension["measurement"]
+    expected = expected_dimension_value(dimension)
+    if measured is not None and dimension["dimension_type"] in _CIRCULAR:
+        return expected, measured
+    return expected, expected
+
+
+def _measurement_score(expected: float | None, actual: float, tolerance: float) -> float:
+    if expected is None:
+        return 0.25
+    delta = abs(expected - actual)
+    if delta <= tolerance:
+        return 1.0
+    return min(0.85, max(0.0, 1.0 - delta / max(abs(expected), abs(actual), 1.0, tolerance * 10.0)))
+
+
 def _score_value(expected: Optional[float], actual: Optional[float], tolerance: float) -> Tuple[float, Dict[str, Any]]:
     if expected is None or actual is None:
         return 0.25, {"reason": "missing expected or actual measurement"}
-    delta = abs(float(expected) - float(actual))
-    scale = max(abs(float(expected)), abs(float(actual)), 1.0)
+    delta = abs(expected - actual)
     if delta <= tolerance:
         return 1.0, {"delta": delta, "tolerance": tolerance, "reason": "within tolerance"}
-    ratio = max(0.0, 1.0 - delta / max(scale, tolerance * 10.0))
-    return min(0.85, ratio), {"delta": delta, "tolerance": tolerance, "reason": "value mismatch"}
+    return _measurement_score(expected, actual, tolerance), {
+        "delta": delta,
+        "tolerance": tolerance,
+        "reason": "value mismatch",
+    }
 
 
 @dataclass(slots=True)
@@ -213,6 +283,34 @@ class _Target:
     scale: float
     center: list[float] | None = None
     endpoints: tuple[list[float], list[float]] | None = None
+    influence: tuple[float, float, float, float] | None = None
+
+
+def _influence(target: _Target) -> tuple[float, float, float, float] | None:
+    """An envelope outside which all available spatial scores are zero."""
+    if not target.bbox_center:
+        return None
+    x, y = target.bbox_center
+    # A chord can contribute up to twice the radius from its center.
+    # Line extensions can contribute within twice the span of either endpoint.
+    # Manhattan distance upper-bounds that span without an extra square root.
+    if target.center:
+        points = (target.center,)
+        radius = 2.0 * max(target.measure, 1.0)
+    elif target.endpoints:
+        points = target.endpoints
+        radius = 2.0 * max(abs(points[0][0] - points[1][0]) + abs(points[0][1] - points[1][1]), 1.0)
+    else:
+        return None
+    # Pad the union of the geometry and bbox ranges so that points at any
+    # floating-point boundary still use the exact scoring functions.
+    reach = max(target.scale * _SPATIAL_RANGE, radius)
+    left, bottom, right, top = x, y, x, y
+    for p in points:
+        left, right = min(left, p[0]), max(right, p[0])
+        bottom, top = min(bottom, p[1]), max(top, p[1])
+    reach *= 2.0
+    return left - reach, bottom - reach, right + reach, top + reach
 
 
 def _prepare_target(entity: dict, circular: bool) -> _Target | None:
@@ -243,60 +341,73 @@ def _prepare_target(entity: dict, circular: bool) -> _Target | None:
     )
 
 
+def _spatial_score(distance: float, scale: float) -> float:
+    return max(0.0, 1.0 - distance / (scale * _SPATIAL_RANGE))
+
+
 def _score_bbox_nearness(dimension: dict, target: _Target) -> Tuple[float, Dict[str, Any]]:
     dim_bbox_raw = dimension.get("bbox") or {}
     dim_center = dim_bbox_raw.get("center") if isinstance(dim_bbox_raw, dict) else None
     ent_center = target.bbox_center
     if not dim_center or not ent_center:
-        return 0.35, {"reason": "bbox center unavailable"}
+        return _MISSING_GEOMETRY_SCORE, {"reason": "bbox center unavailable"}
     drawing_scale = target.scale
-    distance = point_distance(dim_center, ent_center)
-    score = max(0.0, 1.0 - distance / (drawing_scale * 12.0))
+    distance = _distance_xy(dim_center, ent_center)
+    score = _spatial_score(distance, drawing_scale)
     return score, {"center_distance": distance, "scale": drawing_scale}
 
 
-def _score_extension_points(dimension: dict, target: _Target) -> Tuple[float, Dict[str, Any]]:
-    points = dimension.get("points", {})
-    p1 = points.get("extension_line_1_point")
-    p2 = points.get("extension_line_2_point")
-    line = target.endpoints
-    if not p1 or not p2 or not line:
-        return 0.35, {"reason": "dimension extension points or line endpoints unavailable"}
+def _distance_xy(a, b) -> float:
+    # point3 and bbox_center have already converted the scan data to floats.
+    # Retain the same arithmetic as point_distance at rounding boundaries.
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)
+
+
+def _circle_alignment(center, chord, target: _Target) -> float:
+    if center is None and chord is None:
+        return _MISSING_GEOMETRY_SCORE
+    scale = max(target.measure, 1.0)
+    total = 0.0
+    if center is not None:
+        total = max(0.0, 1.0 - _distance_xy(center, target.center) / scale)
+    if chord is not None:
+        gap = abs(_distance_xy(chord, target.center) - target.measure)
+        total += max(0.0, 1.0 - gap / scale)
+    return total / 2.0 if center is not None and chord is not None else total
+
+
+def _extension_error(p1, p2, line) -> float | None:
+    if p1 is None or p2 is None or line is None:
+        return None
     a, b = line
-    direct = point_distance(p1, a) + point_distance(p2, b)
-    swapped = point_distance(p1, b) + point_distance(p2, a)
-    best = min(direct, swapped)
-    scale = max(point_distance(a, b), 1.0)
-    return max(0.0, 1.0 - best / (scale * 2.0)), {"endpoint_distance_sum": best}
+    direct = _distance_xy(p1, a) + _distance_xy(p2, b)
+    swapped = _distance_xy(p1, b) + _distance_xy(p2, a)
+    return min(direct, swapped)
+
+
+def _extension_score(error: float | None, target: _Target) -> float:
+    if error is None:
+        return _MISSING_GEOMETRY_SCORE
+    return max(0.0, 1.0 - error / (max(_distance_xy(*target.endpoints), 1.0) * 2.0))
+
+
+def _weighted(weights, value, alignment, near):
+    return min(1.0, weights[0] * value + weights[1] * alignment + weights[2] * near)
 
 
 def _candidate_for_circle(dimension: dict, target: _Target, tolerance: float, associated: bool) -> dict:
-    handle, center, radius = target.handle, target.center, target.measure
+    handle, radius = target.handle, target.measure
     drawing_actual = radius * 2.0 if dimension["dimension_type"] == "diametric" else radius
     scale_factor = float(dimension.get("linear_scale_factor") or 1.0)
     actual = drawing_actual * scale_factor
-    expected = dimension.get("text_value") if dimension.get("text_value") is not None else dimension.get("measurement")
-    if dimension["dimension_type"] == "radial" and expected is not None:
-        scaled_radius = radius * scale_factor
-        scaled_diameter = radius * 2.0 * scale_factor
-        if abs(expected - scaled_diameter) < abs(expected - scaled_radius):
-            # Some radial dimensions expose diameter as their displayed value.
-            drawing_actual = radius * 2.0
-            actual = scaled_diameter
-    value_score, value_evidence = _score_value(expected, actual, tolerance)
+    expected, ranked = _measurement_values(dimension)
+    value_score, value_evidence = _score_value(ranked, actual, tolerance)
+    if dimension["measurement"] is not None and expected != ranked:
+        value_evidence.update(source="measurement", measurement=ranked, text_value=dimension["text_value"])
     near_score, near_evidence = _score_bbox_nearness(dimension, target)
     points = dimension.get("points", {})
-    definition_scores: List[float] = []
-    dimension_center = points.get("center")
-    chord = points.get("chord_point")
-    if dimension_center:
-        center_distance = point_distance(dimension_center, center)
-        definition_scores.append(max(0.0, 1.0 - center_distance / max(radius, 1.0)))
-    if chord:
-        chord_distance = abs(point_distance(chord, center) - radius)
-        definition_scores.append(max(0.0, 1.0 - chord_distance / max(radius, 1.0)))
-    definition_score = sum(definition_scores) / len(definition_scores) if definition_scores else 0.35
-    score = min(1.0, 0.55 * value_score + 0.25 * definition_score + 0.20 * near_score)
+    definition_score = _circle_alignment(points.get("center"), points.get("chord_point"), target)
+    score = _weighted(_CIRCLE_WEIGHTS, value_score, definition_score, near_score)
     if associated:
         score = 1.0
     return {
@@ -324,13 +435,22 @@ def _candidate_for_circle(dimension: dict, target: _Target, tolerance: float, as
 
 def _candidate_for_line(dimension: dict, target: _Target, tolerance: float, associated: bool) -> dict:
     handle, length = target.handle, target.measure
-    expected = dimension.get("text_value") if dimension.get("text_value") is not None else dimension.get("measurement")
+    expected, ranked = _measurement_values(dimension)
     scale_factor = float(dimension.get("linear_scale_factor") or 1.0)
     actual = length * scale_factor
-    value_score, value_evidence = _score_value(expected, actual, tolerance)
-    endpoint_score, endpoint_evidence = _score_extension_points(dimension, target)
+    value_score, value_evidence = _score_value(ranked, actual, tolerance)
+    points = dimension["points"]
+    error = _extension_error(
+        points.get("extension_line_1_point"), points.get("extension_line_2_point"), target.endpoints
+    )
+    endpoint_score = _extension_score(error, target)
+    endpoint_evidence = (
+        {"endpoint_distance_sum": error}
+        if error is not None
+        else {"reason": "dimension extension points or line endpoints unavailable"}
+    )
     near_score, near_evidence = _score_bbox_nearness(dimension, target)
-    score = min(1.0, 0.47 * value_score + 0.38 * endpoint_score + 0.15 * near_score)
+    score = _weighted(_LINE_WEIGHTS, value_score, endpoint_score, near_score)
     if associated:
         score = 1.0
     return {
@@ -357,8 +477,6 @@ def _candidate_for_line(dimension: dict, target: _Target, tolerance: float, asso
     }
 
 
-_CIRCULAR = {"radial", "diametric"}
-_LINEAR = {"linear", "aligned", "unknown"}
 _ENTITY_KIND = "COALESCE(NULLIF(e.type, ''), e.name)"
 _COLUMNS = """e.native_handle AS handle, e.type, e.name, e.geometry,
               e.bbox_min_x, e.bbox_min_y, e.bbox_max_x, e.bbox_max_y"""
@@ -397,7 +515,83 @@ def _load_targets(conn, scope, params, dimensions, *, circular: bool, exclude: s
             return selected
     # Missing, wrong-kind and geometrically invalid associations require a
     # full fallback for their family, even if other dimensions were resolved.
-    return read()
+    targets = read()
+    if len(targets) > _MAX_CANDIDATES and len(groups) > 1:
+        for target in targets.values():
+            target.influence = _influence(target)
+    return targets
+
+
+def _shortlist(dimension: dict, targets, tolerance: float) -> list[_Target]:
+    """Select by rounded score and native order. Build evidence only for the returned candidates."""
+    kind = dimension["dimension_type"]
+    circular, diameter = kind in _CIRCULAR, kind == "diametric"
+    points = dimension["points"]
+    center, chord = points.get("center"), points.get("chord_point")
+    p1, p2 = points.get("extension_line_1_point"), points.get("extension_line_2_point")
+    anchor = (dimension["bbox"] or {}).get("center")
+    scale = dimension["linear_scale_factor"]
+    _, ranked = _measurement_values(dimension)
+
+    value_weight, alignment_weight, near_weight = _CIRCLE_WEIGHTS if circular else _LINE_WEIGHTS
+    has_points = bool(center or chord) if circular else bool(p1 and p2)
+    max_alignment = alignment_weight if has_points else alignment_weight * _MISSING_GEOMETRY_SCORE
+    max_near = near_weight if anchor else near_weight * _MISSING_GEOMETRY_SCORE
+    anchors = (center, chord) if circular else (p1, p2)
+    coords = [p for p in (*anchors, anchor) if p is not None]
+    if coords:
+        xs, ys = zip(*(p[:2] for p in coords))
+        xmin, ymin, xmax, ymax = min(xs), min(ys), max(xs), max(ys)
+    best = []
+    cutoff = -1.0
+    last = None
+    for index, target in enumerate(targets):
+        measure = target.measure
+        # Reuse the measurement contribution for equal consecutive sizes.
+        if index == 0 or measure != last:
+            last = measure
+            actual = (measure * 2.0 if diameter else measure) * scale
+            base = value_weight * _measurement_score(ranked, actual, tolerance)
+            upper = base + max_alignment
+            outside = (base if has_points else upper) + (0.0 if anchor else max_near)
+        # A later equal score cannot displace an earlier handle. All terms are
+        # nonnegative and the bounds use the same operation order as the final score.
+        if upper + max_near <= cutoff:
+            continue
+        box = target.influence
+        if not coords or (box and (box[0] > xmax or box[2] < xmin or box[1] > ymax or box[3] < ymin)):
+            score = outside
+        else:
+            if anchor and target.bbox_center:
+                near = _spatial_score(_distance_xy(anchor, target.bbox_center), target.scale)
+            else:
+                near = _MISSING_GEOMETRY_SCORE
+            spatial = near_weight * near
+            if upper + spatial <= cutoff:
+                continue
+            if not has_points:
+                score = upper + spatial
+            else:
+                if circular:
+                    alignment = _circle_alignment(center, chord, target)
+                else:
+                    alignment = _extension_score(_extension_error(p1, p2, target.endpoints), target)
+                score = base + alignment_weight * alignment + spatial
+        if score <= cutoff:
+            continue
+        rounded = round(min(1.0, score), 4)
+        if rounded <= cutoff:
+            continue
+        item = (rounded, -index, target)
+        if len(best) < _MAX_CANDIDATES:
+            heapq.heappush(best, item)
+        else:
+            heapq.heapreplace(best, item)
+        if len(best) == _MAX_CANDIDATES:
+            cutoff = best[0][0]
+            if cutoff == 1.0:
+                break
+    return [target for _, _, target in sorted(best, reverse=True)]
 
 
 def _rank_candidates(dimension: dict, circles: dict, lines: dict, tolerance: float) -> tuple[list[dict], int]:
@@ -410,9 +604,14 @@ def _rank_candidates(dimension: dict, circles: dict, lines: dict, tolerance: flo
     else:
         return [], 0
     associated = sorted({h for h in dimension["associated_handles"] if h in pool})
-    handles = associated or pool.keys()
-    candidates = (score(dimension, pool[h], tolerance, bool(associated)) for h in handles)
-    return heapq.nlargest(10, candidates, key=lambda row: row["score"]), len(handles)
+    if associated:
+        # Native associations all receive 1.0. Preserve their complete count.
+        return [score(dimension, pool[h], tolerance, True) for h in associated[:_MAX_CANDIDATES]], len(associated)
+    if len(pool) <= _MAX_CANDIDATES:
+        candidates = [score(dimension, t, tolerance, False) for t in pool.values()]
+        return sorted(candidates, key=lambda row: row["score"], reverse=True), len(pool)
+    winners = _shortlist(dimension, pool.values(), tolerance)
+    return [score(dimension, t, tolerance, False) for t in winners], len(pool)
 
 
 def _bind_one(dimension: dict, circles: dict, lines: dict, tolerance: float) -> dict:
@@ -426,6 +625,14 @@ def _bind_one(dimension: dict, circles: dict, lines: dict, tolerance: float) -> 
         confidence = float(best.get("score") or 0.0)
         if confidence >= 0.64 and (not second or confidence - float(second.get("score") or 0.0) >= 0.08):
             status = "bound"
+            # An overall span can cross a construction line with similar length.
+            # A score lead alone cannot override contradictory native endpoints.
+            evidence = best["evidence"]
+            point_error = evidence.get("extension_point_evidence", {}).get("endpoint_distance_sum")
+            if (not evidence["associated_handle"] and point_error is not None
+                    and point_error > 2 * tolerance):
+                status = "ambiguous"
+                warnings.append("Dimension extension points do not match the inferred line endpoints.")
         elif confidence >= 0.45:
             status = "ambiguous"
             warnings.append("Multiple plausible geometry targets have similar scores.")
@@ -480,12 +687,17 @@ def bind_dimensions_data(
     tolerance: float = 1e-3,
     *,
     handle: str | None = None,
+    require_dimension: bool = False,
 ) -> list[dict]:
     """Read geometry and the selected candidates' primitive keys in one SQLite snapshot."""
     scope, params = database._entity_scope_clause("e")
     with database._conn() as conn:
         conn.execute("BEGIN")
         selection = f"{_ENTITY_KIND} LIKE '%dimension%'" if handle is None else "e.native_handle=?"
+        if require_dimension:
+            # The public tool only accepts scanned annotations. Check the native
+            # kind in the same snapshot as its candidates, before ranking them.
+            selection += " AND e.type LIKE '%dimension%'"
         rows = conn.execute(
             f"""SELECT {_COLUMNS}, e.layer, e.properties
                 FROM cad_entities e WHERE {scope} AND {selection} ORDER BY e.native_handle""",
@@ -527,18 +739,18 @@ def bind_dimension_to_geometry_data(
 def bind_dimension_to_geometry(
     handle: str, database: Optional[CADDatabase] = None, tolerance: float = 1e-3
 ) -> ToolResult:
-    result = bind_dimension_to_geometry_data(handle, database=database, tolerance=tolerance)
-    ok = result.get("status") in {"bound", "ambiguous", "unbound"}
+    rows = bind_dimensions_data(get_db(database), tolerance, handle=handle, require_dimension=True) if handle else []
+    if not rows:
+        return error_result(
+            f"No scanned dimension found for handle {handle}.",
+            data={"handle": handle},
+            next_tools=["scan_all_entities", "bind_all_dimensions"],
+        )
+    result = rows[0]
     handles = [handle]
     best = result.get("best_target") or {}
     if best.get("handle"):
         handles.append(str(best["handle"]))
-    if not ok:
-        return error_result(
-            f"Could not bind dimension {handle}.",
-            data={"binding": result},
-            warnings=result.get("warnings", []),
-        )
     return ok_result(
         f"Dimension {handle} binding status: {result.get('status')}.",
         data={"binding": result},

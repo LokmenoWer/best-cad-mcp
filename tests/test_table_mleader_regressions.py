@@ -6,6 +6,8 @@ from src.cad_tools import text_tools
 
 
 class FakeTable:
+    ObjectName = "AcDbTable"
+
     def __init__(self, handle="TABLE", heights=None, bbox=None):
         self.Handle = handle
         self.Rows = len(heights or [6.0])
@@ -14,6 +16,8 @@ class FakeTable:
         self.widths = [30.0, 30.0]
         self.bbox = bbox or ([0.0, 0.0, 0.0], [60.0, 30.0, 0.0])
         self.margins = []
+        self.text_heights = {}
+        self.cells = {}
         self.AutoRowHeight = True
 
     def SetRowHeight(self, row, height):
@@ -28,16 +32,30 @@ class FakeTable:
     def SetColumnWidth(self, column, width):
         self.widths[column] = float(width)
 
-    def SetTextHeight(self, _row_type, height):
+    def GetRowType(self, row):
+        return 1  # This fixture uses data rows only.
+
+    def SetTextHeight(self, row_type, height):
+        self.text_heights[row_type] = height
         if self.AutoRowHeight:
             self.heights = [max(current, float(height) * 3) for current in self.heights]
 
-    def SetCellValue(self, _row, _col, _text):
+    def GetTextHeight(self, row_type):
+        return self.text_heights[row_type]
+
+    def SetCellValue(self, row, col, text):
+        self.cells[row, col] = text
         if self.AutoRowHeight:
             self.heights = [max(current, 8.0) for current in self.heights]
 
+    def GetText(self, row, col):
+        return self.cells.get((row, col), "")
+
     def SetMargin(self, row, col, margin, value):
         self.margins.append((row, col, margin, float(value)))
+
+    def GetMargin(self, row, col, margin):
+        return next(value for r, c, side, value in reversed(self.margins) if (r, c, side) == (row, col, margin))
 
     def Update(self):
         pass
@@ -169,7 +187,7 @@ def test_mleader_controls_and_readonly_bbox_are_applied_and_returned():
     assert leader.ArrowheadSize == 2.0
     assert leader.TextRightAttachmentType == 5
     assert leader.DoglegLength == 4.0
-    assert leader.TextDirection == 0
+    assert leader.TextDirection == 1
     assert leader.StyleName == "Standard"
     assert bbox["success"] is True
     assert bbox["bbox"] == [10.0, 20.0, 30.0, 25.0]

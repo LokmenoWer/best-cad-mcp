@@ -9,16 +9,16 @@
     "pyproject.toml": "89e3befeb61a7f70bd12b7a725b2f8a0e9c13a282c198d8a78e8041c0a8a85b7"
   },
   "current_source_sha256": {
-    "src/cad_understanding/dimension_binding.py": "e9ba947de8fe7f4d7c6564bff394f6daa7db903671f60ff581e33e0da8df590c",
+    "src/cad_understanding/dimension_binding.py": "cb5f123812295b4937452b8f82845ed1e6847e934d624d855dc9dda17478d171",
     "src/cad_understanding/result.py": "c6f5400376fac6139fd09020398bd4a38fc4ed8d8104d951e7fa9319983721e5",
     "src/cad_understanding/common.py": "7f9a6f886c22bd36f2624aa207ffd0cf2a81c72d373fcb3098f5944ea702e993",
-    "src/cad_database.py": "cb33c63d8905b24d0da03d5573c03c3153c3b9e1f2732d2aa82f122297e981f1",
-    "pyproject.toml": "c3ea7018114460ac8a5fd264f3e90730a5894c9469fb05793baf915eb08cf9db"
+    "src/cad_database.py": "81796e8e9bb6c69bbe84c6b6d9fd12c4a21dc1b481228bda883646dec224e01f",
+    "pyproject.toml": "bedf321d311d6adfe30c4835b50bb7db94d84f16fe5c461780b6e2e4f84af630"
   },
   "benchmark_sha256": "400c7cc42c8ae7ab2bf400b79e4354e21e93c3778afdc62cb8c33758598cfea8",
   "reports": {
     "native": {
-      "command": "python scripts/benchmark_dimension_binding.py --baseline TRUSTED_OLD_SOURCE --cases native --samples 5 --circles 250 --dimensions 24",
+      "command": "python scripts/benchmark_dimension_binding.py --baseline TRUSTED_OLD_SOURCE --cases native --samples 15 --circles 250 --dimensions 24",
       "measurement": {
         "measurement": "bind_all_dimensions on independent local SQLite databases, full topology, no AutoCAD",
         "timing": "perf_counter_ns, one untimed warm-up, median of timed calls, excludes imports and fixture setup",
@@ -28,14 +28,14 @@
         "platform": "Windows AMD64",
         "circles": 250,
         "dimensions": 24,
-        "samples": 5,
+        "samples": 15,
         "baseline": {
           "version": "1.9.1",
           "module_sha256": "a676f4f900f8fee768e28839e397848f53b6675dccd084dad8e78841cc8801db"
         },
         "current": {
           "version": "1.10.0",
-          "module_sha256": "e9ba947de8fe7f4d7c6564bff394f6daa7db903671f60ff581e33e0da8df590c"
+          "module_sha256": "cb5f123812295b4937452b8f82845ed1e6847e934d624d855dc9dda17478d171"
         },
         "cases": {
           "native": {
@@ -51,35 +51,55 @@
             "primitive_keys_returned": 24,
             "baseline": {
               "samples_ms": [
-                22413.5195,
-                27768.0837,
-                23935.439,
-                24549.6982,
-                25844.8612
+                18737.3612,
+                17564.4632,
+                18213.994,
+                17532.9621,
+                18484.0536,
+                19092.3839,
+                19049.6112,
+                18099.4298,
+                20178.5049,
+                18829.3311,
+                19172.5723,
+                18865.3533,
+                18074.7023,
+                18593.9046,
+                18533.6156
               ],
-              "median_ms": 24549.6982,
+              "median_ms": 18593.9046,
               "warmup_connections": 6049,
               "result_sha256": "5f5c2c207e038f7ceaf4e96482e25706280f53b6004030160d74f23941343030"
             },
             "current": {
               "samples_ms": [
-                6.3845,
-                8.4071,
-                8.3414,
-                7.7025,
-                8.2695
+                4.9664,
+                4.7296,
+                4.5444,
+                4.3605,
+                4.3454,
+                4.371,
+                4.3253,
+                4.482,
+                4.3528,
+                4.7339,
+                4.4767,
+                4.4354,
+                4.3515,
+                4.47,
+                4.4763
               ],
-              "median_ms": 8.2695,
+              "median_ms": 4.47,
               "warmup_connections": 1,
               "result_sha256": "5f5c2c207e038f7ceaf4e96482e25706280f53b6004030160d74f23941343030"
             },
-            "speedup": 2968.704
+            "speedup": 4159.71
           }
         }
       }
     },
     "geometric": {
-      "command": "python scripts/benchmark_dimension_binding.py --baseline TRUSTED_OLD_SOURCE --cases ambiguous unassociated --samples 3 --circles 250 --dimensions 24",
+      "command": "python scripts/benchmark_dimension_binding.py --baseline TRUSTED_OLD_SOURCE --cases ambiguous unassociated --samples 15 --circles 250 --dimensions 24",
       "measurement": {
         "measurement": "bind_all_dimensions on independent local SQLite databases, full topology, no AutoCAD",
         "timing": "perf_counter_ns, one untimed warm-up, median of timed calls, excludes imports and fixture setup",
@@ -89,14 +109,14 @@
         "platform": "Windows AMD64",
         "circles": 250,
         "dimensions": 24,
-        "samples": 3,
+        "samples": 15,
         "baseline": {
           "version": "1.9.1",
           "module_sha256": "a676f4f900f8fee768e28839e397848f53b6675dccd084dad8e78841cc8801db"
         },
         "current": {
           "version": "1.10.0",
-          "module_sha256": "e9ba947de8fe7f4d7c6564bff394f6daa7db903671f60ff581e33e0da8df590c"
+          "module_sha256": "cb5f123812295b4937452b8f82845ed1e6847e934d624d855dc9dda17478d171"
         },
         "cases": {
           "ambiguous": {
@@ -112,25 +132,49 @@
             "primitive_keys_returned": 240,
             "baseline": {
               "samples_ms": [
-                23584.601,
-                25186.1169,
-                26155.9957
+                18071.8468,
+                17615.0473,
+                18680.9845,
+                18041.3068,
+                18655.5697,
+                18102.46,
+                19760.5329,
+                20126.1487,
+                17894.8954,
+                20529.1725,
+                19975.8021,
+                20605.8746,
+                20772.1355,
+                20146.2316,
+                20455.3773
               ],
-              "median_ms": 25186.1169,
+              "median_ms": 19760.5329,
               "warmup_connections": 6049,
               "result_sha256": "505813920333e43eb9a30756d95297b6162904f41eb9c49380d0ea692664e030"
             },
             "current": {
               "samples_ms": [
-                27.2413,
-                28.4664,
-                37.2722
+                19.7364,
+                19.9592,
+                12.1789,
+                14.488,
+                19.5535,
+                19.291,
+                17.2908,
+                19.7964,
+                13.3478,
+                16.4341,
+                13.0694,
+                15.1992,
+                12.0588,
+                13.4963,
+                13.4249
               ],
-              "median_ms": 28.4664,
+              "median_ms": 15.1992,
               "warmup_connections": 1,
               "result_sha256": "505813920333e43eb9a30756d95297b6162904f41eb9c49380d0ea692664e030"
             },
-            "speedup": 884.766
+            "speedup": 1300.103
           },
           "unassociated": {
             "input_sha256": "6219938b83286db26a56e87bec704752ca9bedf248da80f20aa17a3359602ec0",
@@ -145,25 +189,49 @@
             "primitive_keys_returned": 240,
             "baseline": {
               "samples_ms": [
-                23942.5224,
-                24946.0858,
-                27704.1702
+                20648.584,
+                22892.3892,
+                18321.6484,
+                20660.244,
+                20765.7524,
+                22933.933,
+                20240.0432,
+                18107.3223,
+                19889.959,
+                17967.0087,
+                19654.041,
+                18513.1422,
+                18076.1842,
+                19557.3443,
+                17482.3785
               ],
-              "median_ms": 24946.0858,
+              "median_ms": 19654.041,
               "warmup_connections": 6049,
               "result_sha256": "a6b5136656b3bfc9a2803a0ece7efe4018730557cd202425709b6fcf3c4e0b4d"
             },
             "current": {
               "samples_ms": [
-                45.5216,
-                30.1808,
-                40.8722
+                11.613,
+                10.7069,
+                11.9259,
+                12.2635,
+                11.3072,
+                14.9877,
+                17.9822,
+                15.9869,
+                25.0036,
+                13.7782,
+                19.008,
+                26.5024,
+                15.7422,
+                11.8238,
+                12.0886
               ],
-              "median_ms": 40.8722,
+              "median_ms": 13.7782,
               "warmup_connections": 1,
               "result_sha256": "a6b5136656b3bfc9a2803a0ece7efe4018730557cd202425709b6fcf3c4e0b4d"
             },
-            "speedup": 610.344
+            "speedup": 1426.459
           }
         }
       }
@@ -186,7 +254,7 @@
         },
         "current": {
           "version": "1.10.0",
-          "module_sha256": "e9ba947de8fe7f4d7c6564bff394f6daa7db903671f60ff581e33e0da8df590c"
+          "module_sha256": "cb5f123812295b4937452b8f82845ed1e6847e934d624d855dc9dda17478d171"
         },
         "cases": {
           "native": {
@@ -202,25 +270,25 @@
             "primitive_keys_returned": 3,
             "baseline": {
               "samples_ms": [
-                156.1913,
-                192.5817,
-                188.211
+                160.1523,
+                126.6232,
+                200.6476
               ],
-              "median_ms": 188.211,
+              "median_ms": 160.1523,
               "warmup_connections": 55,
               "result_sha256": "634938e2c431cc8d45ec71ae3a99525564b0a79f2069a1696b83d0589de787bf"
             },
             "current": {
               "samples_ms": [
-                4.3003,
-                5.5565,
-                5.1419
+                5.8022,
+                2.6254,
+                7.3877
               ],
-              "median_ms": 5.1419,
+              "median_ms": 5.8022,
               "warmup_connections": 1,
               "result_sha256": "634938e2c431cc8d45ec71ae3a99525564b0a79f2069a1696b83d0589de787bf"
             },
-            "speedup": 36.603
+            "speedup": 27.602
           },
           "unassociated": {
             "input_sha256": "d0314cc3d4efe0247397a8f6ee4960cd9637d393e6d749b555b103e61b71c0b1",
@@ -235,25 +303,25 @@
             "primitive_keys_returned": 30,
             "baseline": {
               "samples_ms": [
-                178.2983,
-                213.3188,
-                220.622
+                236.2832,
+                183.3071,
+                138.6212
               ],
-              "median_ms": 213.3188,
+              "median_ms": 183.3071,
               "warmup_connections": 55,
               "result_sha256": "53dc2e84d24c28993a90944db9ce0a0ff08bdc8666026a8bfbb83b79472bf623"
             },
             "current": {
               "samples_ms": [
-                7.8012,
-                7.3815,
-                6.8493
+                4.4095,
+                3.3866,
+                3.3113
               ],
-              "median_ms": 7.3815,
+              "median_ms": 3.3866,
               "warmup_connections": 1,
               "result_sha256": "53dc2e84d24c28993a90944db9ce0a0ff08bdc8666026a8bfbb83b79472bf623"
             },
-            "speedup": 28.899
+            "speedup": 54.127
           },
           "ambiguous": {
             "input_sha256": "8d690d21b3e03a3410a30a734a202cbdacb73ed1ffbd0536c536e73bcccd9fda",
@@ -268,25 +336,25 @@
             "primitive_keys_returned": 30,
             "baseline": {
               "samples_ms": [
-                192.8284,
-                156.9812,
-                219.2995
+                202.035,
+                162.8102,
+                156.1973
               ],
-              "median_ms": 192.8284,
+              "median_ms": 162.8102,
               "warmup_connections": 55,
               "result_sha256": "c769e66bf98cac85c6ee901fac5e802c9ac19de0f85d310dbcc858b88c1b2cff"
             },
             "current": {
               "samples_ms": [
-                7.1121,
-                6.477,
-                8.8795
+                5.0837,
+                4.793,
+                5.0107
               ],
-              "median_ms": 7.1121,
+              "median_ms": 5.0107,
               "warmup_connections": 1,
               "result_sha256": "c769e66bf98cac85c6ee901fac5e802c9ac19de0f85d310dbcc858b88c1b2cff"
             },
-            "speedup": 27.113
+            "speedup": 32.493
           },
           "stale": {
             "input_sha256": "6f16acf71d34ae89743fa3c885845d93fbe3914e5154f35daeebd4c64baa6487",
@@ -301,25 +369,25 @@
             "primitive_keys_returned": 30,
             "baseline": {
               "samples_ms": [
-                212.7595,
-                236.8727,
-                283.1897
+                146.1333,
+                135.644,
+                135.273
               ],
-              "median_ms": 236.8727,
+              "median_ms": 135.644,
               "warmup_connections": 55,
               "result_sha256": "d16f7b8148d9f6a4e714c5c59c2b8701c6fbcc9a74e9839c1d21d7029371f12a"
             },
             "current": {
               "samples_ms": [
-                6.9461,
-                6.8168,
-                6.5707
+                7.8886,
+                7.2827,
+                6.7456
               ],
-              "median_ms": 6.8168,
+              "median_ms": 7.2827,
               "warmup_connections": 1,
               "result_sha256": "d16f7b8148d9f6a4e714c5c59c2b8701c6fbcc9a74e9839c1d21d7029371f12a"
             },
-            "speedup": 34.748
+            "speedup": 18.626
           },
           "ties": {
             "input_sha256": "7688330d64fc562293927de9475a5aacaf71f812a886898a8f4881093f91ee4a",
@@ -334,25 +402,25 @@
             "primitive_keys_returned": 30,
             "baseline": {
               "samples_ms": [
-                244.5442,
-                172.3386,
-                239.9618
+                180.7604,
+                229.7647,
+                323.7586
               ],
-              "median_ms": 239.9618,
+              "median_ms": 229.7647,
               "warmup_connections": 55,
               "result_sha256": "89594f43882fa03f3ae6639b6dc8410357c7c9c5768a944cb8d6bb7ae4b9a129"
             },
             "current": {
               "samples_ms": [
-                6.3076,
-                4.648,
-                3.5291
+                3.4422,
+                3.1316,
+                3.0964
               ],
-              "median_ms": 4.648,
+              "median_ms": 3.1316,
               "warmup_connections": 1,
               "result_sha256": "89594f43882fa03f3ae6639b6dc8410357c7c9c5768a944cb8d6bb7ae4b9a129"
             },
-            "speedup": 51.627
+            "speedup": 73.37
           }
         }
       }

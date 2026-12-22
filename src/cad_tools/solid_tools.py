@@ -1,10 +1,11 @@
 """CAD MCP Tools — 3D solids, regions, meshes, boolean operations, and 3D editing."""
-from typing import Optional, List
+from typing import Any, Callable as _Callable, Optional, List
+from src import cad_utils as _utils
 from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
 from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
-from src.cad_utils import format_success, resolve_color, com_get as _com_get, com_set as _com_set
+from src.cad_utils import format_success
 
 ctrl = get_controller()
 db = get_database()
@@ -14,31 +15,48 @@ db = get_database()
 #  3D SOLID PRIMITIVES
 # ══════════════════════════════════════════════════════════════════
 
+def _draw_primitive(create: _Callable[..., Any], kind: str, description: str, layer: Optional[str], color: str,
+                    center: list[float], sizes: dict[str, float], **details) -> str:
+    """Create once and retain the handle if a subsequent property or cache read fails."""
+    try:
+        _utils.checked_color_index(color)
+        if error := _prepare_drawing_layer(ctrl, layer):
+            return error
+        solid = create(*center, **sizes)
+        handle = _utils.created_handle(solid)
+    except Exception as e:
+        return _utils.format_error(f"创建三维实体失败: {e}")
+    try:
+        _utils.apply_entity_color(solid, color)
+        actual_color = _utils.com_get(solid, "Color")
+        actual_layer = solid.Layer
+        if layer and actual_layer.casefold() != layer.casefold():
+            raise RuntimeError(f"Layer readback was {actual_layer}, expected {layer}.")
+        db.upsert_entity(handle, kind, "AcDb3dSolid", layer=actual_layer,
+                         color=actual_color if actual_color is not None else 256, geometry={"center": center, **sizes})
+        return format_success(description, handle=handle, **details)
+    except Exception as e:
+        return _utils.format_error(f"已创建实体 {handle}，后续处理失败，请先检查现有实体: {e}")
+
+
 def draw_box(center_x: float, center_y: float, center_z: float,
              length: float, width: float, height: float,
              layer: Optional[str] = None, color: str = "bylayer") -> str:
     """绘制三维长方体。
 
     Args:
-        center_x, center_y, center_z: 底面中心点坐标
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         length: X方向长度
         width:  Y方向宽度
         height: Z方向高度
         layer:  图层名称
         color:  颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_box(center_x, center_y, center_z, length, width, height)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "Box", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "length": length, "width": width, "height": height})
-    return format_success("已绘制长方体", handle=solid.Handle,
-                          dimensions=f"{length}×{width}×{height}")
+    return _draw_primitive(
+        ctrl.add_box, "Box", "已绘制长方体", layer, color, [center_x, center_y, center_z],
+        {"length": length, "width": width, "height": height},
+        dimensions=f"{length}×{width}×{height}",
+    )
 
 
 def draw_cone(center_x: float, center_y: float, center_z: float,
@@ -47,24 +65,17 @@ def draw_cone(center_x: float, center_y: float, center_z: float,
     """绘制三维圆锥体。
 
     Args:
-        center_x, center_y, center_z: 底面中心点
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         base_radius: 底面半径
         height:      高度（Z方向）
         layer:       图层名称
         color:       颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_cone(center_x, center_y, center_z, base_radius, height)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "Cone", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "base_radius": base_radius, "height": height})
-    return format_success("已绘制圆锥体", handle=solid.Handle,
-                          radius=base_radius, height=height)
+    return _draw_primitive(
+        ctrl.add_cone, "Cone", "已绘制圆锥体", layer, color, [center_x, center_y, center_z],
+        {"base_radius": base_radius, "height": height},
+        radius=base_radius, height=height,
+    )
 
 
 def draw_cylinder(center_x: float, center_y: float, center_z: float,
@@ -73,24 +84,17 @@ def draw_cylinder(center_x: float, center_y: float, center_z: float,
     """绘制三维圆柱体。
 
     Args:
-        center_x, center_y, center_z: 底面中心点
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         radius: 底面半径
         height: 高度（Z方向）
         layer:  图层名称
         color:  颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_cylinder(center_x, center_y, center_z, radius, height)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "Cylinder", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "radius": radius, "height": height})
-    return format_success("已绘制圆柱体", handle=solid.Handle,
-                          radius=radius, height=height)
+    return _draw_primitive(
+        ctrl.add_cylinder, "Cylinder", "已绘制圆柱体", layer, color, [center_x, center_y, center_z],
+        {"radius": radius, "height": height},
+        radius=radius, height=height,
+    )
 
 
 def draw_sphere(center_x: float, center_y: float, center_z: float,
@@ -104,17 +108,11 @@ def draw_sphere(center_x: float, center_y: float, center_z: float,
         layer:  图层名称
         color:  颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_sphere(center_x, center_y, center_z, radius)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "Sphere", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "radius": radius})
-    return format_success("已绘制球体", handle=solid.Handle, radius=radius)
+    return _draw_primitive(
+        ctrl.add_sphere, "Sphere", "已绘制球体", layer, color, [center_x, center_y, center_z],
+        {"radius": radius},
+        radius=radius,
+    )
 
 
 def draw_torus(center_x: float, center_y: float, center_z: float,
@@ -129,18 +127,11 @@ def draw_torus(center_x: float, center_y: float, center_z: float,
         layer:        图层名称
         color:        颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_torus(center_x, center_y, center_z, torus_radius, tube_radius)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "Torus", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "torus_radius": torus_radius, "tube_radius": tube_radius})
-    return format_success("已绘制圆环体", handle=solid.Handle,
-                          torus_r=torus_radius, tube_r=tube_radius)
+    return _draw_primitive(
+        ctrl.add_torus, "Torus", "已绘制圆环体", layer, color, [center_x, center_y, center_z],
+        {"torus_radius": torus_radius, "tube_radius": tube_radius},
+        torus_r=torus_radius, tube_r=tube_radius,
+    )
 
 
 def draw_wedge(center_x: float, center_y: float, center_z: float,
@@ -149,25 +140,18 @@ def draw_wedge(center_x: float, center_y: float, center_z: float,
     """绘制三维楔形体。
 
     Args:
-        center_x, center_y, center_z: 底面中心点
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         length: X方向长度
         width:  Y方向宽度
         height: Z方向高度
         layer:  图层名称
         color:  颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_wedge(center_x, center_y, center_z, length, width, height)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "Wedge", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "length": length, "width": width, "height": height})
-    return format_success("已绘制楔形体", handle=solid.Handle,
-                          dimensions=f"{length}×{width}×{height}")
+    return _draw_primitive(
+        ctrl.add_wedge, "Wedge", "已绘制楔形体", layer, color, [center_x, center_y, center_z],
+        {"length": length, "width": width, "height": height},
+        dimensions=f"{length}×{width}×{height}",
+    )
 
 
 def draw_elliptical_cone(center_x: float, center_y: float, center_z: float,
@@ -176,27 +160,18 @@ def draw_elliptical_cone(center_x: float, center_y: float, center_z: float,
     """绘制三维椭圆锥体。
 
     Args:
-        center_x, center_y, center_z: 底面中心
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         major_radius: 长轴半径
         minor_radius: 短轴半径
         height:       高度
         layer:        图层名称
         color:        颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_elliptical_cone(center_x, center_y, center_z,
-                                      major_radius, minor_radius, height)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "EllipticalCone", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "major_radius": major_radius,
-                               "minor_radius": minor_radius, "height": height})
-    return format_success("已绘制椭圆锥体", handle=solid.Handle,
-                          major=major_radius, minor=minor_radius, height=height)
+    return _draw_primitive(
+        ctrl.add_elliptical_cone, "EllipticalCone", "已绘制椭圆锥体", layer, color, [center_x, center_y, center_z],
+        {"major_radius": major_radius, "minor_radius": minor_radius, "height": height},
+        major=major_radius, minor=minor_radius, height=height,
+    )
 
 
 def draw_elliptical_cylinder(center_x: float, center_y: float, center_z: float,
@@ -205,27 +180,18 @@ def draw_elliptical_cylinder(center_x: float, center_y: float, center_z: float,
     """绘制三维椭圆柱体。
 
     Args:
-        center_x, center_y, center_z: 底面中心
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         major_radius: 长轴半径
         minor_radius: 短轴半径
         height:       高度
         layer:        图层名称
         color:        颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    solid = ctrl.add_elliptical_cylinder(center_x, center_y, center_z,
-                                          major_radius, minor_radius, height)
-    if color != "bylayer":
-        try: _com_set(solid, "Color", resolve_color(color))
-        except Exception: pass
-    db.upsert_entity(solid.Handle, "EllipticalCylinder", "AcDb3dSolid",
-                     layer=solid.Layer, color=_com_get(solid, "Color", 256),
-                     geometry={"center": [center_x, center_y, center_z],
-                               "major_radius": major_radius,
-                               "minor_radius": minor_radius, "height": height})
-    return format_success("已绘制椭圆柱体", handle=solid.Handle,
-                          major=major_radius, minor=minor_radius, height=height)
+    return _draw_primitive(
+        ctrl.add_elliptical_cylinder, "EllipticalCylinder", "已绘制椭圆柱体", layer, color, [center_x, center_y, center_z],
+        {"major_radius": major_radius, "minor_radius": minor_radius, "height": height},
+        major=major_radius, minor=minor_radius, height=height,
+    )
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -249,18 +215,17 @@ def add_region(entity_handles: List[str],
         return error
     try:
         regions = ctrl.add_region(entity_handles)
-        handles = []
-        if isinstance(regions, (list, tuple)):
+        if not isinstance(regions, (list, tuple)):
+            if hasattr(regions, "Count"):
+                regions = [regions.Item(i) for i in range(regions.Count)]
+            else:
+                regions = [regions]
+        if not regions:
+            return _utils.format_error("AutoCAD returned no regions.")
+        handles = [_utils.created_handle(region) for region in regions]
+        if layer:
             for region in regions:
-                if layer:
-                    region.Layer = layer
-                handles.append(region.Handle)
-        elif hasattr(regions, 'Count'):
-            for i in range(regions.Count):
-                regions.Item(i).Layer = layer or ctrl.doc.ActiveLayer.Name
-                handles.append(regions.Item(i).Handle)
-        elif regions:
-            handles.append(regions.Handle)
+                region.Layer = layer
         return format_success(f"已创建 {len(handles)} 个面域",
                               handles=handles)
     except Exception as e:
@@ -285,7 +250,7 @@ def extrude_region(region_handle: str, height: float,
         if layer:
             solid.Layer = layer
         return format_success(f"已拉伸面域（高度:{height}）",
-                              handle=solid.Handle)
+                              handle=_utils.created_handle(solid))
     except Exception as e:
         return f"拉伸面域失败: {e}"
 
@@ -305,7 +270,7 @@ def extrude_region_along_path(region_handle: str, path_handle: str,
         solid = ctrl.add_extruded_solid_along_path(region_handle, path_handle)
         if layer:
             solid.Layer = layer
-        return format_success("已沿路径拉伸面域", handle=solid.Handle)
+        return format_success("已沿路径拉伸面域", handle=_utils.created_handle(solid))
     except Exception as e:
         return f"沿路径拉伸失败: {e}"
 
@@ -334,7 +299,7 @@ def revolve_region(region_handle: str,
             angle)
         if layer:
             solid.Layer = layer
-        return format_success(f"已旋转面域（{angle}°）", handle=solid.Handle)
+        return format_success(f"已旋转面域（{angle}°）", handle=_utils.created_handle(solid))
     except Exception as e:
         return f"旋转面域失败: {e}"
 
@@ -392,7 +357,7 @@ def slice_solid(handle: str,
         p1_x,p1_y,p1_z:     平面上第一个点
         p2_x,p2_y,p2_z:     平面上第二个点
         p3_x,p3_y,p3_z:     平面上第三个点
-        negative_side_only: 是否只保留一侧（True=只保留一侧, False=保留两侧）
+        negative_side_only: True 仅保留平面负法向侧，False 保留两侧
     """
     r = ctrl.solid_slice(handle,
                           [p1_x, p1_y, p1_z],
@@ -401,7 +366,7 @@ def slice_solid(handle: str,
                           negative_side_only)
     if r["success"]:
         return format_success(f"已剖切实体 {handle}",
-                              result_handle=r.get("result_handle"))
+                              handle=r.get("result_handle"), result_handle=r.get("result_handle"))
     return f"剖切失败: {r['message']}"
 
 
@@ -422,13 +387,26 @@ def section_solid(handle: str,
                             [p2_x, p2_y, p2_z],
                             [p3_x, p3_y, p3_z])
     if r["success"]:
-        return format_success("已创建截面", region_handle=r.get("region_handle"))
+        return format_success("已创建截面", handle=r.get("region_handle"), region_handle=r.get("region_handle"))
     return f"创建截面失败: {r['message']}"
 
 
 # ══════════════════════════════════════════════════════════════════
 #  MESHES & 3D FACES
 # ══════════════════════════════════════════════════════════════════
+
+def _draw_mesh_or_face(create: _Callable[[], Any], message: str, layer: Optional[str], color: str) -> str:
+    try:
+        _utils.checked_color_index(color)
+        if error := _prepare_drawing_layer(ctrl, layer):
+            return error
+        entity = create()
+        handle = _utils.created_handle(entity)
+        _utils.apply_entity_color(entity, color)
+        return format_success(message, handle=handle)
+    except Exception as e:
+        return _utils.format_error(str(e))
+
 
 def draw_3d_mesh(m_size: int, n_size: int, vertices: List[float],
                   layer: Optional[str] = None, color: str = "bylayer") -> str:
@@ -446,14 +424,8 @@ def draw_3d_mesh(m_size: int, n_size: int, vertices: List[float],
     expected = m_size * n_size * 3
     if len(vertices) != expected:
         return f"错误: 需要 {expected} 个坐标值（{m_size}×{n_size}×3），得到 {len(vertices)}"
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    mesh = ctrl.add_3d_mesh(m_size, n_size, vertices)
-    if color != "bylayer":
-        try: _com_set(mesh, "Color", resolve_color(color))
-        except Exception: pass
-    return format_success(f"已绘制3D网格 ({m_size}×{n_size})",
-                          handle=mesh.Handle)
+    return _draw_mesh_or_face(lambda: ctrl.add_3d_mesh(m_size, n_size, vertices),
+                              f"已绘制3D网格 ({m_size}×{n_size})", layer, color)
 
 
 def draw_polyface_mesh(vertices: List[float], face_list: List[int],
@@ -467,13 +439,7 @@ def draw_polyface_mesh(vertices: List[float], face_list: List[int],
         layer:     图层名称
         color:     颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
-    mesh = ctrl.add_polyface_mesh(vertices, face_list)
-    if color != "bylayer":
-        try: _com_set(mesh, "Color", resolve_color(color))
-        except Exception: pass
-    return format_success("已绘制多面网格", handle=mesh.Handle)
+    return _draw_mesh_or_face(lambda: ctrl.add_polyface_mesh(vertices, face_list), "已绘制多面网格", layer, color)
 
 
 def draw_3d_face(x1: float, y1: float, z1: float,
@@ -489,18 +455,17 @@ def draw_3d_face(x1: float, y1: float, z1: float,
         x1,y1,z1: 第一个顶点
         x2,y2,z2: 第二个顶点
         x3,y3,z3: 第三个顶点
-        x4,y4,z4: 第四个顶点（可选，省略=三角形面）
+        x4,y4,z4: 第四个顶点（三个坐标全部给出，全部省略则绘制三角形面）
         layer:    图层名称
         color:    颜色
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
+    if sum(v is not None for v in (x4, y4, z4)) not in (0, 3):
+        return _utils.format_error("第四个顶点必须同时提供 x4、y4、z4，或全部省略。")
     p4 = (x4, y4, z4) if x4 is not None else None
-    face = ctrl.add_3d_face((x1, y1, z1), (x2, y2, z2), (x3, y3, z3), p4)
-    if color != "bylayer":
-        try: _com_set(face, "Color", resolve_color(color))
-        except Exception: pass
-    return format_success("已绘制3D面", handle=face.Handle)
+    return _draw_mesh_or_face(
+        lambda: ctrl.add_3d_face((x1, y1, z1), (x2, y2, z2), (x3, y3, z3), p4),
+        "已绘制3D面", layer, color,
+    )
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -544,8 +509,8 @@ def mirror_3d(handle: str,
                        [p3_x, p3_y, p3_z])
     if r["success"]:
         return format_success(f"已3D镜像实体 {handle}",
-                              new_handle=r.get("new_handle"))
-    return f"3D镜像失败: {r['message']}"
+                              new_handle=r.get("new_handle"), source_handle=r.get("source_handle", handle))
+    return _utils.format_error(r["message"])
 
 
 def get_bounding_box(handle: str) -> str:
@@ -566,7 +531,7 @@ def intersect_with(handle1: str, handle2: str,
     Args:
         handle1:       第一个实体句柄
         handle2:       第二个实体句柄
-        extend_option: 延伸选项: 0=都延伸, 1=延伸第一个, 2=延伸第二个, 3=都不延伸
+        extend_option: 延伸选项: 0=都不延伸, 1=延伸第一个, 2=延伸第二个, 3=都延伸
     """
     import json
     r = ctrl.intersect_with(handle1, handle2, extend_option)

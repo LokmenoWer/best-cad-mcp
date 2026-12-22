@@ -1,8 +1,10 @@
-"""Run real AutoCAD smoke calls for registered CAD MCP tools.
+"""Diagnose individual tools through the SDK's in-process server API.
 
-This verifier is intentionally pragmatic: it calls every registered MCP tool
-through ``server.mcp.call_tool`` with generated, CAD-backed arguments, records
-OK/ERROR/TIMEOUT, and keeps going when a tool fails.
+Use an idle, dedicated AutoCAD session. Each run creates a scratch DWG and
+private workspace, retained for inspection. Do not switch drawings mid-run.
+The driver calls tools in separate processes with generated sample arguments.
+An OK result only means the smoke call returned. Use verify_autocad_capabilities.py
+for scenario checks, native readback, and release evidence.
 """
 
 from __future__ import annotations
@@ -12,11 +14,11 @@ import asyncio
 import base64
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.cad_utils import com_set
+from src.document_scope import document_scope, same_document
+from src.operation_result import failure_message, output_handles
 
 SKIP_TOOL_REASONS = {
     # Document/application lifecycle.
@@ -64,21 +68,9 @@ SKIP_TOOL_REASONS = {
         "skipped_interactive",
         "Calls SelectOnScreen and must wait for a human selection in AutoCAD.",
     ),
-    "break_entity": (
-        "skipped_interactive",
-        "Uses BREAK through command input; even valid points can leave AutoCAD waiting when command state differs.",
-    ),
     "stretch_entities": (
-        "skipped_interactive",
-        "Uses STRETCH through SendCommand with crossing-window selection; keep out of default runs until converted to a closed LISP/COM path.",
-    ),
-    "lengthen_entity": (
-        "skipped_interactive",
-        "LENGTHEN needs a near-end pick point; the current wrapper only supplies a handle and can leave AutoCAD waiting.",
-    ),
-    "align_entities": (
-        "skipped_interactive",
-        "ALIGN is command-driven and its point-pair prompt sequence is not closed reliably by the current wrapper.",
+        "skipped_precondition",
+        "Crossing selection depends on the current view and can affect fixtures from earlier calls.",
     ),
     "add_shape": (
         "skipped_precondition",
@@ -87,19 +79,6 @@ SKIP_TOOL_REASONS = {
     "set_entity_plot_style": (
         "skipped_precondition",
         "Requires an STB/named plot-style drawing; the active DWG may be in CTB color-dependent plot style mode.",
-    ),
-    "hatch_set_gradient": (
-        "skipped_precondition",
-        "AutoCAD 2020 COM Hatch object does not expose SetGradient in this environment.",
-    ),
-    # Chain dimension commands can leave AutoCAD in a command/modal state on 2020 COM.
-    "add_baseline_dimension": (
-        "skipped_interactive",
-        "DIMBASELINE may prompt for a base dimension unless command state already contains one.",
-    ),
-    "add_continue_dimension": (
-        "skipped_interactive",
-        "DIMCONTINUE may prompt for a continued dimension unless command state already contains one.",
     ),
     # Plot/preview/device calls may show modal UI or target real devices.
     "plot_preview": (
@@ -123,9 +102,21 @@ SKIP_TOOL_REASONS = {
         "Requires an existing unloaded xref name created in the same isolated xref test context.",
     ),
     # Destructive or global operations are only safe in a dedicated sandbox.
-    "delete_selection_set": (
-        "skipped_destructive",
-        "Deletes named selection-set state.",
+    "set_preference": (
+        "skipped_global",
+        "Changes application preferences outside the scratch drawing.",
+    ),
+    "set_variable": (
+        "skipped_global",
+        "System variable changes may affect other drawings and persist between sessions.",
+    ),
+    "import_dxf": (
+        "skipped_precondition",
+        "Requires a known DXF fixture and explicit permission to modify a drawing.",
+    ),
+    "get_cad_plan_run": (
+        "skipped_precondition",
+        "A fresh workspace has no recorded plan execution. Use the scenario verifier for receipts.",
     ),
     "erase_selection_entities": (
         "skipped_destructive",
@@ -162,10 +153,41 @@ VLM_REVIEW_TOOLS = {
     "analyze_engineering_drawing_stages",
 }
 CAD_PLAN_TOOLS = {"validate_cad_plan", "dry_run_cad_plan", "execute_cad_plan"}
-ERROR_TEXT_RE = re.compile(
-    r"(^ERROR:|\u5931\u8d25|\u9519\u8bef|failed|exception|unable to connect|no drawing)",
-    re.I,
+_SCRATCH_ENV = "_CAD_MCP_SMOKE_DWG"
+_FIXTURE_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8A"
+    "AQUBAScY42YAAAAASUVORK5CYII="
 )
+
+
+@contextmanager
+def _private_workspace():
+    """Set paths before importing src.server, including in child processes."""
+    root = Path(tempfile.mkdtemp(prefix="cad-smoke-")).resolve()
+    settings = {
+        "CAD_MCP_WORKSPACE_ROOT": str(root),
+        "CAD_MCP_LOG_PATH": str(root / "smoke.log"),
+        "CAD_MCP_TOOL_PROFILE": os.getenv("CAD_MCP_TOOL_PROFILE") or "full",
+        _SCRATCH_ENV: str(root / f"{root.name}.dwg"),
+    }
+    previous = {key: os.getenv(key) for key in settings}
+    os.environ.update(settings)
+    try:
+        yield
+    finally:
+        for key, value in previous.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def _scratch_path() -> Path:
+    root = Path(os.environ["CAD_MCP_WORKSPACE_ROOT"]).resolve()
+    path = Path(os.environ[_SCRATCH_ENV]).resolve()
+    if path != root / f"{root.name}.dwg" or not root.name.startswith("cad-smoke-"):
+        raise RuntimeError("Missing the driver's private smoke-test drawing.")
+    return path
 
 
 def _variant_point(x: float, y: float, z: float = 0.0):
@@ -178,12 +200,43 @@ def _variant_array(values: list[float]):
                                    [float(v) for v in values])
 
 
-def _dispatch_autocad():
-    acad = win32com.client.GetActiveObject("AutoCAD.Application")
-    acad.Visible = True
-    if acad.Documents.Count == 0:
-        acad.Documents.Add()
-    return acad
+def _application():
+    from src.cad_controller import get_controller
+
+    return get_controller()._get_active_autocad()
+
+
+def _fresh_document(acad):
+    docs = acad.Documents
+    existing = {str(docs.Item(i).Name).casefold() for i in range(docs.Count)}
+    doc = docs.Add()
+    if (not same_document(doc, acad.ActiveDocument) or not doc.Name
+            or doc.Name.casefold() in existing or doc.FullName or doc.ModelSpace.Count):
+        raise RuntimeError("Cannot verify ownership of a new empty drawing. No fixture was written.")
+    return doc
+
+
+def _active_scratch(acad):
+    doc = acad.ActiveDocument
+    if not doc.FullName or Path(doc.FullName).resolve() != _scratch_path() or doc.ReadOnly:
+        raise RuntimeError("Active drawing is not the writable scratch DWG. Dispatch refused.")
+    return doc
+
+
+def _create_scratch() -> None:
+    pythoncom.CoInitialize()
+    try:
+        path = _scratch_path()
+        if path.exists():
+            raise FileExistsError(path)
+        acad = _application()
+        doc = _fresh_document(acad)
+        doc.SaveAs(str(path))
+        if not same_document(doc, _active_scratch(acad)):
+            raise RuntimeError("AutoCAD changed documents while saving the scratch drawing.")
+        print(f"Scratch DWG left open for inspection: {path}", file=sys.stderr)
+    finally:
+        pythoncom.CoUninitialize()
 
 
 def probe_existing_autocad(wait_seconds: float = 6.0,
@@ -194,7 +247,7 @@ def probe_existing_autocad(wait_seconds: float = 6.0,
         last_error = ""
         while True:
             try:
-                acad = win32com.client.GetActiveObject("AutoCAD.Application")
+                acad = _application()
                 count = acad.Documents.Count
                 active = acad.ActiveDocument.Name if count else ""
                 idle = acad.GetAcadState().IsQuiescent if count else True
@@ -216,25 +269,28 @@ def _handle(obj: Any) -> str:
 
 def _extract_payload(result: Any) -> Any:
     structured = getattr(result, "structured_content", None)
+    if isinstance(result, tuple) and len(result) > 1:
+        structured = result[1]
     if isinstance(structured, dict):
-        return structured.get("result", structured)
-    if isinstance(result, tuple) and len(result) > 1 and isinstance(result[1], dict):
-        return result[1].get("result")
-    return str(result)
-
-
-def _payload_message(payload: Any) -> str:
-    if isinstance(payload, dict):
-        return str(payload.get("message") or payload.get("error") or "")
-    return str(payload)
+        payload = structured.get("result", structured)
+    elif isinstance(result, (dict, str)):
+        payload = result
+    else:
+        # Text-only failures and vision tools do not always have structured content.
+        texts = [item.text for item in getattr(result, "content", ()) if getattr(item, "type", "") == "text"]
+        payload = "\n".join(texts)
+    if getattr(result, "is_error", False):
+        return {"error": str(payload) or "MCP call returned is_error=True."}
+    return payload
 
 
 def _status_for_payload(tool_name: str, payload: Any) -> str:
+    if payload is None or (isinstance(payload, str) and not payload.strip()):
+        return "error"
     if isinstance(payload, dict):
-        if payload.get("ok") is False:
+        if payload.get("ok") is False or payload.get("success") is False:
             return "semantic_error"
-        message = _payload_message(payload)
-        if ERROR_TEXT_RE.search(message):
+        if failure_message(payload):
             return "error"
         data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
         if tool_name == "export_view_image_with_mapping":
@@ -249,7 +305,7 @@ def _status_for_payload(tool_name: str, payload: Any) -> str:
                 or not Path(context_path).exists()
                 or not image_path
                 or not Path(image_path).exists()
-                or ERROR_TEXT_RE.search(export_message)
+                or failure_message(export_message)
             ):
                 return "semantic_error"
         if tool_name == "get_visible_entities_in_view":
@@ -299,37 +355,34 @@ def _status_for_payload(tool_name: str, payload: Any) -> str:
             if not data.get("results"):
                 return "semantic_error"
         return "ok"
-    if isinstance(payload, str) and ERROR_TEXT_RE.search(payload):
+    if failure_message(payload):
         return "error"
     return "ok"
+
+
+async def _invoke(tool_name: str, args: dict[str, Any]) -> Any:
+    path = _scratch_path()
+    doc = _active_scratch(_application())
+    from src import server
+
+    if Path(server.db.db_path).resolve() != path.parent / ".cad_mcp" / "workspace.db":
+        raise RuntimeError("Server is using another workspace. Dispatch refused.")
+    # Pin the COM proxy through the server's nested operation scopes as well.
+    with document_scope() as scope:
+        scope.check(doc)
+        server.db.activate_drawing(name=doc.Name, path=str(path))
+        return _extract_payload(await server.mcp.call_tool(tool_name, args))
 
 
 def _call_parent_tool(tool_name: str, args: dict[str, Any]) -> Any:
     pythoncom.CoInitialize()
     try:
-        from src import server
-
-        _sync_db_active_drawing_for_process()
-        return _extract_payload(asyncio.run(server.mcp.call_tool(tool_name, args)))
+        payload = asyncio.run(_invoke(tool_name, args))
+        if _status_for_payload(tool_name, payload) != "ok":
+            raise RuntimeError(f"Fixture prerequisite {tool_name} failed: {str(payload)[:500]}")
+        return payload
     finally:
         pythoncom.CoUninitialize()
-
-
-def _sync_db_active_drawing_for_process() -> None:
-    try:
-        from src.cad_controller import get_controller
-        from src.cad_database import get_database
-
-        ctrl = get_controller()
-        db = get_database()
-        info = ctrl.get_document_info()
-        if isinstance(info, dict) and "error" not in info:
-            db.activate_drawing(
-                name=info.get("name", "active"),
-                path=info.get("full_name") or info.get("path", ""),
-            )
-    except Exception:
-        pass
 
 
 def _prime_view_for_mapping(ctx: dict[str, Any]) -> None:
@@ -339,8 +392,7 @@ def _prime_view_for_mapping(ctx: dict[str, Any]) -> None:
     _call_parent_tool("set_active_layout", {"name": "Model"})
     pythoncom.CoInitialize()
     try:
-        acad = win32com.client.GetActiveObject("AutoCAD.Application")
-        doc = acad.ActiveDocument
+        doc = _active_scratch(_application())
         viewport = doc.ActiveViewport
         viewport.Center = win32com.client.VARIANT(
             pythoncom.VT_ARRAY | pythoncom.VT_R8,
@@ -450,38 +502,18 @@ def _cad_plan(ctx: dict[str, Any]) -> dict[str, Any]:
 
 def _create_xref_fixture(acad: Any, active_doc: Any, xref_path: Path) -> Path:
     """Create a tiny standalone DWG that AutoCAD can attach as an xref."""
+    if not same_document(active_doc, _active_scratch(acad)) or xref_path.resolve().parent != _scratch_path().parent:
+        raise RuntimeError("Xref fixture requires the current scratch drawing and its private folder.")
     if xref_path.exists():
-        try:
-            xref_path.unlink()
-        except Exception:
-            pass
-    xref_doc = acad.Documents.Add()
-    saved = False
+        raise FileExistsError(xref_path)
+    xref_doc = _fresh_document(acad)
     try:
         xref_doc.ModelSpace.AddLine(_variant_point(0, 0, 0), _variant_point(10, 0, 0))
         xref_doc.ModelSpace.AddCircle(_variant_point(5, 3, 0), 1)
         xref_doc.SaveAs(str(xref_path))
-        saved = True
     finally:
-        last_close_error = None
-        for attempt in range(6):
-            try:
-                xref_doc.Close(bool(saved))
-                last_close_error = None
-                break
-            except Exception as exc:
-                last_close_error = exc
-                time.sleep(0.5 * (attempt + 1))
-        if last_close_error is not None:
-            try:
-                acad.ActiveDocument.Close(bool(saved))
-                last_close_error = None
-            except Exception:
-                pass
-        try:
-            active_doc.Activate()
-        except Exception:
-            pass
+        # A failed Close may have changed focus. Never close ActiveDocument as a fallback.
+        xref_doc.Close(False)
     deadline = time.time() + 6.0
     still_open = True
     while time.time() < deadline:
@@ -510,15 +542,17 @@ def _create_xref_fixture(acad: Any, active_doc: Any, xref_path: Path) -> Path:
         raise FileNotFoundError(str(xref_path))
     if still_open:
         raise RuntimeError(f"xref fixture remained open in AutoCAD: {xref_path}")
+    if not same_document(active_doc, _active_scratch(acad)):
+        raise RuntimeError("Scratch drawing changed while preparing the xref.")
     return xref_path
 
 
 def _prepare_xref_fixture(ctx: dict[str, Any]) -> Path:
-    path = Path(ctx.get("xref") or Path(tempfile.gettempdir()) / f"mcp_verify_xref_{int(time.time())}.dwg")
+    path = Path(ctx["xref"])
     pythoncom.CoInitialize()
     try:
-        acad = _dispatch_autocad()
-        doc = acad.ActiveDocument
+        acad = _application()
+        doc = _active_scratch(acad)
         path = _create_xref_fixture(acad, doc, path)
         ctx["xref"] = str(path)
         return path
@@ -527,11 +561,10 @@ def _prepare_xref_fixture(ctx: dict[str, Any]) -> Path:
 
 
 def setup_context() -> dict[str, Any]:
-    """Create durable helper geometry in the active AutoCAD document."""
+    """Create helper geometry only in the driver's private drawing."""
     pythoncom.CoInitialize()
     try:
-        acad = _dispatch_autocad()
-        doc = acad.ActiveDocument
+        doc = _active_scratch(_application())
         selection_prefixes = (
             "MCP_VERIFY_SS_", "MCP_TEMP_SS", "MCP_AREA_SCAN",
             "MCP_POLY_SS", "MCP_PT_SS", "MCP_EXPORT_EMPTY_SS",
@@ -546,14 +579,11 @@ def setup_context() -> dict[str, Any]:
                     pass
         except Exception:
             pass
-        stamp = time.time_ns() % 1_000_000_000
-        image_path = Path(tempfile.gettempdir()) / "mcp_verify.png"
+        stamp = time.time_ns()
+        tmp_dir = _scratch_path().parent
+        image_path = tmp_dir / "mcp_verify.png"
         if not image_path.exists():
-            image_path.write_bytes(base64.b64decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4"
-                "//8/AwAI/AL+X9c7AAAAAElFTkSuQmCC"
-            ))
-        tmp_dir = Path(tempfile.gettempdir())
+            image_path.write_bytes(_FIXTURE_PNG)
         xref_path = tmp_dir / f"mcp_verify_xref_{stamp}.dwg"
         ms = doc.ModelSpace
         layer_name = f"MCP_VERIFY_{stamp}"
@@ -654,21 +684,6 @@ def setup_context() -> dict[str, Any]:
             path_handle = _handle(path)
         except Exception:
             pass
-        hatch_handle = ""
-        bounded_hatch_handle = ""
-        try:
-            hatch = ms.AddHatch(0, "ANSI31", True)
-            hatch_handle = _handle(hatch)
-        except Exception:
-            pass
-        try:
-            bounded_hatch = ms.AddHatch(0, "ANSI31", True)
-            bounded_hatch.AppendOuterLoop(win32com.client.VARIANT(
-                pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, [poly]))
-            bounded_hatch.Evaluate()
-            bounded_hatch_handle = _handle(bounded_hatch)
-        except Exception:
-            pass
         selection_set_name = f"MCP_VERIFY_SS_{stamp}"
         try:
             ss = doc.SelectionSets.Add(selection_set_name)
@@ -749,8 +764,6 @@ def setup_context() -> dict[str, Any]:
             "region": region_handle,
             "region2": region2_handle,
             "path": path_handle,
-            "hatch": hatch_handle,
-            "bounded_hatch": bounded_hatch_handle,
             "selection_set": selection_set_name,
             "block_name": block_name,
             "block_ref": block_ref_handle,
@@ -762,7 +775,8 @@ def setup_context() -> dict[str, Any]:
             "hyperlink_line": hyperlink_line_handle,
             "viewport": viewport_handle,
             "handles": [_handle(line1), _handle(line2), _handle(circle), _handle(poly)],
-            "tmp": tempfile.gettempdir(),
+            "drawing_path": str(_scratch_path()),
+            "tmp": str(tmp_dir),
             "image": str(image_path),
             "xref": str(xref_path),
         }
@@ -852,8 +866,14 @@ def _schema_sample(schema: dict[str, Any], ctx: dict[str, Any], name: str = "") 
     if typ == "number":
         if "scale" in lname:
             return 1.0
+        if lname == "radius_ratio":
+            return 0.5
+        if lname in {"outer_radius", "major_radius", "torus_radius"}:
+            return 5.0
         if "radius" in lname:
             return 2.0
+        if lname == "end_angle":
+            return 90.0
         if "angle" in lname:
             return 30.0
         if lname in {"x", "insert_x", "center_x", "base_x"}:
@@ -887,7 +907,7 @@ def _schema_sample(schema: dict[str, Any], ctx: dict[str, Any], name: str = "") 
 def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
     schema = tool.input_schema or {}
     props = schema.get("properties", {})
-    required = schema.get("required", list(props.keys()))
+    required = schema.get("required", ())
     args = {name: _schema_sample(props[name], ctx, name)
             for name in required if name in props}
 
@@ -899,7 +919,7 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
     if name in {"draw_arc"}:
         args.update({"center_x": ctx["base_x"] + 30, "center_y": 100, "radius": 3,
                      "start_angle": 0, "end_angle": 90})
-    if name in {"draw_ellipse"}:
+    if name in {"draw_ellipse", "draw_ellipse_arc"}:
         args.update({"center_x": ctx["base_x"] + 40, "center_y": 100,
                      "major_x": 10, "major_y": 0, "radius_ratio": 0.5})
     if name in {"draw_rectangle"}:
@@ -914,9 +934,15 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
         args.update({"points": [ctx["base_x"], 160, 0, ctx["base_x"] + 10, 160, 5, ctx["base_x"] + 20, 160, 0]})
     if name in {"draw_mline"}:
         args.update({"points": [ctx["base_x"], 170, ctx["base_x"] + 10, 170, ctx["base_x"] + 20, 175]})
-    if name in {"draw_trace"}:
-        args.update({"points": [ctx["base_x"], 180, 0, ctx["base_x"] + 10, 180, 0,
-                                ctx["base_x"] + 10, 185, 0, ctx["base_x"], 185, 0]})
+    if name in {"draw_trace", "draw_2d_solid"}:
+        bx = ctx["base_x"]
+        args.update({"points": [bx, 180, bx, 185, bx + 10, 180, bx + 10, 185],
+                     "p1_x": bx, "p1_y": 180, "p2_x": bx, "p2_y": 185,
+                     "p3_x": bx + 10, "p3_y": 180, "p4_x": bx + 10, "p4_y": 185})
+    if name == "draw_3d_face":
+        bx = ctx["base_x"]
+        args.update({"x1": bx, "y1": 180, "z1": 0, "x2": bx + 10, "y2": 180, "z2": 0,
+                     "x3": bx + 10, "y3": 185, "z3": 1})
     if name in {"draw_3d_mesh"}:
         bx = ctx["base_x"]
         args.update({"m_size": 2, "n_size": 2,
@@ -929,6 +955,12 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
                      "face_list": [1, 2, 3, 4]})
     if name in {"draw_raster_image"}:
         args.update({"filepath": ctx["image"], "insert_x": ctx["base_x"], "insert_y": 190})
+    if name == "view_image":
+        args["path"] = ctx["image"]
+    if name == "prepare_image_trace":
+        args["image_path"] = ctx["image"]
+    if name == "export_drawing_ir":
+        args["filepath"] = str(Path(ctx["tmp"]) / f"mcp_verify_ir_{ctx['stamp']}.json")
     if name in {"attach_xref"}:
         _prepare_xref_fixture(ctx)
         args.update({"filepath": ctx.get("xref", str(Path(ctx["tmp"]) / "mcp_verify.dwg")),
@@ -962,10 +994,28 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
         args.update({"find": ctx.get("text_value", "MCP_VERIFY_TEXT"), "replace": "MCP_VERIFY_REPLACED"})
     if name in {"set_current_dimension_style"}:
         args.update({"name": "ISO-25"})
+    if name in {"add_linear_dimension", "add_rotated_dimension"}:
+        bx = ctx["base_x"]
+        args.update({"x1": bx, "y1": 0, "x2": bx + 10, "y2": 0,
+                     "text_x": bx + 5, "text_y": -5, "rotation": 0})
+    if name in {"add_baseline_dimension", "add_continue_dimension"}:
+        args.update({"base_handle": ctx["dimension"], "x": ctx["base_x"] + 20, "y": 95})
+    if name in {"add_angular_dimension", "add_arc_dimension", "add_3point_angular_dimension",
+                "add_radial_dimension", "add_diametric_dimension"}:
+        # Use the fixture circle and distinct points on it for each API's argument names.
+        cx = ctx["base_x"] + 25
+        args.update({"center_x": cx, "center_y": 0, "vertex_x": cx, "vertex_y": 0,
+                     "x1": cx + 5, "y1": 0, "x2": cx, "y2": 5, "text_x": cx + 6, "text_y": 6,
+                     "ref1_x": cx + 5, "ref1_y": 0, "ref2_x": cx, "ref2_y": 5,
+                     "start_x": cx + 5, "start_y": 0, "end_x": cx, "end_y": 5,
+                     "chord_x": cx + 5, "chord_y": 0, "chord1_x": cx + 5, "chord1_y": 0,
+                     "chord2_x": cx - 5, "chord2_y": 0})
     if name in {"copy_dimension_style"}:
         args.update({"source_name": "ISO-25", "new_name": f"MCP_DIM_{int(time.time())}"})
     if name in {"set_dimension_text_override"}:
         args.update({"handle": ctx.get("dimension", ""), "text": "MCP_VERIFY_DIM"})
+    if name == "set_dimension_text_position":
+        args.update({"handle": ctx["dimension"], "text_x": ctx["base_x"] + 5, "text_y": 105})
     if name in {"get_dimension_measurement"}:
         args.update({"handle": ctx.get("dimension", "")})
     if name in {"set_text_alignment"}:
@@ -1087,7 +1137,12 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
     if name in CAD_PLAN_TOOLS:
         args.update({"plan": _cad_plan(ctx)})
     if name in {"execute_cad_plan"}:
-        args.update({"allow_modify": True})
+        args.update({"allow_modify": True, "request_id": args["plan"]["plan_id"]})
+    if name == "compile_cad_workflow":
+        args.update({"mode": "create", "spec": {
+            "kind": "ring", "center": [ctx["base_x"], 300], "layer": ctx["layer"],
+            "outer_diameter": 40, "bore_diameter": 20,
+        }})
     if name in {"add_spatial_annotation"}:
         args.update({
             "label": "MCP_VERIFY_BASE_LINE",
@@ -1118,6 +1173,9 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
                      "boundary_handles": [ctx.get("extend_boundary", "")]})
     if name in {"lengthen_entity"}:
         args.update({"handle": ctx.get("line", ""), "mode": "delta", "value": 2.0, "end": "end"})
+    if name == "align_entities":
+        bx = ctx["base_x"]
+        args.update({"handles": [ctx["line"]], "points": [[[bx, 0, 0], [bx + 2, 1, 0]]]})
     if name in {"stretch_entities"}:
         args.update({"x1": ctx["base_x"] - 1, "y1": -1, "x2": ctx["base_x"] + 2, "y2": 1,
                      "from_x": ctx["base_x"], "from_y": 0, "from_z": 0,
@@ -1133,19 +1191,22 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
         args.update({"handle": ctx.get("line", ""), "color": 1, "original_color": 256})
     if name in {"highlight_entities", "create_group", "add_qdim"}:
         args.update({"handles": ctx.get("handles", []), "entity_handles": ctx.get("handles", [])})
-    if name in {"hatch_add_boundary", "hatch_add_inner_loop"}:
-        args.update({"hatch_handle": ctx.get("hatch", ""),
-                     "handle": ctx.get("hatch", ""),
-                     "boundary_handles": [ctx.get("polyline", "")],
-                     "inner_handles": [ctx.get("inner_circle", "")]})
-    if name in {"hatch_add_inner_loop"}:
-        args.update({"handle": ctx.get("bounded_hatch", "")})
-    if name in {"add_hatch"}:
-        args.update({"pattern_name": "ANSI31", "associativity": True})
-    if name in {"hatch_set_properties", "hatch_get_properties", "hatch_set_gradient"}:
-        args.update({"hatch_handle": ctx.get("bounded_hatch", ""), "handle": ctx.get("bounded_hatch", ""),
-                     "pattern_scale": 1.0, "pattern_angle": 0.0})
-    if name in {"clear_selection_set"}:
+    if name == "add_hatch":
+        args.update({"pattern_name": "ANSI31", "associativity": True, "boundary_handles": [ctx["polyline"]]})
+    if name.startswith("hatch_"):
+        # Only a completed native hatch can cross the parent/child process boundary.
+        receipt = _call_parent_tool("add_hatch", {"boundary_handles": [ctx["polyline"]]})
+        handles = output_handles(receipt)
+        if len(handles) != 1:
+            raise RuntimeError("Hatch fixture did not return one native handle.")
+        args["handle"] = ctx["bounded_hatch"] = handles[0]
+        if name == "hatch_add_boundary":
+            args["boundary_handles"] = [ctx["circle"]]
+        elif name == "hatch_add_inner_loop":
+            args["inner_handles"] = [ctx["inner_circle"]]
+        elif name == "hatch_set_properties":
+            args.update({"pattern_scale": 1.0, "pattern_angle": 0.0})
+    if name in {"clear_selection_set", "delete_selection_set", "erase_selection_entities"}:
         args.update({"ss_name": ctx.get("selection_set", "MCP_VERIFY_SS")})
     if name in {"solid_boolean", "check_interference", "intersect_with"}:
         args.update({"target_handle": ctx.get("solid", ""), "tool_handle": ctx.get("solid2", ""),
@@ -1183,12 +1244,12 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
                      "p3_x": ctx["base_x"], "p3_y": 81, "p3_z": 0,
                      "matrix": [[1, 0, 0, 1], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]})
     if name in {"select_by_fence"}:
-        args.update({"points": [ctx["base_x"] - 5, -1, 0,
-                                ctx["base_x"] + 5, 1, 0,
-                                ctx["base_x"] + 15, -1, 0]})
+        args.update({"points": [ctx["base_x"] - 5, -1,
+                                ctx["base_x"] + 5, 1,
+                                ctx["base_x"] + 15, -1]})
     if name in {"select_by_wpolygon", "select_by_cpolygon"}:
         bx = ctx["base_x"]
-        args.update({"points": [bx - 5, -5, 0, bx + 45, -5, 0, bx + 45, 40, 0, bx - 5, 40, 0]})
+        args.update({"points": [bx - 5, -5, bx + 45, -5, bx + 45, 40, bx - 5, 40]})
     if name in {"set_entity_material"}:
         args.update({"handle": ctx.get("solid", ""), "material_name": ctx.get("material_name", "ByLayer")})
     if name in {"set_active_material"}:
@@ -1202,7 +1263,7 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
                      "p2_x": ctx["base_x"] + 12, "p2_y": 210,
                      "p3_x": ctx["base_x"] + 12, "p3_y": 218,
                      "p4_x": ctx["base_x"], "p4_y": 218})
-    if name in {"insert_minsert_block", "insert_minert_block"}:
+    if name == "insert_minsert_block":
         args.update({"block_name": ctx.get("block_name", ""), "x": ctx["base_x"] + 35, "y": 90})
     if name in {"divide_entity"}:
         args.update({"handle": ctx.get("line", ""), "segments": 2})
@@ -1220,61 +1281,95 @@ def args_for_tool(tool: Any, ctx: dict[str, Any]) -> dict[str, Any]:
                      "attributes": [{"tag": "TAG1", "value": "VALUE2"}]})
     if name in {"get_block_attributes", "set_block_attribute"}:
         args.update({"handle": ctx.get("attr_ref", ""), "tag": "TAG1", "value": "VALUE3"})
-    return args
+    # Several related tools share fixture builders but expose different keys.
+    return {key: value for key, value in args.items() if key in props}
 
 
 async def call_one(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
     pythoncom.CoInitialize()
     try:
-        from src import server
-
-        _sync_db_active_drawing_for_process()
         start = time.time()
-        result = await server.mcp.call_tool(tool_name, args)
+        payload = await _invoke(tool_name, args)
         elapsed = round(time.time() - start, 3)
-        payload = _extract_payload(result)
         status = _status_for_payload(tool_name, payload)
         return {"tool": tool_name, "status": status, "elapsed": elapsed,
                 "args": args, "result": payload}
-    except BaseException as exc:
+    except Exception as exc:
         return {"tool": tool_name, "status": "exception", "args": args,
                 "error_type": type(exc).__name__, "error": str(exc)}
     finally:
         pythoncom.CoUninitialize()
 
 
-def run_child(tool_name: str, args_path: Path) -> None:
+def run_child(tool_name: str, args_path: Path, include_risky: bool = False) -> int:
+    if tool_name in DEFAULT_RISKY_TOOLS and not include_risky:
+        status, reason = SKIP_TOOL_REASONS[tool_name]
+        print(json.dumps({"tool": tool_name, "status": status, "reason": reason}))
+        return 1
     args = json.loads(args_path.read_text(encoding="utf-8"))
-    print(json.dumps(asyncio.run(call_one(tool_name, args)),
-                     ensure_ascii=False, default=str))
+    if not isinstance(args, dict):
+        raise ValueError("--args-file must contain a JSON object.")
+    if _SCRATCH_ENV in os.environ:
+        result = asyncio.run(call_one(tool_name, args))
+    else:
+        # Retain manual --call-one use without dispatching into the user's current DWG.
+        with _private_workspace():
+            if tool_name not in list_tool_names():
+                raise ValueError(f"Unknown or disabled tool: {tool_name}")
+            ready, reason = probe_existing_autocad()
+            if not ready:
+                print(json.dumps({"tool": tool_name, "status": "paused_autocad_busy", "reason": reason}))
+                return 2
+            _create_scratch()
+            result = asyncio.run(call_one(tool_name, args))
+    print(json.dumps(result, ensure_ascii=False, default=str))
+    return 0 if result["status"] == "ok" else 1
 
 
+def _resume_results(output: Path, tools: list[Any], include_risky: bool) -> list[dict[str, Any]]:
+    if not output.exists():
+        return []
+    payload = json.loads(output.read_text(encoding="utf-8"))
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("status"), str) for row in results
+    ):
+        raise ValueError("Invalid smoke report. Choose another --output instead of overwriting it.")
+    expected = [tool.name for tool in tools[:len(results)]]
+    if [row.get("tool") for row in results] != expected or (
+        include_risky and any(row["status"].startswith("skipped_") for row in results)
+    ):
+        raise ValueError("Previous report covers a different tool selection. Choose another --output.")
+    while results and (results[-1]["status"].startswith("paused_") or results[-1]["status"] == "timeout"):
+        results.pop()
+    return results
+
+
+@_private_workspace()
 def run_driver(output: Path, limit: int | None, timeout: int,
                include_risky: bool = False, only: list[str] | None = None) -> int:
+    if (limit is not None and limit <= 0) or timeout <= 0 or only == []:
+        raise ValueError("--limit and --timeout must be positive. --only needs at least one tool.")
     output = output.resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
     tools = asyncio.run(_list_tools())
     if only:
         wanted = set(only)
+        unknown = wanted.difference(tool.name for tool in tools)
+        if unknown:
+            raise ValueError(f"Unknown or disabled tools: {', '.join(sorted(unknown))}")
         tools = [tool for tool in tools if tool.name in wanted]
     if limit:
         tools = tools[:limit]
-    results: list[dict[str, Any]] = []
-    if output.exists():
-        try:
-            results = json.loads(output.read_text(encoding="utf-8")).get("results", [])
-        except Exception:
-            results = []
-    while results and (
-        results[-1].get("status", "").startswith("paused_")
-        or results[-1].get("status") == "timeout"
-    ):
-        results.pop()
+    if not tools:
+        raise ValueError("No tools are enabled for the selected profile.")
+    results = _resume_results(output, tools, include_risky)
     completed = len(results)
     args_dir = output.parent / f"{output.stem}_args"
     args_dir.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
+    scratch_created = False
     for index, tool in enumerate(tools, 1):
         if index <= completed:
             continue
@@ -1301,18 +1396,13 @@ def run_driver(output: Path, limit: int | None, timeout: int,
             _write_results(output, results)
             print(f"[{index:03d}/{len(tools):03d}] {tool.name}: paused_autocad_busy")
             return 2
-        setup_error = None
-        for setup_attempt in range(4):
-            try:
-                ctx = setup_context()
-                setup_error = None
-                break
-            except Exception as exc:
-                setup_error = exc
-                time.sleep(0.75 * (setup_attempt + 1))
-        else:
-            ctx = {}
-        if setup_error is not None:
+        try:
+            if not scratch_created:
+                _create_scratch()
+                scratch_created = True
+            # Setup can write geometry before raising. Avoid replaying a partial setup.
+            ctx = setup_context()
+        except Exception as setup_error:
             result = {
                 "tool": tool.name,
                 "status": "paused_setup_failed",
@@ -1343,17 +1433,26 @@ def run_driver(output: Path, limit: int | None, timeout: int,
         args_file.write_text(json.dumps(args, ensure_ascii=False, indent=2), encoding="utf-8")
         cmd = [sys.executable, str(Path(__file__).resolve()), "--call-one", tool.name,
                "--args-file", str(args_file)]
+        if include_risky:
+            cmd.append("--include-risky")
         started = time.time()
         try:
             proc = subprocess.run(cmd, cwd=str(ROOT), env=env, capture_output=True,
                                   text=True, encoding="utf-8", errors="replace",
                                   timeout=timeout)
             line = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
-            result = json.loads(line) if line.startswith("{") else {
-                "tool": tool.name, "status": "harness_error",
-                "stdout": proc.stdout[-2000:], "stderr": proc.stderr[-2000:],
-                "returncode": proc.returncode,
-            }
+            try:
+                result = json.loads(line)
+            except json.JSONDecodeError:
+                result = None
+            if (not isinstance(result, dict) or result.get("tool") != tool.name
+                    or not isinstance(result.get("status"), str)
+                    or (proc.returncode and result["status"] == "ok")):
+                result = {
+                    "tool": tool.name, "status": "harness_error",
+                    "stdout": proc.stdout[-2000:], "stderr": proc.stderr[-2000:],
+                    "returncode": proc.returncode,
+                }
         except subprocess.TimeoutExpired as exc:
             result = {"tool": tool.name, "status": "timeout", "args": args,
                       "timeout": timeout, "stdout": (exc.stdout or "")[-1000:],
@@ -1366,26 +1465,37 @@ def run_driver(output: Path, limit: int | None, timeout: int,
         print(f"[{index:03d}/{len(tools):03d}] {tool.name}: {result['status']}")
         if result["status"] == "timeout":
             return 2
-    return 0
+    attempted = [row for row in results if not row["status"].startswith("skipped_")]
+    return int(not attempted or any(row["status"] != "ok" for row in attempted))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__, epilog=(
+        "Uses the full profile unless CAD_MCP_TOOL_PROFILE is set. Existing reports resume by tool name. "
+        "Use a new --output for a fresh run. Exit codes: 0 completed without call failures, "
+        "1 tool or harness errors or all calls skipped, 2 paused or invalid command."
+    ))
     parser.add_argument("--output", default=str(ROOT / "autocad_mcp_verify_results.json"))
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=int, default=25)
     parser.add_argument("--include-risky", action="store_true",
                         help="Also run tools that may block AutoCAD, alter global state, or show UI.")
-    parser.add_argument("--only", nargs="*", help="Run only these tool names.")
+    parser.add_argument("--only", nargs="+", help="Run only these tool names.")
     parser.add_argument("--call-one")
     parser.add_argument("--args-file")
     args = parser.parse_args()
 
-    if args.call_one:
-        run_child(args.call_one, Path(args.args_file))
-        return 0
-    return run_driver(Path(args.output), args.limit, args.timeout,
-                      args.include_risky, args.only)
+    if bool(args.call_one) != bool(args.args_file):
+        parser.error("--call-one and --args-file must be used together.")
+    if args.include_risky:
+        print("WARNING: --include-risky can change global settings and use real plot devices.", file=sys.stderr)
+    try:
+        if args.call_one:
+            return run_child(args.call_one, Path(args.args_file), args.include_risky)
+        return run_driver(Path(args.output), args.limit, args.timeout,
+                          args.include_risky, args.only)
+    except (ValueError, OSError, RuntimeError) as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":

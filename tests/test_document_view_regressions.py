@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, PropertyMock, patch
 
 import pytest
 
@@ -43,6 +43,8 @@ def controller_with_documents(documents):
 
     acad = Application()
     controller = object.__new__(CADController)
+    controller._initialized = False
+    controller.__init__()
     controller.acad = acad
     controller.doc = acad.ActiveDocument
     controller._ensure_connected = lambda: None
@@ -79,9 +81,9 @@ def test_document_enumeration_and_close_by_full_path_including_read_only(tmp_pat
 def test_close_success_is_not_reversed_by_post_close_refresh_failure(tmp_path):
     doc = fake_document("closed.dwg", str(tmp_path / "closed.dwg"))
     controller = controller_with_documents([doc])
-    controller._refresh_active_document = MagicMock(
-        side_effect=RuntimeError("temporary post-close COM failure")
-    )
+    controller._get_active_autocad = MagicMock(side_effect=AssertionError("cannot verify in another instance"))
+    error = RuntimeError("temporary post-close COM failure")
+    doc.Close.side_effect = lambda _save: setattr(controller, "_document_inventory", MagicMock(side_effect=error))
 
     result = controller.close_drawing(save=False, filepath=doc.FullName)
 
@@ -90,7 +92,121 @@ def test_close_success_is_not_reversed_by_post_close_refresh_failure(tmp_path):
     assert result["close_verified"] is False
     assert result["remaining_document_count"] is None
     assert result["warnings"]
+    assert str(error) in result["message"]
+    assert controller.doc is None
+    controller._get_active_autocad.assert_not_called()
     doc.Close.assert_called_once_with(False)
+
+
+@pytest.mark.parametrize("permanent,busy", [(False, False), (True, False), (False, True)])
+def test_close_only_repeats_document_reads_when_activating_survivor(tmp_path, permanent, busy):
+    closing = fake_document("a.dwg", str(tmp_path / "a.dwg"))
+
+    # MagicMock supplies a replacement value when a descriptor raises AttributeError.
+    class Survivor:
+        Name = "b.dwg"
+        FullName = str(tmp_path / Name)
+        ReadOnly = False
+        Saved = True
+        Close = MagicMock()
+
+    survivor = Survivor()
+    docs = [closing, survivor]
+    controller = controller_with_documents(docs)
+    controller._wait_quiescent = MagicMock(return_value=not busy)
+    controller._get_active_autocad = MagicMock(side_effect=AssertionError("unexpected rebind"))
+    rejected = AttributeError("<unknown>.FullName")
+    path = survivor.FullName
+    lookup = PropertyMock(side_effect=[rejected, rejected if permanent else path])
+
+    def finish(_save):
+        docs.remove(closing)
+        Survivor.FullName = lookup
+
+    closing.Close.side_effect = finish
+    result = controller.close_drawing(save=True, filepath=closing.FullName)
+    closing.Close.assert_called_once_with(True)
+    survivor.Close.assert_not_called()
+    controller._get_active_autocad.assert_not_called()
+    controller._wait_quiescent.assert_called_once()
+    assert lookup.call_count == (1 if busy else 2)
+    assert result["close_verified"] is not (permanent or busy)
+    if permanent or busy:
+        assert controller.doc is None
+        assert result["remaining_document_count"] is None
+        assert "FullName" in result["message"]
+    else:
+        assert controller.doc is survivor
+        assert result["remaining_document_count"] == 1
+        assert result["documents"][0]["full_name"] == os.path.normcase(path)
+        assert result["documents"][0]["active"]
+
+
+def test_close_refuses_ambiguous_path_or_unreadable_save_state(tmp_path):
+    path = str(tmp_path / "same.dwg")
+    first = fake_document("same.dwg", path)
+    second = fake_document("same.dwg", path, read_only=True)
+    controller = controller_with_documents([first, second])
+    ambiguous = controller.close_drawing(filepath=path)
+    assert not ambiguous["success"] and ambiguous["error_code"] == "ambiguous_document_path"
+    type(first).ReadOnly = PropertyMock(side_effect=RuntimeError("read-only state unavailable"))
+    missing = controller.close_drawing(save=True)
+    assert not missing["success"] and missing["error_code"] == "document_inspection_failed"
+    first.Close.assert_not_called()
+    second.Close.assert_not_called()
+
+
+def test_close_refuses_active_switch_during_enumeration(tmp_path):
+    first = fake_document("first.dwg", str(tmp_path / "first.dwg"))
+    second = fake_document("second.dwg", str(tmp_path / "second.dwg"))
+    controller = controller_with_documents([first, second])
+    type(controller.acad).ActiveDocument = PropertyMock(side_effect=[first, second])
+    result = controller.close_drawing()
+    assert not result["success"] and result["error_code"] == "document_inspection_failed"
+    first.Close.assert_not_called()
+    second.Close.assert_not_called()
+
+
+def test_close_retains_original_session_even_if_another_instance_appears(tmp_path):
+    first = fake_document("a.dwg", str(tmp_path / "a.dwg"))
+    other = fake_document("other.dwg", str(tmp_path / "other.dwg"))
+    original = [first]
+    controller = controller_with_documents(original)
+    replacement = controller_with_documents([other])
+
+    def switch_app(_save):
+        original.clear()
+        controller.acad = replacement.acad
+
+    first.Close.side_effect = switch_app
+    result = controller.close_drawing(filepath=first.FullName)
+    assert not result["close_verified"] and result["remaining_document_count"] is None
+    assert "changed during inspection" in result["message"]
+    assert controller.doc is None
+    first.Close.assert_called_once_with(False)
+    other.Close.assert_not_called()
+
+
+def test_close_does_not_resend_a_rejected_close(tmp_path):
+    doc = fake_document("a.dwg", str(tmp_path / "a.dwg"))
+    doc.Close.side_effect = RuntimeError("call was rejected")
+    controller = controller_with_documents([doc])
+    result = controller.close_drawing(filepath=doc.FullName)
+    assert not result["success"] and result["com_error"]["retryable"]
+    doc.Close.assert_called_once_with(False)
+
+
+@pytest.mark.parametrize("by_path", [True, False])
+def test_close_rejects_an_ignored_close_even_for_inactive_documents(tmp_path, by_path):
+    first = fake_document("active.dwg", str(tmp_path / "active.dwg"))
+    second = fake_document("other.dwg", str(tmp_path / "other.dwg"))
+    controller = controller_with_documents([first, second])
+    doc, other = (second, first) if by_path else (first, second)
+    result = controller.close_drawing(save=False, filepath=doc.FullName if by_path else None)
+    assert not result["success"] and not result["close_verified"]
+    assert result["error_code"] == "document_still_open"
+    doc.Close.assert_called_once_with(False)
+    other.Close.assert_not_called()
 
 
 def test_close_rejects_saving_read_only_document(tmp_path):

@@ -1,0 +1,148 @@
+{
+  "operation": "bind_all_dimensions",
+  "comparison": "Complete ordered ToolResult bytes from the native scans. No batch speed ratio is reported because one status changed.",
+  "scope": "Full topology reconstructed in separate local SQLite databases.",
+  "scans": {
+    "drawing-binding-09": {
+      "fixture_sha256": "80425beea345f679a545d79053096ff4af363957dd339b73937ee6f3bb1de668",
+      "v191_result_sha256": "ad268cfd8270b990f57809d90b59b1717f3a267a20934471b3b418c8bbc74a8c",
+      "v110_result_sha256": "71f3257e394966b3793f115dde28d9f1e1c74b30033ddee2824fa7a2e185a0f7",
+      "full_result_equal": false,
+      "ranked_candidates_equal": true,
+      "ranked_candidates_sha256": "721640d29655073682b4f6224995e84cbf58d5b9bbd11900a9501ecf340f518c",
+      "matched_records": [
+        "1EA",
+        "2F1",
+        "323"
+      ],
+      "mismatch": "1B7",
+      "differences_before_after": {
+        "status": [
+          "bound",
+          "ambiguous"
+        ],
+        "warnings": [
+          [],
+          [
+            "Dimension extension points do not match the inferred line endpoints."
+          ]
+        ],
+        "status_counts": [
+          {
+            "bound": 2,
+            "ambiguous": 2
+          },
+          {
+            "ambiguous": 3,
+            "bound": 1
+          }
+        ]
+      },
+      "top_candidate": "176",
+      "associated": false,
+      "endpoint_error_sum_mm": 6.0
+    },
+    "drawing-binding": {
+      "fixture_sha256": "c0d8c296271945f15abdd0d937e55419e23e3e8e5a34f74d00fe58e13deba6f4",
+      "v191_result_sha256": "ad268cfd8270b990f57809d90b59b1717f3a267a20934471b3b418c8bbc74a8c",
+      "v110_result_sha256": "71f3257e394966b3793f115dde28d9f1e1c74b30033ddee2824fa7a2e185a0f7",
+      "full_result_equal": false,
+      "ranked_candidates_equal": true,
+      "ranked_candidates_sha256": "721640d29655073682b4f6224995e84cbf58d5b9bbd11900a9501ecf340f518c",
+      "matched_records": [
+        "1EA",
+        "2F1",
+        "323"
+      ],
+      "mismatch": "1B7",
+      "differences_before_after": {
+        "status": [
+          "bound",
+          "ambiguous"
+        ],
+        "warnings": [
+          [],
+          [
+            "Dimension extension points do not match the inferred line endpoints."
+          ]
+        ],
+        "status_counts": [
+          {
+            "bound": 2,
+            "ambiguous": 2
+          },
+          {
+            "ambiguous": 3,
+            "bound": 1
+          }
+        ]
+      },
+      "top_candidate": "176",
+      "associated": false,
+      "endpoint_error_sum_mm": 6.0
+    }
+  },
+  "geometry": {
+    "176": {
+      "type": "AcDbLine",
+      "layer": "P-AXIS",
+      "geometry": {
+        "start": [
+          278.5,
+          184.0,
+          0.0
+        ],
+        "end": [
+          400.5,
+          184.0,
+          0.0
+        ],
+        "length": 122.0
+      }
+    },
+    "1B7": {
+      "type": "AcDbAlignedDimension",
+      "layer": "P-DIM",
+      "geometry": {
+        "measurement": 116.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          339.5,
+          118.875,
+          0.0
+        ],
+        "extension_line_1_point": [
+          281.5,
+          184.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          397.5,
+          184.0,
+          0.0
+        ]
+      }
+    },
+    "95": {
+      "type": "AcDbCircle",
+      "layer": "M-FLANGE",
+      "geometry": {
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "center": [
+          339.5,
+          184.0,
+          0.0
+        ],
+        "radius": 58.0
+      }
+    }
+  }
+}

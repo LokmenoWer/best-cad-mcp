@@ -15,7 +15,7 @@ def polyline_set_bulge(handle: str, index: int, bulge: float) -> str:
     """设置多段线顶点的凸度（创建圆弧段）。
 
     凸度为 0 表示直线段，正值表示逆时针圆弧，负值表示顺时针圆弧。
-    凸度的绝对值 = tan(圆心角/4)，即 bulge = h/s * 2，其中 h 为拱高，s 为弦长的一半。
+    凸度的绝对值 = tan(圆心角/4)，即 bulge = h/s，其中 h 为拱高，s 为弦长的一半。
 
     Args:
         handle: 多段线实体句柄
@@ -115,7 +115,7 @@ def polyline_num_vertices(handle: str) -> str:
 def polyline_get_point_at_param(handle: str, param: float) -> str:
     """在多段线上获取指定参数处的3D坐标点。
 
-    参数是沿多段线的归一化距离（0=起点, 1=终点，或按段索引）。
+    整数为顶点索引，小数部分为该段的长度比例。例如 1.5 是第二段的中点。
 
     Args:
         handle: 多段线实体句柄

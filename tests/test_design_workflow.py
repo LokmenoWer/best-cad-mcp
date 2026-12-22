@@ -332,3 +332,178 @@ def test_server_exclusion_applies_to_nested_write_even_when_compiler_is_visible(
     monkeypatch.setenv("CAD_MCP_TOOLS_EXCLUDE", "draw_circle")
     blocked = server.compile_cad_workflow(None, RING, mode="create")
     assert not blocked["ok"] and blocked["data"]["error_code"] == "operation_excluded"
+
+
+def prepare_resize(database):
+    from src import server
+
+    publish(database, records())
+    ready = reconcile(database)
+    opts = {k: ready[k] for k in ("bindings", "binding_id")}
+    spec = {**FLANGE, "hole_diameter": 10}
+    source = server.compile_cad_workflow(None, spec, **opts)["data"]
+    result = server.compile_cad_workflow(None, spec, compact=True, **opts)
+    assert result["ok"], result
+    compact = result["data"]
+    assert compact["operation_counts"] == {"scale_entity": 8}
+    assert compact["bindings"] == source["bindings"] == opts["bindings"]
+    assert compact["changes"] == source["changes"]
+    return compact["plan"], source["plan"]
+
+
+def test_short_reference_expands_to_the_exact_reviewed_plan(database):
+    from src import server
+
+    ref, source = prepare_resize(database)
+    assert set(ref) == {"workflow_ref"} and len(ref["workflow_ref"]) == 64
+    assert server.validate_cad_plan(None, plan=ref)["data"]["plan"] == ref
+    assert server.validate_cad_plan(None, plan=source)["ok"]
+    full = server.dry_run_cad_plan(None, plan=source)
+    assert full["ok"] and len(full["data"]["steps"]) == 8
+    assert server.dry_run_cad_plan(None, plan=ref) == full
+    assert {i["target"] for i in source["preserve"]} == {source["bindings"][k] for k in ("rim", "bore", "hub")}
+    assert all(i["properties"] == ["circle"] for i in source["preserve"])
+    source["steps"][0]["args"]["scale"] = 100
+    preview = server.dry_run_cad_plan(None, plan=ref)
+    assert preview["data"]["steps"][0]["args"]["scale"] == pytest.approx(10 / 9)
+    preview["data"]["steps"].clear()
+    assert len(server.dry_run_cad_plan(None, plan=ref)["data"]["steps"]) == 8
+    assert not server.execute_cad_plan(None, ref, request_id="refused")["ok"]
+    missing = server.execute_cad_plan(None, ref, allow_modify=True)
+    assert missing["data"]["error_code"] == "invalid_request_id"
+    no_op = server.compile_cad_workflow(None, FLANGE, compact=True)
+    assert no_op["ok"] and no_op["data"]["plan"] is None
+    assert not server.compile_cad_workflow(None, FLANGE, mode="create", compact=True)["ok"]
+
+
+def assert_unavailable(ref):
+    from src import server
+
+    for tool in (server.validate_cad_plan, server.dry_run_cad_plan, server.execute_cad_plan):
+        options = {"allow_modify": True, "request_id": "denied"} if tool is server.execute_cad_plan else {}
+        result = tool(None, plan=ref, **options)
+        assert not result["ok"] and result["data"] == {
+            "error_code": "workflow_ref_unavailable",
+            "replay_allowed": False,
+        }
+        assert "get_cad_plan_run" in result["next_tools"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"steps": []},
+        {"allow_dangerous": True},
+        {"preserve": []},
+        {"workflow_ref": None},
+        {"workflow_ref": ["bad"]},
+        {"workflow_ref": "1" * 64},
+        {"workflow_ref": "0" * 64 + "\n"},
+    ],
+)
+def test_short_reference_does_not_allow_edited_fields(database, extra):
+    ref, _ = prepare_resize(database)
+    assert_unavailable({**ref, **extra})
+
+
+@pytest.mark.parametrize("key", ["workspace_id", "drawing_id", "conversation_id", "thread_id"])
+def test_short_reference_is_bound_to_private_context(database, key):
+    ref, _ = prepare_resize(database)
+    database.configure_context(**{key: "different"})
+    assert_unavailable(ref)
+
+
+@pytest.mark.parametrize("action", ["rescan", "stale", "replace", "restart"])
+def test_reference_cannot_follow_a_different_snapshot(database, tmp_path, monkeypatch, action):
+    from src import server
+
+    ref, _ = prepare_resize(database)
+    if action == "rescan":
+        publish(database, records())
+    elif action == "stale":
+        database.mark_scan_stale()
+    elif action == "replace":
+        (tmp_path / "test.dwg").write_bytes(b"new file with the same name")
+    else:
+        monkeypatch.setattr(server, "_workflow_refs", server.WorkflowReferences())
+    assert_unavailable(ref)
+
+
+def test_exclusions_apply_when_compiling_and_after_expansion(database, monkeypatch):
+    from src import server
+
+    ref, source = prepare_resize(database)
+    monkeypatch.setenv("CAD_MCP_TOOLS_EXCLUDE", "scale_entity")
+    spec = {**FLANGE, "hole_diameter": 10}
+    records = server.compile_cad_workflow(None, FLANGE)["data"]
+    opts = {k: records[k] for k in ("bindings", "binding_id")}
+    results = [server.compile_cad_workflow(None, spec, compact=True, **opts)]
+    for argument in (ref, source):
+        results += [
+            server.validate_cad_plan(None, argument),
+            server.dry_run_cad_plan(None, argument),
+            server.execute_cad_plan(None, argument, allow_modify=True, request_id="excluded"),
+        ]
+    for result in results:
+        assert not result["ok"]
+        assert result["data"] == {"error_code": "operation_excluded", "step_index": 0}
+
+
+def test_reference_retention_and_immutable_payload(database, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from src.cad_understanding import workflow_refs as refs
+
+    now = [20.0]
+    monkeypatch.setattr(refs, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    _, source = prepare_resize(database)
+    # Deliberately reuse the human-visible plan_id with different bindings.
+    other = {**source, "bindings": {**source["bindings"], "rim": "EF"}}
+    for opts in ({"max_entries": 1}, {"max_bytes": len(json.dumps(source).encode())}):
+        store = refs.WorkflowReferences(ttl_seconds=30, **opts)
+        a = store.remember(database, source)
+        assert store.remember(database, source) == a
+        b = store.remember(database, other)
+        assert a != b
+        with pytest.raises(refs.ReferenceUnavailable):
+            store.resolve(database, a)
+        now[0] += 29
+        copy = store.resolve(database, b)
+        assert copy == other
+        copy["steps"].clear()
+        assert store.resolve(database, b) == other
+        assert store.remember(database, other) == b
+        now[0] += 1
+        with pytest.raises(refs.ReferenceUnavailable):
+            store.resolve(database, b)
+        assert store.remember(database, other) != b
+        with pytest.raises(refs.ReferenceUnavailable):
+            store.resolve(database, b)
+        replacement = refs.WorkflowReferences()
+        assert replacement.remember(database, other) != b
+        with pytest.raises(refs.ReferenceUnavailable):
+            replacement.resolve(database, b)
+    with pytest.raises(refs.ReferenceUnavailable):
+        refs.WorkflowReferences(max_bytes=1).remember(database, source)
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_switch_after_review_never_reserves_a_request_in_the_wrong_drawing(database, monkeypatch, compact, tmp_path):
+    from types import SimpleNamespace
+
+    from src import server
+    from src.cad_understanding.run_history import get_cad_plan_run
+
+    ref, source = prepare_resize(database)
+    before = database.get_context()
+    other = tmp_path / "other.dwg"
+    native = SimpleNamespace(get_document_info=lambda: {"name": other.name, "full_name": str(other)})
+    monkeypatch.setattr(query_tools, "ctrl", native)
+    result = server.execute_cad_plan(None, ref if compact else source, allow_modify=True, request_id="switched")
+    assert result["data"]["error_code"] == "drawing_changed" and result["data"]["replay_allowed"] is False
+    assert database.get_context() == before
+    for drawing in [None, other]:
+        if drawing:
+            database.activate_drawing(drawing.name, str(drawing))
+        receipt = get_cad_plan_run(request_id="switched", database=database)
+        assert receipt["data"]["error_code"] == "run_not_found"

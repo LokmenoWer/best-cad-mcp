@@ -1171,10 +1171,16 @@ def find_semantic_objects(object_type: Optional[str] = None,
         if query_bbox and not bbox_intersects(_bbox_from_public(obj.get("bbox")), query_bbox):
             continue
         candidate_type = str(obj.get("object_type", "")).lower()
-        if object_type_norm and object_type_norm in candidate_type:
+        # Each supplied filter limits the result set. Matching the handle alone
+        # cannot satisfy a request for a different type or label.
+        if object_type_norm:
+            if object_type_norm not in candidate_type:
+                continue
             score += 0.6
             exact_type_match = candidate_type == object_type_norm
-        if label_norm and label_norm in str(obj.get("label", "")).lower():
+        if label_norm:
+            if label_norm not in str(obj.get("label", "")).lower():
+                continue
             score += 0.4
         if handle_norm:
             score += 0.25

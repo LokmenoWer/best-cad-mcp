@@ -2,6 +2,7 @@
 from typing import Optional, List, Dict, Any
 import importlib.metadata
 import importlib.util
+import math
 import json
 import os
 from pathlib import Path
@@ -15,9 +16,9 @@ from src.tool_routing import ToolRouter as _ToolRouter
 from src.operation_result import OperationText, controller_message as _controller_message
 from src.route_state import drawing_state as _drawing_state, report_issue_count as _report_issue_count
 from src.cad_controller import get_controller
+from src.cad_tools.query_tools import _selection_receipt
 from src.cad_database import get_database
-from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
-from src.cad_utils import format_error, format_success, resolve_color, com_set as _com_set
+from src.cad_utils import format_error, format_success
 from src.cad_understanding.result import ToolResult, error_result, ok_result
 
 ctrl = get_controller()
@@ -310,10 +311,14 @@ def check_runtime_environment(check_autocad: bool = False,
     ))
 
     autocad_required = bool(check_autocad)
+    connection_help = "Start and license AutoCAD under this Windows user, then retry."
     if check_autocad:
         try:
             autocad_ok = bool(ctrl.connect(visible=True))
             detail = "connected" if autocad_ok else "AutoCAD COM connection failed"
+            if not autocad_ok and (getattr(ctrl, "last_com_error", None) or {}).get("category") == "temporarily_busy":
+                detail = "AutoCAD is running but busy or waiting for input"
+                connection_help = "Finish the current command or dialog in AutoCAD and check is_autocad_idle."
         except Exception as exc:
             autocad_ok = False
             detail = f"{type(exc).__name__}: {exc}"
@@ -325,7 +330,7 @@ def check_runtime_environment(check_autocad: bool = False,
         autocad_ok,
         autocad_required,
         detail,
-        "Start and license AutoCAD under this Windows user, then retry.",
+        connection_help,
     ))
 
     python_visual_renderer = ""
@@ -493,6 +498,8 @@ def create_group(name: str, handles: List[str]) -> str:
 def get_all_groups() -> str:
     """列出所有已创建的实体组。"""
     groups = ctrl.get_all_groups()
+    if isinstance(groups, dict):
+        return _controller_message(groups)
     if not groups:
         return "无实体组"
     lines = [f"共 {len(groups)} 个组:"]
@@ -506,8 +513,9 @@ def get_all_groups() -> str:
 def add_hatch(pattern_name: str = "ANSI31",
               associativity: bool = True,
               layer: Optional[str] = None,
-              color: str = "bylayer") -> str:
-    """创建图案填充对象（需要后续调用 hatch_add_boundary 添加边界）。
+              color: str = "bylayer",
+              boundary_handles: Optional[List[str]] = None) -> str:
+    """按闭合边界创建填充。省略边界时只暂存参数，等待 hatch_add_boundary 提交。
 
     Args:
         pattern_name: 填充图案名称 (ANSI31=斜线, ANSI32=交叉斜线,
@@ -516,26 +524,32 @@ def add_hatch(pattern_name: str = "ANSI31",
         associativity: 是否关联（边界改变时填充自动更新）
         layer:   图层名称
         color:   颜色
+        boundary_handles: 同一图形中组成一个闭合外环的实体句柄
     """
-    if error := _prepare_drawing_layer(ctrl, layer):
-        return error
     pattern_map = {
         "斜线": "ANSI31", "交叉斜线": "ANSI32", "实心": "SOLID",
         "混凝土": "AR-CONC", "砖": "AR-BRSTD", "沙土": "AR-SAND",
         "泥土": "EARTH", "草地": "GRASS", "网格": "NET",
         "点": "DOTS", "蜂窝": "HONEY",
     }
-    actual_pattern = pattern_map.get(pattern_name, pattern_name)
-    hatch = ctrl.add_hatch(0, actual_pattern, associativity)
-    if color != "bylayer":
-        try:
-            _com_set(hatch, "Color", resolve_color(color))
-        except Exception:
-            pass
-    return format_success(f"已创建填充对象 (图案:{actual_pattern})",
-                          handle=hatch.Handle,
-                          pattern=actual_pattern,
-                          note="请使用 hatch_add_boundary 添加边界")
+    actual_pattern = pattern_map.get(pattern_name.strip(), pattern_name.strip())
+    try:
+        # acHatchPatternTypePreDefined = 1 for ANSI31, SOLID and other named patterns.
+        result = ctrl.add_hatch(1, actual_pattern, associativity, boundary_handles=boundary_handles,
+                                layer=layer, color=color)
+        if not result.get("success"):
+            return _controller_message(result)
+        if pending := result.get("pending_hatch_id"):
+            return format_success(
+                "已暂存填充参数，尚未修改图纸。Pending hatch only. No DWG entity has been created.",
+                pending_hatch_id=pending, pattern=actual_pattern, created=False,
+                note="Call hatch_add_boundary(handle=pending_hatch_id, boundary_handles=[...]) in the same drawing "
+                     "within 30 minutes. Use the native handle returned by that call for subsequent edits.",
+            )
+        return format_success("已创建闭合填充", handle=result["handle"], pattern=actual_pattern,
+                              count=result["count"], loop_count=result["loop_count"])
+    except Exception as exc:
+        return format_error(f"创建填充失败: {exc}")
 
 
 # ── Additional Utility Functions ────────────────────────────────
@@ -548,6 +562,8 @@ def angle_to_real(angle_str: str, unit: int = 0) -> str:
         unit: 0=degrees, 1=deg/min/sec, 2=grads, 3=radians
     """
     rad = ctrl.angle_to_real(angle_str, unit)
+    if isinstance(rad, dict):
+        return _controller_message(rad)
     deg = rad * 180.0 / 3.141592653589793
     return f"输入: {angle_str} → {rad:.6f} 弧度 ({deg:.4f}°)"
 
@@ -561,6 +577,8 @@ def angle_to_string(angle_rad: float, unit: int = 0, precision: int = 2) -> str:
         precision: number of decimal places
     """
     s = ctrl.angle_to_string(angle_rad, unit, precision)
+    if isinstance(s, dict):
+        return _controller_message(s)
     return f"{angle_rad:.6f} rad → {s}"
 
 
@@ -572,6 +590,8 @@ def distance_to_real(dist_str: str, unit: int = 0) -> str:
         unit: 0=decimal, 1=engineering, 2=architectural, 3=fractional
     """
     val = ctrl.distance_to_real(dist_str, unit)
+    if isinstance(val, dict):
+        return _controller_message(val)
     return f"输入: {dist_str} → {val:.6f}"
 
 
@@ -584,25 +604,23 @@ def real_to_string(value: float, unit: int = 0, precision: int = 2) -> str:
         precision: decimal precision
     """
     s = ctrl.real_to_string(value, unit, precision)
+    if isinstance(s, dict):
+        return _controller_message(s)
     return f"{value:.6f} → {s}"
 
 
 def select_on_screen() -> str:
     """Prompt user to select entities interactively on screen."""
-    r = ctrl.select_on_screen()
-    if r["success"]:
-        return format_success(f"屏幕选择 {r['count']} 个实体",
-                              handles=r.get("handles", [])[:20])
-    return f"屏幕选择失败: {r.get('message', '')}"
+    return _selection_receipt(ctrl.select_on_screen(), "屏幕")
 
 
 def delete_selection_set(ss_name: str = "MCP_TEMP_SS") -> str:
-    """Erase all entities in a selection set.
+    """Delete a selection set while preserving all drawing entities.
 
     Args:
         ss_name: selection set name
     """
-    r = ctrl.selection_erase(ss_name)
+    r = ctrl.selection_delete(ss_name)
     return _controller_message(r)
 
 
@@ -612,7 +630,7 @@ def erase_selection_entities(ss_name: str = "MCP_TEMP_SS") -> str:
     Args:
         ss_name: selection set name
     """
-    return delete_selection_set(ss_name)
+    return _controller_message(ctrl.selection_erase(ss_name))
 
 
 def clear_selection_set(ss_name: str = "MCP_TEMP_SS") -> str:
@@ -637,7 +655,9 @@ def _schedule_process_exit(delay_seconds: float, exit_code: int) -> None:
 
 def restart_mcp(delay_seconds: float = 0.5, exit_code: int = 0) -> str:
     """Request a soft MCP restart after this tool response is returned."""
-    delay = max(float(delay_seconds), 0.1)
+    if not math.isfinite(delay_seconds) or not -(2**31) <= exit_code < 2**31:
+        return OperationText("Invalid restart delay or exit code.", ok=False)
+    delay = min(max(float(delay_seconds), 0.1), 60.0)
     _schedule_process_exit(delay, int(exit_code))
     return (
         f"MCP restart requested. This process will exit in {delay}s so the MCP "
@@ -703,7 +723,7 @@ def plan_operation_help(name: str) -> OperationText:
     if name == "draw_line":
         hints.append("Use distinct endpoints with start_x, start_y, end_x and end_y fields.")
     if name == "add_hatch":
-        hints.append("Bind the new hatch handle and add a closed boundary in a subsequent step.")
+        hints.append("Pass boundary_handles for one closed outer loop. The saved result is a native hatch handle.")
     contract = {
         "op": name,
         "input_schema": schema,

@@ -1,0 +1,1642 @@
+{
+  "client": "combine",
+  "source_sha256": "b0ed1875b793edf382465f10d05527f9d3dfcd22a03029a852476516f931475b",
+  "type_library": {
+    "progid": "AutoCAD.Application.23.1",
+    "clsid": "{D1DE6864-2236-48B7-99C3-D29C757903A4}",
+    "guid": "{E2077CF2-3573-4E66-B1DC-01118675056D}",
+    "version": "1.0",
+    "description": "AutoCAD 2019 Type Library",
+    "file": "acax23enu.tlb",
+    "sha256": "55a9f0f3b2b10bef4a3660663c4bfac9bff134cd4a19f6ccedc86e663366094a"
+  },
+  "distinct_source_names": 163,
+  "names_with_normal_return": 158,
+  "exception_only": [],
+  "unobserved": [
+    "DisplayPlotPreview",
+    "LoadArx",
+    "PlotToDevice",
+    "SelectOnScreen",
+    "UnloadArx"
+  ],
+  "methods": {
+    "Add": {
+      "returned": 323
+    },
+    "Add3DFace": {
+      "returned": 2
+    },
+    "Add3DMesh": {
+      "returned": 1
+    },
+    "Add3DPoly": {
+      "returned": 1
+    },
+    "AddArc": {
+      "returned": 2
+    },
+    "AddAttribute": {
+      "returned": 3
+    },
+    "AddBox": {
+      "returned": 8
+    },
+    "AddCircle": {
+      "returned": 76
+    },
+    "AddCone": {
+      "returned": 1
+    },
+    "AddCylinder": {
+      "returned": 1
+    },
+    "AddDim3PointAngular": {
+      "returned": 1
+    },
+    "AddDimAligned": {
+      "returned": 11
+    },
+    "AddDimAngular": {
+      "returned": 1
+    },
+    "AddDimArc": {
+      "returned": 1
+    },
+    "AddDimDiametric": {
+      "returned": 1
+    },
+    "AddDimOrdinate": {
+      "returned": 1
+    },
+    "AddDimRadial": {
+      "returned": 2
+    },
+    "AddDimRotated": {
+      "returned": 1
+    },
+    "AddEllipse": {
+      "returned": 2
+    },
+    "AddEllipticalCone": {
+      "returned": 1
+    },
+    "AddEllipticalCylinder": {
+      "returned": 1
+    },
+    "AddExtrudedSolid": {
+      "returned": 1
+    },
+    "AddExtrudedSolidAlongPath": {
+      "returned": 1
+    },
+    "AddHatch": {
+      "returned": 5
+    },
+    "AddItems": {
+      "returned": 94
+    },
+    "AddLeader": {
+      "returned": 2
+    },
+    "AddLightWeightPolyline": {
+      "returned": 15
+    },
+    "AddLine": {
+      "returned": 70
+    },
+    "AddMInsertBlock": {
+      "returned": 4
+    },
+    "AddMLeader": {
+      "returned": 1
+    },
+    "AddMLine": {
+      "returned": 1
+    },
+    "AddMText": {
+      "returned": 4
+    },
+    "AddPoint": {
+      "returned": 1
+    },
+    "AddPolyfaceMesh": {
+      "returned": 1
+    },
+    "AddPViewport": {
+      "returned": 1
+    },
+    "AddRaster": {
+      "returned": 2
+    },
+    "AddRay": {
+      "returned": 1
+    },
+    "AddRegion": {
+      "returned": 3
+    },
+    "AddRevolvedSolid": {
+      "returned": 1
+    },
+    "AddShape": {
+      "returned": 1
+    },
+    "AddSolid": {
+      "returned": 1
+    },
+    "AddSphere": {
+      "returned": 1
+    },
+    "AddSpline": {
+      "returned": 4
+    },
+    "AddTable": {
+      "returned": 4
+    },
+    "AddText": {
+      "returned": 17
+    },
+    "AddTolerance": {
+      "returned": 1
+    },
+    "AddTorus": {
+      "returned": 1
+    },
+    "AddTrace": {
+      "returned": 1
+    },
+    "AddVertex": {
+      "returned": 2
+    },
+    "AddWedge": {
+      "returned": 1
+    },
+    "AddXline": {
+      "returned": 1
+    },
+    "AngleFromXAxis": {
+      "returned": 1
+    },
+    "AngleToReal": {
+      "returned": 1
+    },
+    "AngleToString": {
+      "returned": 1
+    },
+    "AppendInnerLoop": {
+      "returned": 2
+    },
+    "AppendItems": {
+      "returned": 1
+    },
+    "AppendOuterLoop": {
+      "returned": 6
+    },
+    "ArrayPolar": {
+      "returned": 1
+    },
+    "ArrayRectangular": {
+      "returned": 2
+    },
+    "AttachExternalReference": {
+      "returned": 2
+    },
+    "AuditInfo": {
+      "returned": 1
+    },
+    "Boolean": {
+      "returned": 1
+    },
+    "CheckInterference": {
+      "returned": 4
+    },
+    "Clear": {
+      "returned": 8
+    },
+    "Close": {
+      "returned": 140
+    },
+    "Copy": {
+      "returned": 1
+    },
+    "CopyFrom": {
+      "returned": 13
+    },
+    "CopyObjects": {
+      "returned": 5
+    },
+    "Delete": {
+      "returned": 187
+    },
+    "Display": {
+      "returned": 2
+    },
+    "DisplayPlotPreview": {},
+    "DistanceToReal": {
+      "returned": 1
+    },
+    "EndUndoMark": {
+      "returned": 11
+    },
+    "Erase": {
+      "returned": 1
+    },
+    "Evaluate": {
+      "returned": 14
+    },
+    "Explode": {
+      "returned": 2
+    },
+    "Export": {
+      "returned": 92
+    },
+    "GetAcadState": {
+      "returned": 1551,
+      "raised": 19
+    },
+    "GetAttributes": {
+      "returned": 9
+    },
+    "GetBoundingBox": {
+      "returned": 164
+    },
+    "GetBulge": {
+      "returned": 56
+    },
+    "GetCanonicalMediaNames": {
+      "returned": 2
+    },
+    "GetColumnWidth": {
+      "returned": 36
+    },
+    "GetConstantAttributes": {
+      "returned": 9
+    },
+    "GetCustomScale": {
+      "returned": 11
+    },
+    "GetExtensionDictionary": {
+      "returned": 1
+    },
+    "GetFont": {
+      "returned": 49
+    },
+    "GetInterfaceObject": {
+      "returned": 6,
+      "raised": 42
+    },
+    "GetLoopAt": {
+      "returned": 24
+    },
+    "GetMargin": {
+      "returned": 40
+    },
+    "GetPlotDeviceNames": {
+      "returned": 5
+    },
+    "GetPlotStyleTableNames": {
+      "returned": 1
+    },
+    "GetRowHeight": {
+      "returned": 71
+    },
+    "GetRowType": {
+      "returned": 7
+    },
+    "GetText": {
+      "returned": 19
+    },
+    "GetTextHeight": {
+      "returned": 5
+    },
+    "GetVariable": {
+      "returned": 4153,
+      "raised": 1
+    },
+    "GetWidth": {
+      "returned": 4
+    },
+    "GetWindowToPlot": {
+      "returned": 10
+    },
+    "GetXData": {
+      "returned": 7
+    },
+    "HandleToObject": {
+      "returned": 964,
+      "raised": 26
+    },
+    "Highlight": {
+      "returned": 6
+    },
+    "Import": {
+      "returned": 2
+    },
+    "InsertBlock": {
+      "returned": 8
+    },
+    "IntersectWith": {
+      "returned": 6
+    },
+    "Item": {
+      "returned": 1639,
+      "raised": 82
+    },
+    "ListArx": {
+      "returned": 1
+    },
+    "Load": {
+      "returned": 3
+    },
+    "LoadArx": {},
+    "Mirror": {
+      "returned": 1
+    },
+    "Mirror3D": {
+      "returned": 1
+    },
+    "Move": {
+      "returned": 2
+    },
+    "Offset": {
+      "returned": 1
+    },
+    "Open": {
+      "returned": 37
+    },
+    "PlotToDevice": {},
+    "PlotToFile": {
+      "returned": 5
+    },
+    "PolarPoint": {
+      "returned": 1
+    },
+    "PurgeAll": {
+      "returned": 1
+    },
+    "RealToString": {
+      "returned": 1
+    },
+    "RefreshPlotDeviceInfo": {
+      "returned": 14
+    },
+    "Regen": {
+      "returned": 199
+    },
+    "Reload": {
+      "returned": 1
+    },
+    "Rotate": {
+      "returned": 4
+    },
+    "Rotate3D": {
+      "returned": 1
+    },
+    "Save": {
+      "returned": 41
+    },
+    "SaveAs": {
+      "returned": 104
+    },
+    "ScaleEntity": {
+      "returned": 12
+    },
+    "SectionSolid": {
+      "returned": 1
+    },
+    "Select": {
+      "returned": 73
+    },
+    "SelectAtPoint": {
+      "returned": 1
+    },
+    "SelectByPolygon": {
+      "returned": 4
+    },
+    "SelectOnScreen": {},
+    "SendCommand": {
+      "returned": 30
+    },
+    "SetBulge": {
+      "returned": 3
+    },
+    "SetCellValue": {
+      "returned": 10
+    },
+    "SetColumnWidth": {
+      "returned": 2
+    },
+    "SetCustomScale": {
+      "returned": 1
+    },
+    "SetFont": {
+      "returned": 13
+    },
+    "SetLayoutsToPlot": {
+      "returned": 1
+    },
+    "SetMargin": {
+      "returned": 40
+    },
+    "SetPattern": {
+      "returned": 1
+    },
+    "SetRGB": {
+      "returned": 6
+    },
+    "SetRowHeight": {
+      "returned": 11
+    },
+    "SetText": {
+      "returned": 1
+    },
+    "SetTextHeight": {
+      "returned": 5
+    },
+    "SetVariable": {
+      "returned": 25
+    },
+    "SetView": {
+      "returned": 11
+    },
+    "SetWidth": {
+      "returned": 2
+    },
+    "SetWindowToPlot": {
+      "returned": 1
+    },
+    "SetXData": {
+      "returned": 2
+    },
+    "SliceSolid": {
+      "returned": 1
+    },
+    "StartUndoMark": {
+      "returned": 11
+    },
+    "TransformBy": {
+      "returned": 1
+    },
+    "TranslateCoordinates": {
+      "returned": 196
+    },
+    "Unload": {
+      "returned": 1
+    },
+    "UnloadArx": {},
+    "Update": {
+      "returned": 342,
+      "raised": 137
+    },
+    "ZoomAll": {
+      "returned": 1
+    },
+    "ZoomCenter": {
+      "returned": 26
+    },
+    "ZoomExtents": {
+      "returned": 42
+    },
+    "ZoomPrevious": {
+      "returned": 1
+    },
+    "ZoomScaled": {
+      "returned": 1
+    },
+    "ZoomWindow": {
+      "returned": 21
+    }
+  },
+  "call_sites": {
+    "total": 401,
+    "with_normal_return": 354,
+    "exception_only": 2,
+    "unobserved": 45,
+    "counts": {
+      "cad_block_geometry.py:170:45 GetBulge": {
+        "returned": 44
+      },
+      "cad_block_geometry.py:212:34 GetLoopAt": {
+        "returned": 11
+      },
+      "cad_block_geometry.py:334:27 Item": {
+        "returned": 37
+      },
+      "cad_block_geometry.py:400:25 Item": {},
+      "cad_block_geometry.py:403:29 Item": {},
+      "cad_block_geometry.py:417:33 Item": {},
+      "cad_controller.py:127:5 Delete": {
+        "returned": 163
+      },
+      "cad_controller.py:270:28 GetAcadState": {},
+      "cad_controller.py:405:30 Item": {
+        "returned": 126
+      },
+      "cad_controller.py:422:24 GetAcadState": {
+        "returned": 103
+      },
+      "cad_controller.py:510:34 GetVariable": {
+        "returned": 300
+      },
+      "cad_controller.py:512:21 SetVariable": {},
+      "cad_controller.py:524:16 GetVariable": {
+        "returned": 315
+      },
+      "cad_controller.py:526:13 SetVariable": {},
+      "cad_controller.py:527:16 GetVariable": {},
+      "cad_controller.py:551:13 Update": {
+        "raised": 137,
+        "returned": 150
+      },
+      "cad_controller.py:573:19 Open": {},
+      "cad_controller.py:591:13 SendCommand": {},
+      "cad_controller.py:623:27 Add": {},
+      "cad_controller.py:623:92 Add": {},
+      "cad_controller.py:690:59 GetAcadState": {
+        "returned": 75,
+        "raised": 1
+      },
+      "cad_controller.py:721:17 Open": {},
+      "cad_controller.py:723:17 Open": {
+        "returned": 37
+      },
+      "cad_controller.py:763:13 Import": {
+        "returned": 2
+      },
+      "cad_controller.py:825:25 SaveAs": {
+        "returned": 104
+      },
+      "cad_controller.py:827:25 Save": {
+        "returned": 41
+      },
+      "cad_controller.py:965:21 GetCustomScale": {
+        "returned": 8
+      },
+      "cad_controller.py:971:22 GetWindowToPlot": {
+        "returned": 8
+      },
+      "cad_controller.py:998:48 GetCanonicalMediaNames": {
+        "returned": 2
+      },
+      "cad_controller.py:1022:17 SetWindowToPlot": {
+        "returned": 1
+      },
+      "cad_controller.py:1038:17 SetCustomScale": {
+        "returned": 1
+      },
+      "cad_controller.py:1039:32 GetCustomScale": {
+        "returned": 1
+      },
+      "cad_controller.py:1106:21 SetCustomScale": {},
+      "cad_controller.py:1108:21 SetWindowToPlot": {},
+      "cad_controller.py:1145:21 GetCustomScale": {
+        "returned": 2
+      },
+      "cad_controller.py:1152:22 GetWindowToPlot": {
+        "returned": 2
+      },
+      "cad_controller.py:1183:30 Add": {
+        "returned": 4
+      },
+      "cad_controller.py:1186:21 CopyFrom": {
+        "returned": 4
+      },
+      "cad_controller.py:1189:34 GetVariable": {
+        "returned": 15
+      },
+      "cad_controller.py:1190:17 SetVariable": {
+        "returned": 15
+      },
+      "cad_controller.py:1191:16 GetVariable": {
+        "returned": 5
+      },
+      "cad_controller.py:1202:25 CopyFrom": {
+        "returned": 4
+      },
+      "cad_controller.py:1204:25 RefreshPlotDeviceInfo": {},
+      "cad_controller.py:1206:25 RefreshPlotDeviceInfo": {},
+      "cad_controller.py:1223:21 Delete": {
+        "returned": 4
+      },
+      "cad_controller.py:1240:9 RefreshPlotDeviceInfo": {
+        "returned": 4
+      },
+      "cad_controller.py:1242:9 RefreshPlotDeviceInfo": {
+        "returned": 4
+      },
+      "cad_controller.py:1285:38 PlotToFile": {
+        "returned": 2
+      },
+      "cad_controller.py:1287:38 PlotToFile": {},
+      "cad_controller.py:1321:24 PlotToFile": {
+        "returned": 1
+      },
+      "cad_controller.py:1336:17 Regen": {
+        "returned": 88
+      },
+      "cad_controller.py:1340:26 Item": {
+        "returned": 177
+      },
+      "cad_controller.py:1344:29 Add": {
+        "returned": 92
+      },
+      "cad_controller.py:1347:21 AddItems": {
+        "returned": 88
+      },
+      "cad_controller.py:1351:17 Export": {
+        "returned": 92
+      },
+      "cad_controller.py:1405:23 Item": {
+        "returned": 158
+      },
+      "cad_controller.py:1533:13 Close": {
+        "returned": 140
+      },
+      "cad_controller.py:1637:22 GetVariable": {
+        "returned": 2448
+      },
+      "cad_controller.py:1656:20 GetVariable": {
+        "returned": 168,
+        "raised": 1
+      },
+      "cad_controller.py:1707:53 GetVariable": {
+        "returned": 11
+      },
+      "cad_controller.py:1736:13 SetVariable": {
+        "returned": 10
+      },
+      "cad_controller.py:1737:51 GetVariable": {
+        "returned": 10
+      },
+      "cad_controller.py:1753:16 AddLine": {
+        "returned": 70
+      },
+      "cad_controller.py:1758:16 AddCircle": {
+        "returned": 74
+      },
+      "cad_controller.py:1766:16 AddArc": {
+        "returned": 2
+      },
+      "cad_controller.py:1773:16 AddEllipse": {
+        "returned": 2
+      },
+      "cad_controller.py:1793:17 AddLightWeightPolyline": {
+        "returned": 15
+      },
+      "cad_controller.py:1800:17 Add3DPoly": {
+        "returned": 1
+      },
+      "cad_controller.py:1840:13 SetBulge": {
+        "returned": 3
+      },
+      "cad_controller.py:1841:33 GetBulge": {
+        "returned": 3
+      },
+      "cad_controller.py:1857:21 GetBulge": {
+        "returned": 2
+      },
+      "cad_controller.py:1874:13 SetWidth": {
+        "returned": 2
+      },
+      "cad_controller.py:1875:22 GetWidth": {
+        "returned": 2
+      },
+      "cad_controller.py:1893:18 GetWidth": {
+        "returned": 2
+      },
+      "cad_controller.py:1915:13 AddVertex": {
+        "returned": 2
+      },
+      "cad_controller.py:2043:18 AddSpline": {
+        "returned": 4
+      },
+      "cad_controller.py:2076:16 AddPoint": {
+        "returned": 1
+      },
+      "cad_controller.py:2103:18 AddRay": {
+        "returned": 1
+      },
+      "cad_controller.py:2103:65 AddXline": {
+        "returned": 1
+      },
+      "cad_controller.py:2133:16 AddMLine": {
+        "returned": 1
+      },
+      "cad_controller.py:2138:16 AddSolid": {
+        "returned": 1
+      },
+      "cad_controller.py:2152:17 AddCircle": {
+        "returned": 1
+      },
+      "cad_controller.py:2155:17 AddCircle": {
+        "returned": 1
+      },
+      "cad_controller.py:2210:22 AddMText": {
+        "returned": 3
+      },
+      "cad_controller.py:2212:22 AddText": {
+        "returned": 17
+      },
+      "cad_controller.py:2269:24 AddMText": {
+        "returned": 1
+      },
+      "cad_controller.py:2271:22 AddLeader": {
+        "returned": 2
+      },
+      "cad_controller.py:2281:25 Delete": {},
+      "cad_controller.py:2306:23 AddMLeader": {
+        "returned": 1
+      },
+      "cad_controller.py:2351:17 Update": {
+        "returned": 1
+      },
+      "cad_controller.py:2363:17 AddTable": {
+        "returned": 4
+      },
+      "cad_controller.py:2377:46 HandleToObject": {
+        "returned": 21
+      },
+      "cad_controller.py:2415:65 GetRowType": {
+        "returned": 7
+      },
+      "cad_controller.py:2436:29 GetRowHeight": {
+        "returned": 64
+      },
+      "cad_controller.py:2436:67 GetColumnWidth": {
+        "returned": 36
+      },
+      "cad_controller.py:2456:34 Item": {
+        "returned": 22
+      },
+      "cad_controller.py:2590:48 GetRowHeight": {
+        "returned": 2
+      },
+      "cad_controller.py:2597:61 GetText": {
+        "returned": 13
+      },
+      "cad_controller.py:2614:17 SetCellValue": {
+        "returned": 10
+      },
+      "cad_controller.py:2616:17 SetText": {
+        "returned": 1
+      },
+      "cad_controller.py:2618:13 Update": {
+        "returned": 11
+      },
+      "cad_controller.py:2622:47 GetRowHeight": {
+        "returned": 1
+      },
+      "cad_controller.py:2626:17 SetRowHeight": {
+        "returned": 2
+      },
+      "cad_controller.py:2627:17 Update": {
+        "returned": 2
+      },
+      "cad_controller.py:2709:17 SetColumnWidth": {
+        "returned": 2
+      },
+      "cad_controller.py:2712:17 SetTextHeight": {
+        "returned": 5
+      },
+      "cad_controller.py:2715:17 SetMargin": {
+        "returned": 40
+      },
+      "cad_controller.py:2718:17 Update": {
+        "returned": 2
+      },
+      "cad_controller.py:2721:50 GetRowHeight": {
+        "returned": 4
+      },
+      "cad_controller.py:2724:25 SetRowHeight": {
+        "returned": 3
+      },
+      "cad_controller.py:2727:17 SetRowHeight": {
+        "returned": 6
+      },
+      "cad_controller.py:2730:17 Update": {
+        "returned": 3
+      },
+      "cad_controller.py:2759:39 GetTextHeight": {
+        "returned": 5
+      },
+      "cad_controller.py:2763:57 GetMargin": {
+        "returned": 40
+      },
+      "cad_controller.py:2782:16 AddDimAligned": {
+        "returned": 7
+      },
+      "cad_controller.py:2793:16 AddDimRotated": {
+        "returned": 1
+      },
+      "cad_controller.py:2805:16 AddDimAngular": {
+        "returned": 1
+      },
+      "cad_controller.py:2816:16 AddDimRadial": {
+        "returned": 2
+      },
+      "cad_controller.py:2826:16 AddDimDiametric": {
+        "returned": 1
+      },
+      "cad_controller.py:2836:16 AddDimOrdinate": {
+        "returned": 1
+      },
+      "cad_controller.py:2848:16 AddDimArc": {
+        "returned": 1
+      },
+      "cad_controller.py:2860:16 AddDim3PointAngular": {
+        "returned": 1
+      },
+      "cad_controller.py:2913:21 AddHatch": {
+        "returned": 5
+      },
+      "cad_controller.py:2917:17 AppendOuterLoop": {
+        "returned": 5
+      },
+      "cad_controller.py:2920:13 Evaluate": {
+        "returned": 5
+      },
+      "cad_controller.py:3056:19 GetLoopAt": {
+        "returned": 13
+      },
+      "cad_controller.py:3082:17 AppendInnerLoop": {
+        "returned": 2
+      },
+      "cad_controller.py:3084:17 AppendOuterLoop": {
+        "returned": 1
+      },
+      "cad_controller.py:3086:13 Evaluate": {
+        "returned": 3
+      },
+      "cad_controller.py:3217:17 Evaluate": {
+        "returned": 3
+      },
+      "cad_controller.py:3243:17 Evaluate": {},
+      "cad_controller.py:3297:16 AddBox": {
+        "returned": 8
+      },
+      "cad_controller.py:3304:16 AddCone": {
+        "returned": 1
+      },
+      "cad_controller.py:3311:16 AddCylinder": {
+        "returned": 1
+      },
+      "cad_controller.py:3319:16 AddEllipticalCone": {
+        "returned": 1
+      },
+      "cad_controller.py:3327:16 AddEllipticalCylinder": {
+        "returned": 1
+      },
+      "cad_controller.py:3333:16 AddSphere": {
+        "returned": 1
+      },
+      "cad_controller.py:3340:16 AddTorus": {
+        "returned": 1
+      },
+      "cad_controller.py:3347:16 AddWedge": {
+        "returned": 1
+      },
+      "cad_controller.py:3363:16 AddRegion": {
+        "returned": 3
+      },
+      "cad_controller.py:3373:16 AddExtrudedSolid": {
+        "returned": 1
+      },
+      "cad_controller.py:3383:16 AddExtrudedSolidAlongPath": {
+        "returned": 1
+      },
+      "cad_controller.py:3397:16 AddRevolvedSolid": {
+        "returned": 1
+      },
+      "cad_controller.py:3427:13 Boolean": {
+        "returned": 1
+      },
+      "cad_controller.py:3472:27 CheckInterference": {},
+      "cad_controller.py:3474:26 CheckInterference": {
+        "returned": 4
+      },
+      "cad_controller.py:3497:22 SliceSolid": {
+        "returned": 1
+      },
+      "cad_controller.py:3517:22 SectionSolid": {
+        "returned": 1
+      },
+      "cad_controller.py:3535:16 Add3DMesh": {
+        "returned": 1
+      },
+      "cad_controller.py:3544:16 AddPolyfaceMesh": {
+        "returned": 1
+      },
+      "cad_controller.py:3558:16 Add3DFace": {
+        "returned": 2
+      },
+      "cad_controller.py:3567:16 AddTolerance": {
+        "returned": 1
+      },
+      "cad_controller.py:3576:16 AddRaster": {
+        "returned": 2
+      },
+      "cad_controller.py:3586:16 AddTrace": {
+        "returned": 1
+      },
+      "cad_controller.py:3600:23 AddMInsertBlock": {
+        "returned": 4
+      },
+      "cad_controller.py:3623:16 AddShape": {
+        "returned": 1
+      },
+      "cad_controller.py:3643:24 GetInterfaceObject": {
+        "raised": 42,
+        "returned": 6
+      },
+      "cad_controller.py:3659:13 SetRGB": {
+        "returned": 2
+      },
+      "cad_controller.py:3702:24 Item": {
+        "returned": 23
+      },
+      "cad_controller.py:3728:21 Add": {
+        "returned": 5
+      },
+      "cad_controller.py:3734:13 CopyObjects": {
+        "returned": 5
+      },
+      "cad_controller.py:3753:21 Delete": {},
+      "cad_controller.py:3784:23 Item": {
+        "returned": 12
+      },
+      "cad_controller.py:3832:21 Item": {
+        "returned": 16
+      },
+      "cad_controller.py:3866:28 Item": {
+        "raised": 2
+      },
+      "cad_controller.py:3874:25 AttachExternalReference": {
+        "returned": 2
+      },
+      "cad_controller.py:3879:21 Item": {
+        "returned": 2
+      },
+      "cad_controller.py:3895:21 Item": {
+        "returned": 2
+      },
+      "cad_controller.py:3900:17 Reload": {
+        "returned": 1
+      },
+      "cad_controller.py:3902:17 Unload": {
+        "returned": 1
+      },
+      "cad_controller.py:3905:23 Item": {
+        "returned": 2
+      },
+      "cad_controller.py:3930:22 AddAttribute": {
+        "returned": 3
+      },
+      "cad_controller.py:3942:24 Item": {},
+      "cad_controller.py:3962:17 Item": {
+        "returned": 9
+      },
+      "cad_controller.py:3963:67 GetAttributes": {
+        "returned": 9
+      },
+      "cad_controller.py:3964:44 GetConstantAttributes": {
+        "returned": 9
+      },
+      "cad_controller.py:3983:13 Update": {
+        "returned": 3
+      },
+      "cad_controller.py:3986:9 Update": {
+        "returned": 2
+      },
+      "cad_controller.py:4002:26 Item": {
+        "returned": 8
+      },
+      "cad_controller.py:4007:19 InsertBlock": {
+        "returned": 8
+      },
+      "cad_controller.py:4021:21 Delete": {
+        "returned": 2
+      },
+      "cad_controller.py:4042:30 Item": {
+        "returned": 3
+      },
+      "cad_controller.py:4044:28 Item": {
+        "returned": 12
+      },
+      "cad_controller.py:4095:47 HandleToObject": {
+        "returned": 55
+      },
+      "cad_controller.py:4150:24 HandleToObject": {
+        "returned": 862,
+        "raised": 14
+      },
+      "cad_controller.py:4164:27 Item": {
+        "returned": 21
+      },
+      "cad_controller.py:4190:49 GetVariable": {
+        "returned": 4
+      },
+      "cad_controller.py:4191:49 GetVariable": {
+        "returned": 4
+      },
+      "cad_controller.py:4201:17 Move": {
+        "returned": 2
+      },
+      "cad_controller.py:4203:17 Rotate": {
+        "returned": 4
+      },
+      "cad_controller.py:4205:17 ScaleEntity": {
+        "returned": 12
+      },
+      "cad_controller.py:4234:19 Copy": {
+        "returned": 1
+      },
+      "cad_controller.py:4257:9 Delete": {
+        "returned": 11
+      },
+      "cad_controller.py:4266:58 HandleToObject": {
+        "raised": 11
+      },
+      "cad_controller.py:4307:13 Regen": {
+        "returned": 1
+      },
+      "cad_controller.py:4325:20 Mirror": {
+        "returned": 1
+      },
+      "cad_controller.py:4348:26 Offset": {
+        "returned": 1
+      },
+      "cad_controller.py:4365:22 ArrayRectangular": {
+        "returned": 2
+      },
+      "cad_controller.py:4402:65 Item": {},
+      "cad_controller.py:4448:22 ArrayPolar": {
+        "returned": 1
+      },
+      "cad_controller.py:4465:13 Rotate3D": {
+        "returned": 1
+      },
+      "cad_controller.py:4489:24 Mirror3D": {
+        "returned": 1
+      },
+      "cad_controller.py:4508:30 GetBoundingBox": {
+        "returned": 18
+      },
+      "cad_controller.py:4531:22 IntersectWith": {
+        "returned": 2
+      },
+      "cad_controller.py:4552:20 Item": {
+        "returned": 2
+      },
+      "cad_controller.py:4557:19 Explode": {
+        "returned": 2
+      },
+      "cad_controller.py:4659:17 Update": {
+        "returned": 10
+      },
+      "cad_controller.py:4728:29 Item": {
+        "returned": 313
+      },
+      "cad_controller.py:4966:71 GetText": {
+        "returned": 6
+      },
+      "cad_controller.py:4995:13 Add": {
+        "returned": 1
+      },
+      "cad_controller.py:5009:22 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:5026:18 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:5027:13 Delete": {
+        "returned": 1
+      },
+      "cad_controller.py:5049:33 GetXData": {
+        "returned": 5
+      },
+      "cad_controller.py:5088:13 SetXData": {
+        "returned": 2
+      },
+      "cad_controller.py:5091:33 GetXData": {
+        "returned": 2
+      },
+      "cad_controller.py:5109:18 GetExtensionDictionary": {
+        "returned": 1
+      },
+      "cad_controller.py:5129:19 Add": {
+        "returned": 5
+      },
+      "cad_controller.py:5142:42 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:5150:34 Item": {
+        "returned": 5
+      },
+      "cad_controller.py:5172:56 GetVariable": {
+        "returned": 1
+      },
+      "cad_controller.py:5173:38 GetVariable": {
+        "returned": 1
+      },
+      "cad_controller.py:5174:38 GetVariable": {
+        "returned": 1
+      },
+      "cad_controller.py:5203:45 Item": {
+        "returned": 46
+      },
+      "cad_controller.py:5211:49 Item": {
+        "raised": 68,
+        "returned": 13
+      },
+      "cad_controller.py:5217:29 Item": {
+        "returned": 6
+      },
+      "cad_controller.py:5229:20 Add": {
+        "returned": 65
+      },
+      "cad_controller.py:5230:9 Clear": {
+        "returned": 7
+      },
+      "cad_controller.py:5266:16 GetVariable": {
+        "returned": 17
+      },
+      "cad_controller.py:5268:28 GetVariable": {
+        "returned": 17
+      },
+      "cad_controller.py:5269:33 GetVariable": {
+        "returned": 17
+      },
+      "cad_controller.py:5275:22 TranslateCoordinates": {
+        "returned": 17
+      },
+      "cad_controller.py:5275:69 GetVariable": {
+        "returned": 17
+      },
+      "cad_controller.py:5276:21 TranslateCoordinates": {
+        "returned": 17
+      },
+      "cad_controller.py:5277:18 TranslateCoordinates": {
+        "returned": 17
+      },
+      "cad_controller.py:5308:51 Select": {
+        "returned": 6
+      },
+      "cad_controller.py:5314:51 Select": {
+        "returned": 1
+      },
+      "cad_controller.py:5333:27 Item": {
+        "returned": 200
+      },
+      "cad_controller.py:5349:49 Select": {
+        "returned": 4
+      },
+      "cad_controller.py:5397:46 Item": {},
+      "cad_controller.py:5545:17 SetRGB": {},
+      "cad_controller.py:5566:25 Item": {
+        "raised": 7,
+        "returned": 16
+      },
+      "cad_controller.py:5571:25 Add": {
+        "returned": 7
+      },
+      "cad_controller.py:5605:21 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:5608:13 Delete": {
+        "returned": 1
+      },
+      "cad_controller.py:5626:21 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:5648:21 Item": {
+        "returned": 20
+      },
+      "cad_controller.py:5677:21 Item": {
+        "returned": 8
+      },
+      "cad_controller.py:5743:25 Item": {
+        "returned": 10
+      },
+      "cad_controller.py:5836:36 Item": {
+        "returned": 5
+      },
+      "cad_controller.py:5850:17 Item": {
+        "returned": 23
+      },
+      "cad_controller.py:5854:29 GetFont": {
+        "returned": 23
+      },
+      "cad_controller.py:5930:29 GetFont": {
+        "returned": 13
+      },
+      "cad_controller.py:5961:13 SetFont": {
+        "returned": 13
+      },
+      "cad_controller.py:5977:22 GetFont": {
+        "returned": 13
+      },
+      "cad_controller.py:6013:21 Add": {
+        "returned": 15
+      },
+      "cad_controller.py:6038:21 Item": {
+        "returned": 14
+      },
+      "cad_controller.py:6066:21 Item": {
+        "returned": 12
+      },
+      "cad_controller.py:6072:21 Item": {},
+      "cad_controller.py:6083:41 Item": {
+        "returned": 7
+      },
+      "cad_controller.py:6112:21 AddDimAligned": {
+        "returned": 4
+      },
+      "cad_controller.py:6118:17 Update": {
+        "returned": 4
+      },
+      "cad_controller.py:6127:17 Update": {
+        "returned": 2
+      },
+      "cad_controller.py:6130:17 CopyFrom": {
+        "returned": 2
+      },
+      "cad_controller.py:6133:21 Delete": {
+        "returned": 4
+      },
+      "cad_controller.py:6153:25 Item": {
+        "returned": 14
+      },
+      "cad_controller.py:6158:21 Add": {
+        "returned": 3
+      },
+      "cad_controller.py:6169:13 CopyFrom": {
+        "returned": 3
+      },
+      "cad_controller.py:6182:21 Delete": {},
+      "cad_controller.py:6201:31 GetVariable": {
+        "returned": 4
+      },
+      "cad_controller.py:6254:49 GetVariable": {
+        "returned": 734
+      },
+      "cad_controller.py:6277:13 Regen": {
+        "returned": 103
+      },
+      "cad_controller.py:6282:13 Update": {
+        "returned": 103
+      },
+      "cad_controller.py:6289:9 ZoomExtents": {
+        "returned": 42
+      },
+      "cad_controller.py:6295:9 ZoomWindow": {
+        "returned": 21
+      },
+      "cad_controller.py:6304:9 ZoomCenter": {
+        "returned": 11
+      },
+      "cad_controller.py:6314:9 ZoomScaled": {
+        "returned": 1
+      },
+      "cad_controller.py:6320:9 ZoomPrevious": {
+        "returned": 1
+      },
+      "cad_controller.py:6326:9 ZoomAll": {
+        "returned": 1
+      },
+      "cad_controller.py:6342:30 TranslateCoordinates": {},
+      "cad_controller.py:6353:13 ZoomCenter": {
+        "returned": 4
+      },
+      "cad_controller.py:6360:17 TranslateCoordinates": {
+        "returned": 129
+      },
+      "cad_controller.py:6433:19 Item": {
+        "returned": 4
+      },
+      "cad_controller.py:6446:25 Item": {
+        "returned": 33
+      },
+      "cad_controller.py:6468:13 Add": {
+        "returned": 2
+      },
+      "cad_controller.py:6484:18 HandleToObject": {
+        "returned": 25,
+        "raised": 1
+      },
+      "cad_controller.py:6488:14 Add": {
+        "returned": 6
+      },
+      "cad_controller.py:6490:13 AddItems": {
+        "returned": 6
+      },
+      "cad_controller.py:6503:9 Highlight": {
+        "returned": 6
+      },
+      "cad_controller.py:6694:30 GetBoundingBox": {
+        "returned": 146
+      },
+      "cad_controller.py:6846:27 Item": {
+        "returned": 123
+      },
+      "cad_controller.py:6848:27 HandleToObject": {
+        "returned": 1
+      },
+      "cad_controller.py:7065:52 GetBulge": {
+        "returned": 3
+      },
+      "cad_controller.py:7109:14 Add": {
+        "returned": 5
+      },
+      "cad_controller.py:7111:13 Select": {
+        "returned": 5
+      },
+      "cad_controller.py:7114:64 Item": {
+        "returned": 5
+      },
+      "cad_controller.py:7147:21 Add": {
+        "returned": 1
+      },
+      "cad_controller.py:7156:13 AppendItems": {
+        "returned": 1
+      },
+      "cad_controller.py:7162:20 Item": {
+        "returned": 2
+      },
+      "cad_controller.py:7170:21 Delete": {},
+      "cad_controller.py:7181:17 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:7191:13 SendCommand": {
+        "returned": 1
+      },
+      "cad_controller.py:7202:25 GetAcadState": {
+        "returned": 1372,
+        "raised": 18
+      },
+      "cad_controller.py:7232:13 SendCommand": {
+        "returned": 24
+      },
+      "cad_controller.py:7259:12 GetVariable": {
+        "returned": 34
+      },
+      "cad_controller.py:7283:24 GetBoundingBox": {},
+      "cad_controller.py:7312:69 GetVariable": {
+        "returned": 17
+      },
+      "cad_controller.py:7326:22 Item": {
+        "returned": 16
+      },
+      "cad_controller.py:7376:22 IntersectWith": {
+        "returned": 4
+      },
+      "cad_controller.py:7497:18 Add": {
+        "returned": 1
+      },
+      "cad_controller.py:7499:17 Select": {
+        "returned": 1
+      },
+      "cad_controller.py:7640:17 SendCommand": {
+        "returned": 1
+      },
+      "cad_controller.py:7652:13 StartUndoMark": {
+        "returned": 11
+      },
+      "cad_controller.py:7664:13 EndUndoMark": {
+        "returned": 11
+      },
+      "cad_controller.py:7684:13 SendCommand": {
+        "returned": 2
+      },
+      "cad_controller.py:7698:17 SendCommand": {
+        "returned": 1
+      },
+      "cad_controller.py:7722:13 PurgeAll": {
+        "returned": 1
+      },
+      "cad_controller.py:7730:13 AuditInfo": {
+        "returned": 1
+      },
+      "cad_controller.py:7756:35 TranslateCoordinates": {
+        "returned": 11
+      },
+      "cad_controller.py:7780:16 Item": {
+        "returned": 3
+      },
+      "cad_controller.py:7782:43 GetVariable": {
+        "returned": 1
+      },
+      "cad_controller.py:7788:9 SendCommand": {
+        "returned": 1
+      },
+      "cad_controller.py:7790:20 GetVariable": {
+        "returned": 1
+      },
+      "cad_controller.py:7792:46 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:7804:17 Delete": {},
+      "cad_controller.py:7806:12 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:7821:21 Add": {
+        "returned": 5
+      },
+      "cad_controller.py:7828:44 Item": {
+        "returned": 5
+      },
+      "cad_controller.py:7838:20 Item": {
+        "returned": 11
+      },
+      "cad_controller.py:7841:13 SetView": {
+        "returned": 11
+      },
+      "cad_controller.py:7851:47 TranslateCoordinates": {
+        "returned": 4
+      },
+      "cad_controller.py:7852:17 ZoomCenter": {
+        "returned": 11
+      },
+      "cad_controller.py:7867:43 Item": {
+        "returned": 6
+      },
+      "cad_controller.py:7875:13 Delete": {
+        "returned": 1
+      },
+      "cad_controller.py:7875:13 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:7887:16 AddPViewport": {
+        "returned": 1
+      },
+      "cad_controller.py:7898:23 Item": {
+        "returned": 3
+      },
+      "cad_controller.py:7938:13 Display": {
+        "returned": 2
+      },
+      "cad_controller.py:8016:9 RefreshPlotDeviceInfo": {},
+      "cad_controller.py:8017:46 GetPlotDeviceNames": {},
+      "cad_controller.py:8045:12 SetLayoutsToPlot": {
+        "returned": 1
+      },
+      "cad_controller.py:8078:27 PlotToDevice": {},
+      "cad_controller.py:8124:30 PlotToFile": {
+        "returned": 1
+      },
+      "cad_controller.py:8126:30 PlotToFile": {
+        "returned": 1
+      },
+      "cad_controller.py:8158:13 DisplayPlotPreview": {},
+      "cad_controller.py:8176:9 RefreshPlotDeviceInfo": {
+        "returned": 5
+      },
+      "cad_controller.py:8177:21 GetPlotDeviceNames": {
+        "returned": 5
+      },
+      "cad_controller.py:8183:9 RefreshPlotDeviceInfo": {
+        "returned": 1
+      },
+      "cad_controller.py:8184:21 GetPlotStyleTableNames": {
+        "returned": 1
+      },
+      "cad_controller.py:8192:22 Item": {},
+      "cad_controller.py:8212:19 Add": {
+        "returned": 1
+      },
+      "cad_controller.py:8226:73 Item": {
+        "returned": 43
+      },
+      "cad_controller.py:8262:39 Item": {
+        "returned": 1
+      },
+      "cad_controller.py:8274:17 Item": {
+        "raised": 3,
+        "returned": 1
+      },
+      "cad_controller.py:8278:13 Load": {
+        "returned": 3
+      },
+      "cad_controller.py:8287:13 Add": {},
+      "cad_controller.py:8306:13 Add": {},
+      "cad_controller.py:8332:37 Item": {
+        "returned": 12
+      },
+      "cad_controller.py:8354:29 Item": {
+        "raised": 2,
+        "returned": 4
+      },
+      "cad_controller.py:8386:29 GetVariable": {
+        "returned": 1
+      },
+      "cad_controller.py:8389:23 Add": {
+        "returned": 2
+      },
+      "cad_controller.py:8549:18 PolarPoint": {
+        "returned": 1
+      },
+      "cad_controller.py:8557:18 TranslateCoordinates": {
+        "returned": 1
+      },
+      "cad_controller.py:8565:16 AngleFromXAxis": {
+        "returned": 1
+      },
+      "cad_controller.py:8571:16 AngleToReal": {
+        "returned": 1
+      },
+      "cad_controller.py:8577:16 AngleToString": {
+        "returned": 1
+      },
+      "cad_controller.py:8589:16 DistanceToReal": {
+        "returned": 1
+      },
+      "cad_controller.py:8595:16 RealToString": {
+        "returned": 1
+      },
+      "cad_controller.py:8619:53 SelectOnScreen": {},
+      "cad_controller.py:8620:49 SelectOnScreen": {},
+      "cad_controller.py:8637:51 SelectByPolygon": {
+        "returned": 4
+      },
+      "cad_controller.py:8644:51 SelectAtPoint": {
+        "returned": 1
+      },
+      "cad_controller.py:8658:17 Erase": {
+        "returned": 1
+      },
+      "cad_controller.py:8694:13 Clear": {
+        "returned": 1
+      },
+      "cad_controller.py:8707:21 GetAcadState": {
+        "returned": 1
+      },
+      "cad_controller.py:8737:13 LoadArx": {},
+      "cad_controller.py:8746:13 UnloadArx": {},
+      "cad_controller.py:8759:51 ListArx": {
+        "returned": 1
+      },
+      "cad_controller.py:8899:13 TransformBy": {
+        "returned": 1
+      },
+      "cad_controller.py:8909:17 Regen": {
+        "returned": 3
+      },
+      "cad_controller.py:8911:17 Regen": {
+        "returned": 4
+      },
+      "cad_tools/dimension_tools.py:389:16 GetVariable": {
+        "returned": 7
+      },
+      "cad_tools/dimension_tools.py:415:26 Item": {
+        "returned": 12
+      },
+      "cad_tools/dimension_tools.py:439:40 Item": {
+        "returned": 1
+      },
+      "cad_tools/dimension_tools.py:466:29 GetVariable": {
+        "returned": 1
+      },
+      "cad_tools/dimension_tools.py:467:27 GetVariable": {
+        "returned": 1
+      },
+      "cad_tools/dimension_tools.py:539:44 GetVariable": {
+        "returned": 1
+      },
+      "cad_tools/dimension_tools.py:551:19 Item": {
+        "returned": 1
+      },
+      "cad_tools/dimension_tools.py:737:9 Update": {
+        "returned": 40
+      },
+      "cad_tools/dimension_tools.py:844:13 Update": {
+        "returned": 1
+      },
+      "cad_tools/dimension_tools.py:863:9 Update": {
+        "returned": 2
+      },
+      "cad_tools/dimension_tools.py:916:9 Update": {
+        "returned": 6
+      },
+      "cad_tools/solid_tools.py:220:28 Item": {},
+      "cad_tools/text_tools.py:89:9 Select": {
+        "returned": 56
+      },
+      "hatch_gradient.py:47:5 SetRGB": {
+        "returned": 4
+      },
+      "hatch_gradient.py:82:5 SetPattern": {
+        "returned": 1
+      },
+      "hatch_gradient.py:90:5 Evaluate": {
+        "returned": 1
+      },
+      "hatch_gradient.py:124:9 Evaluate": {
+        "returned": 2
+      },
+      "hatch_gradient.py:142:17 Evaluate": {},
+      "polyline_geometry.py:46:71 GetBulge": {
+        "returned": 4
+      },
+      "transform_checks.py:131:25 GetBoundingBox": {}
+    }
+  }
+}

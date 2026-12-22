@@ -725,7 +725,8 @@ class TestMCPToolSchemas(unittest.TestCase):
         self.assertEqual(result, "ERROR: Get dimension styles failed: No open document")
 
     def test_set_dimension_text_position_preserves_dimension_geometry(self):
-        entity = MagicMock()
+        entity = MagicMock(Handle="420", ObjectName="AcDbAlignedDimension", Measurement=12.0,
+                           TextMovement=0, TextPosition=(6.0, 5.0, 0.0))
         with patch.object(dimension_tools, "ctrl") as mock_ctrl, \
              patch.object(
                  dimension_tools,
@@ -733,6 +734,11 @@ class TestMCPToolSchemas(unittest.TestCase):
                  return_value=(38.0, 80.0, 0.0),
              ) as point:
             mock_ctrl._get_entity.return_value = entity
+            mock_ctrl.get_dimension_properties.side_effect = lambda handle: {
+                "success": True, "handle": entity.Handle, "entity_type": entity.ObjectName,
+                "measurement": entity.Measurement, "text_movement": entity.TextMovement,
+                "text_position": list(entity.TextPosition), "text_override": "",
+            }
             result = dimension_tools.set_dimension_text_position("420", 38, 80)
 
         point.assert_called_once_with(38, 80, 0.0)
@@ -754,7 +760,9 @@ class TestMCPToolSchemas(unittest.TestCase):
             )
 
         mock_ctrl.zoom_extents.assert_called_once_with()
-        mock_ctrl.regen.assert_called_once_with("all")
+        # export_drawing regenerates all viewports before reading ModelSpace.
+        # A second, unguarded redraw here can race the next lookup.
+        mock_ctrl.regen.assert_not_called()
         mock_ctrl.export_drawing.assert_called_once_with(r"C:\tmp\view.wmf", "WMF")
         self.assertIn("Visual verification artifact", result)
         self.assertIn("does not modify the DWG", result)
@@ -1645,8 +1653,15 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller = CADController()
         controller.acad = MagicMock()
         controller.acad.Documents.Count = 0
-        controller.acad.Documents.Add.return_value = new_doc
-        controller.acad.ActiveDocument = active_doc
+        active_doc.FullName = ""
+
+        def create():
+            controller.acad.Documents.Count = 1
+            controller.acad.Documents.Item.return_value = active_doc
+            controller.acad.ActiveDocument = active_doc
+            return new_doc
+
+        controller.acad.Documents.Add.side_effect = create
         controller.doc = None
 
         with patch.object(controller, "_refresh_active_document"):
@@ -1667,7 +1682,17 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller = CADController()
         controller.acad = MagicMock()
         controller.acad.Documents.Count = 0
-        controller.acad.Documents.Add.side_effect = [Exception("file handler"), new_doc]
+        new_doc.FullName = ""
+
+        def create(*args):
+            if not args:
+                raise RuntimeError("file handler")
+            controller.acad.Documents.Count = 1
+            controller.acad.Documents.Item.return_value = new_doc
+            controller.acad.ActiveDocument = new_doc
+            return new_doc
+
+        controller.acad.Documents.Add.side_effect = create
         controller.doc = None
 
         with patch.object(controller, "_ensure_connected") as ensure, \
@@ -1693,7 +1718,14 @@ class TestActiveXCallShapes(unittest.TestCase):
         controller.acad = MagicMock()
         controller.acad.Documents.Count = 0
         controller.acad.Documents.Add.side_effect = Exception("file handler")
-        controller.acad.Documents.Open.return_value = opened_doc
+        def opened(path):
+            opened_doc.FullName = path
+            controller.acad.Documents.Count = 1
+            controller.acad.Documents.Item.return_value = opened_doc
+            controller.acad.ActiveDocument = opened_doc
+            return opened_doc
+
+        controller.acad.Documents.Open.side_effect = opened
         controller.doc = None
 
         with patch.object(controller, "_ensure_connected") as ensure, \
@@ -1701,7 +1733,8 @@ class TestActiveXCallShapes(unittest.TestCase):
              patch.object(controller, "_default_template_candidates", return_value=[template]), \
              patch("src.cad_controller.os.path.isfile", return_value=True), \
              patch("src.cad_controller.os.makedirs") as makedirs, \
-             patch("src.cad_controller.shutil.copyfile") as copyfile, \
+             patch("src.cad_controller.open"), \
+             patch("src.cad_controller.shutil.copyfileobj") as copyfile, \
              patch("src.cad_controller.time.time", return_value=123.456):
             result = controller.create_drawing()
 
@@ -1773,7 +1806,7 @@ class TestActiveXCallShapes(unittest.TestCase):
         self.assertEqual(true_color.ColorIndex, 1)
         doc.Layers.Add.assert_called_once_with("A-WALL")
 
-    def test_create_layer_warns_when_all_color_paths_fail(self):
+    def test_create_layer_reports_partial_failure_when_all_color_paths_fail(self):
         class ColorIncompatibleLayer:
             def __init__(self):
                 self.Linetype = None
@@ -1792,7 +1825,7 @@ class TestActiveXCallShapes(unittest.TestCase):
 
         result = controller.create_layer("A-WALL", color_idx=1)
 
-        self.assertTrue(result["success"], result)
+        self.assertFalse(result["success"], result)
         self.assertFalse(result["color_set"])
         self.assertIn("Color property incompatible", result["color_warning"])
         self.assertIn("TrueColor fallback failed", result["color_warning"])
@@ -1803,16 +1836,19 @@ class TestActiveXCallShapes(unittest.TestCase):
     def test_save_drawing_retries_after_callee_rejected(self, _sleep):
         doc = MagicMock()
         doc.Name = "retry.dwg"
+        doc.Saved = True
+        doc.FullName = r"C:\tmp\retry.dwg"
         doc.SaveAs.side_effect = [Exception("callee rejected"), None]
         controller = self._controller_with_doc(doc)
         controller._set_file_dialog_vars = MagicMock(return_value={"FILEDIA": 1})
-        controller._restore_vars = MagicMock()
+        controller._restore_vars = MagicMock(return_value=[])
         controller._prepare_application_for_file_operation = MagicMock()
         controller._wait_quiescent = MagicMock(return_value=True)
         controller._refresh_active_document = MagicMock()
         controller._ensure_export_parent = MagicMock()
 
-        result = controller.save_drawing(r"C:\tmp\retry.dwg")
+        with patch("os.path.isfile", return_value=True), patch("os.path.getsize", return_value=800):
+            result = controller.save_drawing(r"C:\tmp\retry.dwg")
 
         self.assertTrue(result["success"], result)
         self.assertEqual(doc.SaveAs.call_count, 2)
@@ -1824,11 +1860,7 @@ class TestActiveXCallShapes(unittest.TestCase):
     def test_array_rectangular_uses_six_activex_arguments(self):
         doc = MagicMock()
         ent = MagicMock()
-        copy_a = MagicMock()
-        copy_a.Handle = "A2"
-        copy_b = MagicMock()
-        copy_b.Handle = "A3"
-        ent.ArrayRectangular.return_value = [copy_a, copy_b]
+        ent.ArrayRectangular.return_value = [MagicMock(Handle=f"A{i}") for i in range(2, 7)]
         doc.HandleToObject.return_value = ent
 
         controller = self._controller_with_doc(doc)
@@ -1836,11 +1868,21 @@ class TestActiveXCallShapes(unittest.TestCase):
 
         self.assertTrue(result["success"], result)
         ent.ArrayRectangular.assert_called_once_with(2, 3, 1, 10.0, 20.0, 0.0)
-        self.assertEqual(result["new_handles"], ["A2", "A3"])
+        self.assertEqual(result["new_handles"], ["A2", "A3", "A4", "A5", "A6"])
 
     def test_format_table_applies_explicit_dimensions_and_text_heights(self):
         doc = MagicMock()
-        table = MagicMock()
+        table = MagicMock(Handle="44B", ObjectName="AcDbTable", Columns=6, Rows=3)
+        widths, heights, text_heights = {}, {}, {}
+        table.SetColumnWidth.side_effect = widths.__setitem__
+        table.GetColumnWidth.side_effect = widths.__getitem__
+        table.SetRowHeight.side_effect = heights.__setitem__
+        table.GetRowHeight.side_effect = heights.__getitem__
+        table.SetTextHeight.side_effect = text_heights.__setitem__
+        table.GetTextHeight.side_effect = text_heights.__getitem__
+        table.GetRowType.side_effect = [2, 4, 1]
+        table.GetBoundingBox.return_value = ([0, 0, 0], [120, 31, 0])
+        doc.ModelSpace.Count = 0
         doc.HandleToObject.return_value = table
         controller = self._controller_with_doc(doc)
 
@@ -1864,44 +1906,64 @@ class TestActiveXCallShapes(unittest.TestCase):
         )
         self.assertEqual(
             table.SetTextHeight.call_args_list,
-            [call(1, 4.0), call(2, 3.0), call(4, 2.5)],
+            [call(2, 4.0), call(4, 3.0), call(1, 2.5)],
         )
         self.assertEqual(table.Update.call_count, 2)
 
+    def _export_target(self, name):
+        from tempfile import TemporaryDirectory
+
+        return os.path.join(self.enterContext(TemporaryDirectory()), name)
+
+    @staticmethod
+    def _write_pdf(path, *_args):
+        with open(path, "wb") as stream:
+            stream.write(b"%PDF-1.7\n%%EOF\n")
+        return True
+
     def test_export_pdf_uses_plot_to_file_not_document_export(self):
         doc = MagicMock()
+        doc.GetVariable.return_value = 0
         doc.ActiveLayout = MagicMock()
+        doc.Plot.PlotToFile.side_effect = self._write_pdf
         controller = self._controller_with_doc(doc)
+        target = self._export_target("out.pdf")
 
-        with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1), \
-             patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
-            result = controller.export_drawing(r"C:\tmp\out.pdf", "PDF")
+        with patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
+            result = controller.export_drawing(target, "PDF")
 
         self.assertTrue(result["success"], result)
-        doc.Plot.PlotToFile.assert_called_once_with(
-            r"C:\tmp\out.pdf", "DWG To PDF.pc3"
-        )
+        staged = doc.Plot.PlotToFile.call_args.args[0]
+        self.assertEqual(os.path.basename(staged), "out.pdf")
+        self.assertNotEqual(staged, target)
+        self.assertTrue(os.path.isfile(target))
+        doc.Plot.PlotToFile.assert_called_once_with(staged, "DWG To PDF.pc3")
         doc.Export.assert_not_called()
 
     def test_export_pdf_falls_back_to_active_layout_plot(self):
         doc = MagicMock()
+        doc.GetVariable.return_value = 0
         doc.ActiveLayout = MagicMock()
-        doc.Plot.PlotToFile.side_effect = [False, True]
+        doc.Plot.PlotToFile.side_effect = lambda path, *args: False if args else self._write_pdf(path)
         controller = self._controller_with_doc(doc)
+        target = self._export_target("out.pdf")
 
-        with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1), \
-             patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
-            result = controller.export_drawing(r"C:\tmp\out.pdf", "PDF")
+        with patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
+            result = controller.export_drawing(target, "PDF")
 
         self.assertTrue(result["success"], result)
-        self.assertEqual(doc.Plot.PlotToFile.call_args_list[0].args, (r"C:\tmp\out.pdf", "DWG To PDF.pc3"))
-        self.assertEqual(doc.Plot.PlotToFile.call_args_list[1].args, (r"C:\tmp\out.pdf",))
+        self.assertTrue(os.path.isfile(target))
+        first, second = [c.args for c in doc.Plot.PlotToFile.call_args_list]
+        self.assertEqual(first[1:], ("DWG To PDF.pc3",))
+        self.assertEqual(second[1:], ())
+        self.assertEqual(os.path.basename(first[0]), "out.pdf")
+        self.assertEqual(os.path.basename(second[0]), "out.pdf")
+        self.assertNotEqual(first[0], second[0])
         doc.Export.assert_not_called()
 
     def test_export_pdf_can_fit_a3_window_and_restore_layout(self):
         doc = MagicMock()
+        doc.GetVariable.return_value = 0
         layout = MagicMock()
         layout.ConfigName = "Original.pc3"
         layout.CanonicalMediaName = "ANSI_A_(8.50_x_11.00_Inches)"
@@ -1936,16 +1998,15 @@ class TestActiveXCallShapes(unittest.TestCase):
                 "custom_scale": layout.CustomScale,
                 "rotation": layout.PlotRotation,
             })
-            return True
+            return self._write_pdf(*_args)
 
         doc.Plot.PlotToFile.side_effect = capture_plot
         controller = self._controller_with_doc(doc)
+        target = self._export_target("out.pdf")
 
-        with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1), \
-             patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
+        with patch("src.cad_controller.validate_pdf_export", return_value={"ok": True, "errors": []}):
             result = controller.export_drawing(
-                r"C:\tmp\out.pdf",
+                target,
                 "PDF",
                 paper_size="A3",
                 fit_to_extents=True,
@@ -1956,6 +2017,7 @@ class TestActiveXCallShapes(unittest.TestCase):
             )
 
         self.assertTrue(result["success"], result)
+        self.assertTrue(os.path.isfile(target))
         self.assertEqual(len(plotted), 1)
         self.assertEqual(
             plotted[0]["media"],
@@ -1983,16 +2045,25 @@ class TestActiveXCallShapes(unittest.TestCase):
 
     def test_export_dwf_uses_active_layout_plot_config_with_single_arg_plot(self):
         doc = MagicMock()
+        doc.GetVariable.return_value = 0
         doc.ActiveLayout = MagicMock()
-        doc.Plot.PlotToFile.return_value = True
-        controller = self._controller_with_doc(doc)
+        def plot(path):
+            self.assertEqual(doc.ActiveLayout.ConfigName, "DWF6 ePlot.pc3")
+            with open(path, "wb") as stream:
+                stream.write(b"(DWF V06.01)")
+            return True
 
-        with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1):
-            result = controller.export_drawing(r"C:\tmp\out.dwf", "DWF")
+        doc.Plot.PlotToFile.side_effect = plot
+        controller = self._controller_with_doc(doc)
+        target = self._export_target("out.dwf")
+
+        result = controller.export_drawing(target, "DWF")
 
         self.assertTrue(result["success"], result)
-        doc.Plot.PlotToFile.assert_called_once_with(r"C:\tmp\out.dwf")
+        self.assertTrue(os.path.isfile(target))
+        staged = doc.Plot.PlotToFile.call_args.args[0]
+        self.assertEqual(os.path.basename(staged), "out.dwf")
+        doc.Plot.PlotToFile.assert_called_once_with(staged)
         doc.Export.assert_not_called()
 
     def test_export_dxf_supplies_required_selection_set(self):
@@ -2000,14 +2071,22 @@ class TestActiveXCallShapes(unittest.TestCase):
         selection_set = MagicMock()
         doc.SelectionSets.Item.side_effect = Exception("not found")
         doc.SelectionSets.Add.return_value = selection_set
-        controller = self._controller_with_doc(doc)
+        def export(path, extension, selection):
+            with open(path + "." + extension.lower(), "wb") as stream:
+                stream.write(b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n")
 
-        with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1):
-            result = controller.export_drawing(r"C:\tmp\out.dxf", "DXF")
+        doc.Export.side_effect = export
+        controller = self._controller_with_doc(doc)
+        target = self._export_target("out.dxf")
+
+        result = controller.export_drawing(target, "DXF")
 
         self.assertTrue(result["success"], result)
-        doc.Export.assert_called_once_with(r"C:\tmp\out", "DXF", selection_set)
+        self.assertTrue(os.path.isfile(target))
+        staged = doc.Export.call_args.args[0]
+        self.assertEqual(os.path.basename(staged), "out")
+        doc.Export.assert_called_once_with(staged, "DXF", selection_set)
+        doc.SelectionSets.Item.assert_not_called()
         selection_set.Delete.assert_called_once()
 
     def test_delete_entities_reports_failed_handles_and_falls_back_to_space_scan(self):
@@ -2019,6 +2098,8 @@ class TestActiveXCallShapes(unittest.TestCase):
 
             def Delete(self):
                 self.deleted = True
+                doc.ModelSpace.items.remove(self)
+                doc.ModelSpace.Count -= 1
 
         class FakeSpace:
             def __init__(self, items):
@@ -2057,6 +2138,7 @@ class TestActiveXCallShapes(unittest.TestCase):
             "VIEWSIZE": 50.0,
             "SCREENSIZE": [1600.0, 1000.0],
             "VIEWTWIST": 0.25,
+            "WORLDUCS": 1,
         }
         doc.GetVariable.side_effect = lambda name: values[name]
         controller = self._controller_with_doc(doc)
@@ -2082,7 +2164,7 @@ class TestActiveXCallShapes(unittest.TestCase):
         with patch.object(controller, "_ensure_connected") as ensure:
             result = controller.get_acad_state()
 
-        ensure.assert_called_once_with()
+        ensure.assert_not_called()
         self.assertEqual(result, {"is_quiescent": True, "is_loaded": True})
 
     def test_export_wmf_supplies_all_modelspace_entities(self):
@@ -2096,12 +2178,17 @@ class TestActiveXCallShapes(unittest.TestCase):
         doc.ModelSpace.Count = 3
         doc.ModelSpace.Item.side_effect = [ent_a, ent_b, ent_c]
         controller = self._controller_with_doc(doc)
+        target = self._export_target("out.wmf")
 
-        with patch("src.cad_controller.os.path.exists", return_value=True), \
-             patch("src.cad_controller.os.path.getsize", return_value=1):
-            result = controller.export_drawing(r"C:\tmp\out.wmf", "WMF")
+        def export(path, extension, selection):
+            with open(path + "." + extension.lower(), "wb") as stream:
+                stream.write(b"\xd7\xcd\xc6\x9a" + bytes(60))
+
+        doc.Export.side_effect = export
+        result = controller.export_drawing(target, "WMF")
 
         self.assertTrue(result["success"], result)
+        self.assertTrue(os.path.isfile(target))
         selection_set.AddItems.assert_called_once()
         doc.Regen.assert_called_once_with(1)
         add_items_arg = selection_set.AddItems.call_args.args[0]
@@ -2109,7 +2196,10 @@ class TestActiveXCallShapes(unittest.TestCase):
         # lightweight COM mocks commonly pass the Python list through.
         add_items_value = getattr(add_items_arg, "value", add_items_arg)
         self.assertEqual(list(add_items_value), [ent_a, ent_b, ent_c])
-        doc.Export.assert_called_once_with(r"C:\tmp\out", "WMF", selection_set)
+        staged = doc.Export.call_args.args[0]
+        self.assertEqual(os.path.basename(staged), "out")
+        doc.Export.assert_called_once_with(staged, "WMF", selection_set)
+        doc.SelectionSets.Item.assert_not_called()
         selection_set.Delete.assert_called_once()
 
     def test_text_tool_mleader_handles_controller_error_dict(self):
@@ -2422,6 +2512,7 @@ class TestTextToolBugs(unittest.TestCase):
     class _FakeSelectionSet:
         def __init__(self, entities):
             self.entities = entities
+            self.Count = len(entities)
             self.deleted = False
             self.select_args = None
 
@@ -2465,6 +2556,7 @@ class TestTextToolBugs(unittest.TestCase):
             )
             if self.setfont_error:
                 raise self.setfont_error
+            self.font_args = (typeface, bold, italic, charset, pitch_and_family)
 
         @property
         def FontFile(self):
@@ -2495,6 +2587,10 @@ class TestTextToolBugs(unittest.TestCase):
 
         def Invoke(self, dispid, lcid, flags, result_wanted, *args):
             self.invocations.append((dispid, lcid, flags, result_wanted, args))
+            if flags == 4:
+                self.saved_font = args[0]
+            if flags == 2:
+                return self.saved_font
 
     class _FakeGeneratedTextStyle:
         __slots__ = (
@@ -2599,6 +2695,38 @@ class TestTextToolBugs(unittest.TestCase):
         self.assertEqual(style.Height, 2.5)
         self.assertEqual(style.Width, 0.85)
 
+    def test_create_text_style_checks_ignored_font_and_size_writes(self):
+        class IgnoredTypeface(self._FakeTextStyle):
+            def SetFont(self, *args):
+                pass
+
+        class IgnoredFontFile(self._FakeTextStyle):
+            @self._FakeTextStyle.FontFile.setter
+            def FontFile(self, value):
+                pass
+
+        class IgnoredWidth(self._FakeTextStyle):
+            Width = property(lambda self: 1.0, lambda self, value: None)
+
+        for style, font in (
+            (IgnoredTypeface(("Other", False, False, 0, 34)), "Arial"),
+            (IgnoredFontFile(), "romans.shx"),
+            (IgnoredWidth(), "Arial"),
+        ):
+            with self.subTest(style=type(style).__name__):
+                controller, doc = self._controller_with_text_style(style)
+                result = controller.create_text_style("NOTE", font, width=0.9)
+                self.assertFalse(result["success"])
+                self.assertIn("readback mismatch", result["message"])
+                self.assertEqual(doc.TextStyles.added_names, ["NOTE"])
+
+    def test_create_text_style_rejects_nonfinite_sizes_before_add(self):
+        controller, doc = self._controller_with_text_style(self._FakeTextStyle())
+        for key in ("height", "width"):
+            for value in (float("nan"), float("inf"), -float("inf")):
+                self.assertFalse(controller.create_text_style("NOTE", **{key: value})["success"])
+        self.assertEqual(doc.TextStyles.added_names, [])
+
     def test_create_text_style_uses_fontfile_for_font_files(self):
         style = self._FakeTextStyle()
         controller, _ = self._controller_with_text_style(style)
@@ -2619,7 +2747,7 @@ class TestTextToolBugs(unittest.TestCase):
         self.assertEqual(style.set_font_calls, [])
         self.assertEqual(
             style._oleobj_.invocations,
-            [(42, 0, 4, 0, ("romans.shx",))],
+            [(42, 0, 4, 0, ("romans.shx",)), (42, 0, 2, 1, ())],
         )
 
     def test_create_text_style_falls_back_to_shx_fontfile(self):
@@ -2668,7 +2796,7 @@ class TestSelectionToolBugs(unittest.TestCase):
             with self.subTest(items=items):
                 controller, _ = self._selection_controller(items)
                 # Exercise the failure contract without waiting for COM retries.
-                with patch.object(controller, "_retry_com_call", side_effect=lambda fn: fn()):
+                with patch.object(controller, "_retry_com_call", side_effect=lambda fn, **_: fn()):
                     result = controller.get_current_selection(detail_level="minimal")
                 self.assertEqual(result["success"], success, result)
                 self.assertEqual(result["partial"], partial, result)
@@ -2678,7 +2806,7 @@ class TestSelectionToolBugs(unittest.TestCase):
     def test_current_selection_count_failure_is_not_empty_success(self):
         controller, doc = self._selection_controller([])
         type(doc.PickfirstSelectionSet).Count = PropertyMock(side_effect=RuntimeError("busy"))
-        with patch.object(controller, "_retry_com_call", side_effect=lambda fn: fn()):
+        with patch.object(controller, "_retry_com_call", side_effect=lambda fn, **_: fn()):
             result = controller.get_current_selection()
         self.assertFalse(result["success"])
         self.assertIn("busy", result["message"])
@@ -3064,18 +3192,32 @@ class TestBugDetection(unittest.TestCase):
         self.assertNotIn('flat = []', body,
             "Dead code fix: 'flat' dead code should be removed from add_solid")
 
-    def test_block_tools_attach_xref_direct_doc_access(self):
-        """attach_xref directly accesses ctrl.doc — fragile pattern."""
-        import inspect
-        source = inspect.getsource(block_tools.attach_xref)
-        self.assertIn('ctrl.doc.ModelSpace.AttachExternalReference', source)
+    def test_block_tools_attach_xref_uses_guarded_controller(self):
+        """A failed native verification must become a tool failure."""
+        with patch.object(block_tools, "ctrl") as ctrl, patch.object(block_tools.os.path, "isfile", return_value=True):
+            ctrl.attach_xref.return_value = {"success": False, "message": "Path did not match"}
+            result = block_tools.attach_xref("part.dwg", insert_x=2, scale=3)
+        ctrl.attach_xref.assert_called_once_with(os.path.abspath("part.dwg"), (2, 0, 0), 3, 0.0)
+        self.assertFalse(result.ok)
+        self.assertIn("Path did not match", result)
 
-    def test_text_tools_direct_doc_access(self):
-        """find_text and replace_text directly access ctrl.doc.ModelSpace."""
-        source_find = inspect.getsource(text_tools.find_text)
-        source_replace = inspect.getsource(text_tools.replace_text)
-        self.assertIn('ctrl.doc', source_find)
-        self.assertIn('ctrl.doc', source_replace)
+    def test_text_tools_refuse_writes_after_the_active_document_changes(self):
+        """A selection from the original drawing must never authorize a write in the next one."""
+        for operation in (text_tools.find_text, text_tools.replace_text):
+            with self.subTest(operation=operation.__name__), patch.object(text_tools, "ctrl") as ctrl:
+                original, switched = object(), object()
+                ctrl.has_document = True
+                type(ctrl.acad).ActiveDocument = PropertyMock(side_effect=[original, switched])
+                entity = types.SimpleNamespace(Handle="A1", Layer="0", TextString="valve", Color=4)
+                selection = MagicMock(Count=1)
+                selection.__iter__.return_value = iter([entity])
+                ctrl.create_selection_set.return_value = selection
+                result = operation("valve", 1) if operation is text_tools.find_text else operation("valve", "piston")
+                self.assertFalse(result.ok)
+                self.assertIn("Active document changed", result)
+                self.assertEqual((entity.Color, entity.TextString), (4, "valve"))
+                ctrl._record_write.assert_not_called()
+                selection.Delete.assert_called_once_with()
 
     def test_view_tools_pan_uses_zoomcenter(self):
         """pan() correctly uses ZoomCenter with view center offset for panning."""

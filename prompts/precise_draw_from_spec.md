@@ -18,6 +18,16 @@
 
 ## Fidelity Contract
 
+- For planar XY rings, bolt circles, hole grids and flanges at zero elevation,
+  use `compile_cad_workflow` on a complete scan. Confirm feature ownership
+  before changing parameters. Keep `bindings` and `binding_id` together.
+  Use `compact=true` to pass the same short plan to validation, preview and
+  approved execution. Review the expanded targets and preservation checks.
+- For a label-only edit, protect the dimension's `measurement` and the
+  geometry it describes. Check exact `text_override` and WCS `text_position`
+  separately. An empty override restores automatic display. Keep `<>` in
+  a prefix or suffix when the label should include the measured value.
+
 - Preserve the requested CAD semantics. Repeated components become blocks or
   arrays; measurements become associative dimensions; BOMs, schedules, and
   part lists become CAD tables; sections use hatch/section conventions; 3D

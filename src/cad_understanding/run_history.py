@@ -264,6 +264,10 @@ class PlanRun:
             )
             if not recorded.rowcount:
                 raise RunConflict("step_mismatch", self.run_id)
+            # A native write can take effect before control returns to Python.
+            # Commit the stale flag and the unconfirmed step together, including
+            # when verification published another scan after the previous step.
+            self.database._mark_scan_stale(conn)
 
     def after_step(self, index: int, outputs: dict) -> None:
         with _write(self.database) as conn:
@@ -346,7 +350,9 @@ def get_cad_plan_run(
             ).fetchone()
         if not row:
             return error_result(
-                "No matching CADPlan run in the current drawing and thread.",
+                "No matching CADPlan run in the current drawing and thread. "
+                "After reconnecting, call get_document_info and check the original drawing and revision. "
+                "A missing receipt does not mean the write was skipped.",
                 data={"error_code": "run_not_found"},
                 next_tools=["get_document_info"],
             )

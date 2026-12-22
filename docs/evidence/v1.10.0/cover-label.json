@@ -1,0 +1,76 @@
+{
+  "source_sha256": "ea1e987ca6b46eba838a36919b0158c15c742cab62defe1fc87387aa35b6460f",
+  "dimension_handle": "1EA",
+  "bore_handle": "96",
+  "method": "Read the original and each saved, closed and reopened edit. Plot each state with AutoCAD.",
+  "conflict": {
+    "attempted_text": "42 ±0.1",
+    "issue": {
+      "issue_type": "dimension_value_mismatch",
+      "severity": "high",
+      "handles": [
+        "1EA",
+        "96"
+      ],
+      "expected": 42.0,
+      "actual": 40.0
+    },
+    "receipt": "rollback_requested",
+    "native_readback_after_undo": {
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ],
+      "measurement_mm": 40.0,
+      "bore_diameter_mm": 40.0
+    }
+  },
+  "observations": {
+    "original": {
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ],
+      "measurement_mm": 40.0,
+      "bore_diameter_mm": 40.0,
+      "plotted_diameter_mm_at_2_to_1": 79.9677
+    },
+    "literal": {
+      "text_override": "40 ±0.1",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ],
+      "measurement_mm": 40.0,
+      "bore_diameter_mm": 40.0,
+      "plotted_diameter_mm_at_2_to_1": 79.9677
+    },
+    "reference": {
+      "text_override": "REF <>",
+      "text_position": [
+        333.5,
+        179.64,
+        0.0
+      ],
+      "measurement_mm": 40.0,
+      "bore_diameter_mm": 40.0,
+      "plotted_diameter_mm_at_2_to_1": 79.9677
+    },
+    "cleared": {
+      "text_override": "",
+      "text_position": [
+        345.5,
+        188.36,
+        0.0
+      ],
+      "measurement_mm": 40.0,
+      "bore_diameter_mm": 40.0,
+      "plotted_diameter_mm_at_2_to_1": 79.9677
+    }
+  }
+}

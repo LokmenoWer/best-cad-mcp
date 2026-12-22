@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 
 import pytest
 
-from scripts.benchmark_dimension_binding import _compare, fixture
+from scripts.benchmark_dimension_binding import _compare, drawing_fixture, fixture
 from src.cad_database import CADDatabase
 from src.cad_understanding import dimension_binding as binding
 
@@ -190,3 +191,167 @@ def test_benchmark_rejects_identical_winner_with_different_lower_rank_evidence(t
         (folder / "ambiguous.result").write_text(json.dumps(response), encoding="utf-8")
     with pytest.raises(RuntimeError, match="complete ToolResults differ"):
         _compare(tmp_path, "ambiguous", 1)
+
+
+def test_single_dimension_benchmark_keeps_the_complete_response_and_handle(tmp_path):
+    rows = fixture("native", 16, 3)
+    handle = rows[-1]["handle"]
+    db = _seed(tmp_path, rows)
+    response = binding.bind_dimension_to_geometry(handle, db)
+    assert response["ok"]
+    (tmp_path / "drawing.json").write_text(json.dumps(rows), encoding="utf8")
+    for label in ("baseline", "current"):
+        folder = tmp_path / label
+        folder.mkdir()
+        (folder / "drawing.json").write_text('{"median_ms": 1}', encoding="utf8")
+        (folder / "drawing.result").write_text(json.dumps(response), encoding="utf8")
+    metrics = _compare(tmp_path, "drawing", 3, handle)
+    assert metrics["status_counts"] == {"bound": 1}
+    assert metrics["target_handle"] == response["data"]["binding"]["best_target"]["handle"]
+    with pytest.raises(RuntimeError, match="requested annotation"):
+        _compare(tmp_path, "drawing", 3, rows[-2]["handle"])
+    # Even an identical binding cannot excuse a different top-level warning.
+    response["warnings"] = ["unexpected"]
+    (tmp_path / "current/drawing.result").write_text(json.dumps(response), encoding="utf8")
+    with pytest.raises(RuntimeError, match="complete ToolResults differ"):
+        _compare(tmp_path, "drawing", 3, handle)
+
+
+def test_raw_drawing_benchmark_preserves_geometry_and_rejects_incomplete_exports(tmp_path):
+    from src.cad_understanding.ir_builder import build_drawing_ir
+
+    db = _seed(tmp_path, fixture("native", 16, 3))
+    with db._conn() as conn:
+        db._write_scan_state(conn, {"complete": True, "scan_id": "original"})
+    ir = build_drawing_ir(database=db, include_raw=True)
+    rows = drawing_fixture(ir)
+    assert len(rows) == 19
+    assert all("semantic_tags" not in item and "flags" not in item for item in rows)
+    second = tmp_path / "replay"
+    second.mkdir()
+    assert binding.bind_all_dimensions(_seed(second, rows)) == binding.bind_all_dimensions(db)
+    for options in ({"include_raw": False}, {"entity_limit": 10}, {"handles": ["1", "11"]}):
+        with pytest.raises(ValueError, match="complete unfiltered"):
+            drawing_fixture(build_drawing_ir(database=db, **{"include_raw": True, **options}))
+    ir["quality"]["coverage"]["scan"]["stale"] = True
+    with pytest.raises(ValueError, match="complete unfiltered"):
+        drawing_fixture(ir)
+    ir["quality"]["coverage"]["scan"]["stale"] = False
+    ir["sections"]["entities"]["items"][0]["handle"] = "a"
+    with pytest.raises(ValueError, match="duplicate"):
+        drawing_fixture(ir)
+
+
+def _rank_all(dimension, circles, lines, tolerance):
+    """Reference selection with every full candidate built before stable sorting."""
+    kind = dimension["dimension_type"]
+    if kind in {"radial", "diametric"}:
+        pool, evaluate = circles, binding._candidate_for_circle
+    elif kind in {"linear", "aligned", "unknown"}:
+        pool, evaluate = lines, binding._candidate_for_line
+    else:
+        return [], 0
+    associated = sorted(set(dimension["associated_handles"]) & pool.keys())
+    candidates = [evaluate(dimension, pool[handle], tolerance, bool(associated)) for handle in associated or pool]
+    return sorted(candidates, key=lambda candidate: candidate["score"], reverse=True)[:10], len(candidates)
+
+
+def _varied_rows(seed):
+    rng = random.Random(seed)
+
+    def point():
+        return [rng.uniform(-70, 70), rng.uniform(-70, 70), 0]
+
+    rows = []
+    for i in range(50):
+        radius = rng.choice([0.01, 1.0, 2.5, 4.0, rng.uniform(0.1, 25)])
+        center = point()
+        # Include inconsistent annotation boxes as well as separate, remote clusters.
+        x, y, _ = point() if i % 7 else [1e5, -1e5, 0]
+        rows.append(
+            {
+                "handle": f"C{i:X}",
+                "type": "AcDbArc" if i % 3 else "AcDbCircle",
+                "geometry": {"center": center, "radius": radius},
+                "bbox": [x - 1, y - 1, x + 1, y + 1],
+            }
+        )
+        rows.append(
+            {
+                "handle": f"L{i:X}",
+                "type": "AcDbLine",
+                "geometry": {"start": point(), "end": point()} if i % 4 else {"length": radius},
+            }
+        )
+    for i in range(30):
+        kind = rng.choice(("Radial", "Diametric", "Aligned", "Rotated", "Angular"))
+        geometry = {"linear_scale_factor": rng.choice([0.25, 1, 2, 5])}
+        if i % 3:
+            geometry["measurement"] = rng.uniform(1, 40)
+        if i % 4:
+            geometry["text_override"] = rng.choice(("R20", "4×%%c10", "<>", "7.0"))
+        for field in ("center", "chord_point", "extension_line_1_point", "extension_line_2_point"):
+            if rng.choice((True, False)):
+                geometry[field] = point()
+        if i % 5 == 0:
+            geometry["associated_handles"] = rng.choice([["missing"], ["C2", "C2", "L1", "C4"]])
+        row = {"handle": f"D{i:X}", "type": f"AcDb{kind}Dimension", "geometry": geometry}
+        if i % 2:
+            x, y, _ = point()
+            row["bbox"] = [x - 2, y - 2, x + 2, y + 2]
+        rows.append(row)
+    rng.shuffle(rows)
+    return rows
+
+
+@pytest.mark.parametrize("seed,detail", [(0, "full"), (9823, "summary"), (70319, "none")])
+def test_shortlist_matches_complete_ordered_response_on_mixed_targets(tmp_path, monkeypatch, seed, detail):
+    db = _seed(tmp_path, _varied_rows(seed), topology_detail=detail)
+    for tolerance in (0, 1e-3, 25.0):
+        actual = binding.bind_all_dimensions(db, tolerance)
+        with monkeypatch.context() as changes:
+            changes.setattr(binding, "_rank_candidates", _rank_all)
+            reference = binding.bind_all_dimensions(db, tolerance)
+        assert _digest(actual) == _digest(reference)
+
+
+def test_later_subdecimal_advantage_cannot_break_a_rounded_tie(tmp_path):
+    rows = fixture("ambiguous", 13, 1)
+    rows[-1]["bbox"] = [-1, -1, 1, 1]
+    for row in rows[:-1]:
+        # B would outrank 1 through A on a raw score. C wins after rounding.
+        x = {"B": 30.0, "C": 29.96, "D": 30.04}.get(row["handle"], 30.01)
+        row["geometry"]["center"] = [x, 0, 0]
+        row["bbox"] = [x - 5, -5, x + 5, 5]
+    db = _seed(tmp_path, rows)
+    item = binding.bind_all_dimensions(db)["data"]["bindings"][0]
+    assert item["evidence"]["candidate_count"] == 13
+    assert [c["handle"] for c in item["candidate_targets"]] == ["C", *list("123456789")]
+    assert [c["score"] for c in item["candidate_targets"]] == [0.7876] + [0.7875] * 9
+
+
+@pytest.mark.parametrize("case", ["native", "unassociated", "stale", "ambiguous", "ties", "saturated"])
+def test_only_visible_candidates_materialize_evidence(tmp_path, monkeypatch, case):
+    rows = fixture("unassociated" if case == "saturated" else case, 48, 4)
+    if case == "saturated":
+        for row in rows[:48]:
+            row["geometry"]["center"] = [0, 0, 0]
+            row["bbox"] = [-5, -5, 5, 5]
+    db = _seed(tmp_path, rows)
+    materialized = []
+    full = binding._candidate_for_circle
+
+    def tracked(dimension, target, tolerance, associated):
+        materialized.append((dimension["dimension_handle"], target.handle))
+        return full(dimension, target, tolerance, associated)
+
+    monkeypatch.setattr(binding, "_candidate_for_circle", tracked)
+    items = binding.bind_all_dimensions(db)["data"]["bindings"]
+    count = {"native": 1, "ties": 16}.get(case, 48)
+    assert len(items) == 4 and all(row["evidence"]["candidate_count"] == count for row in items)
+    returned = [(row["dimension_handle"], c["handle"]) for row in items for c in row["candidate_targets"]]
+    assert len(returned) == 4 * min(10, count)
+    assert sorted(materialized) == sorted(returned)
+    if case == "saturated":
+        assert [c["score"] for c in items[0]["candidate_targets"]] == [1.0] * 10
+        assert [c["handle"] for c in items[0]["candidate_targets"]] == sorted(row["handle"] for row in rows[:48])[:10]

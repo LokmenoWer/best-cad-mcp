@@ -253,7 +253,7 @@ def test_modern_protocol_runs_over_real_stdio(tmp_path):
 
     assert protocol == "2026-07-28"
     # Keep the protocol fixture aligned with the documented lean profile.
-    assert len(tools.tools) == 122
+    assert len(tools.tools) == 125
     assert "import_dxf" in {tool.name for tool in tools.tools}
     assert resources.resources
     assert prompts.prompts
@@ -314,3 +314,37 @@ def test_wire_result_keys_and_published_schemas_are_stable(mode):
     assert "plan_operation" in command.structured_content
     assert not result.is_error and result.structured_content["result"]["data"]["step_count"] == 2
     assert failed.is_error and failed.structured_content["result"]["ok"] is False
+
+
+def test_write_permissions_and_destructive_switches_require_json_booleans():
+    """Validate the SDK wire types before a handler can change the DWG or cached state."""
+    from contextlib import ExitStack
+
+    changes = [
+        (server.drawing_tools, "close_drawing", {}, ["save"]),
+        (server.file_tools, "import_dxf", {"filepath": "test.dxf"}, ["allow_modify"]),
+        (server.query_tools, "scan_all_entities", {}, ["clear_db", "clear_annotations", "clear_understanding"]),
+        (
+            server.understanding_plan,
+            "execute_cad_plan",
+            {"plan": {"steps": []}},
+            ["allow_modify", "transactional", "rollback_on_error", "rollback_on_high_severity_validation",
+             "validate_after_each_step", "validate_after_plan", "rescan_after_plan", "export_view_after_plan"],
+        ),
+    ]
+
+    async def exercise():
+        async with Client(server.mcp, mode="2026-07-28") as client:
+            with ExitStack() as stack:
+                for module, name, args, keys in changes:
+                    handler = stack.enter_context(patch.object(module, name, return_value={"success": True}))
+                    for key in keys:
+                        for value in (1, 0, "true", "off", "yes", "on"):
+                            result = await client.call_tool(name, {**args, key: value})
+                            assert result.is_error, (name, key, value)
+                    handler.assert_not_called()
+                    for value in (True, False):
+                        await client.call_tool(name, {**args, keys[0]: value})
+                    assert handler.call_count == 2, name
+
+    asyncio.run(exercise())

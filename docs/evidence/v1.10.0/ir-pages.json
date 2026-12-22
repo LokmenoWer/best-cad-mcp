@@ -10,7 +10,7 @@
         "entities"
       ],
       "result_bytes": 8501,
-      "read_ms": 119.35
+      "read_ms": 90.99
     },
     {
       "cache_topology": "full",
@@ -22,7 +22,7 @@
         "entities"
       ],
       "result_bytes": 8316,
-      "read_ms": 46.63
+      "read_ms": 26.25
     }
   ],
   "bindings": {
@@ -42,6 +42,6 @@
       "7",
       "8"
     ],
-    "binding_ms": 55.81
+    "binding_ms": 8.01
   }
 }

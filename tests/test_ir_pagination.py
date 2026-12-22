@@ -88,6 +88,45 @@ def test_entity_filters_and_pages_are_deterministic(drawing):
         assert build_drawing_ir(database=drawing, sections=["entities"], **query)["sections"]["entities"]["total"] == 0
 
 
+@pytest.mark.parametrize("handles", [[], ["001"], ["001", "003", "005"]])
+def test_topology_only_reports_matches_without_claiming_an_entity_index(drawing, handles):
+    ir = build_drawing_ir(database=drawing, sections=["topology"], handles=handles, entity_limit=1)
+    page = ir["sections"]["topology"]["pages"]["summary_entities"]
+    assert page["total"] == len(handles) and page["count"] == min(1, len(handles))
+    assert ir["quality"]["coverage"]["entities"] == {
+        "total": 101,
+        "matched": len(handles),
+        "included_in_ir": 0,
+        "truncated": False,
+    }
+    assert not any(i["issue_type"] == "entity_index_truncated" for i in ir["quality"]["issues"])
+    assert any(w.startswith("Topology summary page truncated") for w in ir["manifest"]["warnings"]) == page["truncated"]
+
+
+def test_hex_handle_filters_keep_stored_spelling_and_offline_ids_across_pages(drawing):
+    for handle in ("abc", "Local-1", "LOCAL-1"):
+        assert drawing.upsert_entity(handle, "Line", "AcDbLine", layer="B", geometry={"start": [0, 0], "end": [1, 2]})
+    query = dict(
+        database=drawing,
+        sections=["entities", "topology"],
+        layer="B",
+        entity_limit=2,
+        topology_limit=20,
+        handles=[" 00a ", "00a", "AbC", "Local-1", "00b"],
+    )
+    first = build_drawing_ir(**query)
+    assert first["sections"]["entities"]["next_offset"] == 2
+    second = build_drawing_ir(**query, entity_offset=first["sections"]["entities"]["next_offset"])
+    expected = ["00A", "Local-1", "abc"]
+    assert [e["handle"] for ir in (first, second) for e in ir["sections"]["entities"]["items"]] == expected
+    assert [e["handle"] for ir in (first, second) for e in ir["sections"]["topology"]["summary"]] == expected
+    for ir in (first, second):
+        coverage = ir["quality"]["coverage"]["entities"]
+        assert coverage["matched"] == 3 and coverage["included_in_ir"] == ir["sections"]["entities"]["count"]
+        for key in ("primitives", "relations"):
+            assert {item["entity_handle"] for item in ir["sections"]["topology"][key]} == set(expected)
+
+
 @pytest.mark.parametrize(
     ("kind", "offset_arg", "total"), [("primitives", "primitive_offset", 9), ("relations", "relation_offset", 6)]
 )
@@ -132,6 +171,67 @@ def test_export_receipt_and_atomic_failure(drawing, tmp_path):
     assert not list(tmp_path.glob("*.tmp"))
     with pytest.raises(ValueError, match="json"):
         export_drawing_ir(str(tmp_path / "work.dwg"), database=drawing)
+
+
+def test_file_exports_follow_filtered_offsets_in_one_complete_scan(drawing, tmp_path):
+    with drawing._conn() as conn:
+        drawing._write_scan_state(conn, {"complete": True, "scan_id": "A"})
+    offset, actual = 0, []
+    while offset is not None:
+        path = tmp_path / f"{offset}.json"
+        receipt = export_drawing_ir(
+            str(path), database=drawing, sections=["entities"], layer="B",
+            entity_limit=21, entity_offset=offset, expected_scan_id="A",
+        )
+        page = receipt["pages"]["entities"]
+        content = json.loads(path.read_bytes())["sections"]["entities"]
+        assert page["offset"] == offset and page["total"] == 50
+        assert page["count"] == len(content["items"]) and "items" not in page
+        assert receipt["scan"]["scan_id"] == "A" and content["next_offset"] == page["next_offset"]
+        actual.extend(x["handle"] for x in content["items"])
+        offset = page["next_offset"]
+        assert len(actual) <= 50
+    assert actual == [f"{i:03X}" for i in range(2, 101, 2)]
+    assert {p.name for p in tmp_path.glob("*.json")} == {"0.json", "21.json", "42.json"}
+
+
+def test_export_can_bound_topology_independently_of_entities(drawing, tmp_path):
+    path = tmp_path / "topology.json"
+    receipt = export_drawing_ir(
+        str(path), database=drawing, sections=["topology"], entity_limit=4, entity_offset=1,
+        topology_limit=7, primitive_offset=10, relation_offset=200,
+    )
+    topology = json.loads(path.read_bytes())["sections"]["topology"]
+    assert receipt["pages"] == topology["pages"]
+    assert {k: v["next_offset"] for k, v in receipt["pages"].items()} == {
+        "summary_entities": 5, "primitives": 17, "relations": None,
+    }
+    assert len(topology["relations"]) == 2 and len(topology["primitives"]) == 7
+
+
+@pytest.mark.parametrize("state", [
+    {}, {"complete": False, "scan_id": "A"}, {"complete": True, "scan_id": "A", "stale": True},
+    {"complete": True, "scan_id": "B"},
+])
+def test_changed_scan_does_not_replace_existing_export(drawing, tmp_path, state):
+    with drawing._conn() as conn:
+        drawing._write_scan_state(conn, state)
+    path = tmp_path / "prior.json"
+    path.write_bytes(b"existing")
+    with pytest.raises(ValueError, match="expected scan"):
+        export_drawing_ir(str(path), database=drawing, expected_scan_id="A", entity_offset=25)
+    assert path.read_bytes() == b"existing" and not list(tmp_path.glob("*.tmp"))
+
+
+@pytest.mark.parametrize("options", [
+    {"entity_offset": -1}, {"topology_limit": 100001}, {"primitive_offset": -2}, {"relation_offset": -1},
+    {"expected_scan_id": " "}, {"expected_scan_id": "A", "rescan": True},
+])
+def test_invalid_export_paging_does_not_write_output(drawing, tmp_path, options):
+    path = tmp_path / "invalid.json"
+    with pytest.raises(ValueError):
+        export_drawing_ir(str(path), database=drawing, **options)
+    assert not path.exists()
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@
 from typing import Optional, List, Dict, Any
 from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
-from src.cad_database import get_database
+from src.cad_database import document_identity, get_database
 from src.cad_utils import format_error, format_success
 from src.document_scope import document_scope, scan_published as _scan_published
 from src.operation_result import OperationText
@@ -14,21 +14,19 @@ db = get_database()
 
 def _sync_db_active_drawing(*, expected_drawing_id: Optional[str] = None) -> None:
     info = ctrl.get_document_info()
-    if not isinstance(info, dict) or not (info.get("name") or info.get("full_name")) or info.get("success") is False or info.get("error"):
-        raise RuntimeError((info.get("message") or info.get("error") if isinstance(info, dict) else None)
-                           or "No active document identity.")
-    name, path = info.get("name") or "active", info.get("full_name") or ""
+    name, path = document_identity(info)
+    live_id = None if path else info.get("unsaved_drawing_id")
     if expected_drawing_id is not None:
         from src.cad_database import make_drawing_id
         from src.document_scope import DocumentChangedError
 
         # Check before activation so a rejected retry still sees the original scan.
-        if expected_drawing_id != make_drawing_id(name, path):
+        if expected_drawing_id != (live_id or make_drawing_id(name, path)):
             raise DocumentChangedError(
                 "Active drawing differs from the scan used for existing handles. "
                 "Reactivate the original drawing or rescan and review the intended targets."
             )
-    db.activate_drawing(name=name, path=path)
+    db.configure_context(drawing_name=name, drawing_path=path, drawing_id=expected_drawing_id or live_id)
 
 
 def _scan_entity_record(ent: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -119,9 +117,11 @@ def _read_scan_page(
         seen.add(handle)
         records.append(record)
     if handles is not None and set(handles) != seen:
-        raise ValueError("Some requested handles could not be resolved in model space.")
+        details = f" {result['warning']}" if result.get("warning") else ""
+        raise ValueError(f"Some requested handles could not be resolved in model space.{details}")
     if require_complete and (mode != "replace" or offset or total != len(records) or result.get("truncated")):
-        raise ValueError("Plan validation requires all model space entities. No partial snapshot was published.")
+        details = f" {result['warning']}" if result.get("warning") else ""
+        raise ValueError(f"Plan validation requires all model space entities. No partial snapshot was published.{details}")
     options.update(derive_topology=derive_topology, topology_detail=topology_detail)
     page = ScanPage(total, offset, len(entities), len(records), options, mode, scan_id)
     receipt = {}
@@ -171,6 +171,8 @@ def scan_all_entities(clear_db: bool = True, max_entities: int = 5000,
             lines.append("Partial scan. Complete a replacement scan before whole-drawing validation.")
     if errors:
         lines.append(f"Skipped {errors} entities that returned scan errors.")
+    if result.get("warning"):
+        lines.append(f"Scan warning: {result['warning']}")
     if not derive_topology:
         lines.append("Topology derivation skipped for fast large-drawing scans.")
     elif (topology_detail or "").lower() == "summary":
@@ -189,7 +191,8 @@ def scan_all_entities(clear_db: bool = True, max_entities: int = 5000,
         lines.append(f"  {t}: {c}")
     if len(type_stats) > 20:
         lines.append(f"  ... 及其他 {len(type_stats)-20} 种")
-    return OperationText("\n".join(lines), scan=state)
+    return OperationText("\n".join(lines), scan=state,
+                         **({"warning": result["warning"]} if result.get("warning") else {}))
 
 
 def scan_entities_in_area(x_min: float, y_min: float,
@@ -201,13 +204,34 @@ def scan_entities_in_area(x_min: float, y_min: float,
         x_max, y_max: 区域右上角坐标
     """
     result = ctrl.scan_entities_in_area(x_min, y_min, x_max, y_max)
+    if result.get("success") is False:
+        return _controller_message(result)
     entities = result.get("entities", [])
     lines = [f"在区域 [{x_min},{y_min}] → [{x_max},{y_max}] 中找到 {len(entities)} 个实体:"]
     for i, e in enumerate(entities[:30]):
         lines.append(f"  [{i}] {e['type']:<25s} Handle:{e['handle']} Layer:{e['layer']}")
     if len(entities) > 30:
         lines.append(f"  ... 及其他 {len(entities)-30} 个")
-    return "\n".join(lines)
+    fields = {"handles": [e["handle"] for e in entities[:30]], "count": len(entities)}
+    if result.get("warning"):
+        fields["warning"] = result["warning"]
+        lines.append(f"  warning: {result['warning']}")
+    return OperationText("\n".join(lines), **fields)
+
+
+def _selection_receipt(result: dict, label: str, limit: Optional[int] = 20) -> str:
+    """Expose the actual named set and distinguish a preview from its total count."""
+    if result.get("success") is not True:
+        return _controller_message(result)
+    handles = result.get("handles", [])[:limit]
+    count = result["count"]
+    if result.get("selected", True):
+        message = f"{label}选中 {count} 个实体"
+    else:
+        message = f"全图共 {count} 个实体，已返回 {len(handles)} 个句柄样本，未创建全局选择集"
+    return format_success(message, ss_name=result.get("name"), count=count, handles=handles,
+                          selected=result.get("selected", True), truncated=bool(result.get("truncated") or count > len(handles)),
+                          **({"warning": result["warning"]} if result.get("warning") else {}))
 
 
 def select_by_window(x1: float, y1: float, x2: float, y2: float) -> str:
@@ -218,8 +242,7 @@ def select_by_window(x1: float, y1: float, x2: float, y2: float) -> str:
         x2, y2: 窗口对角点
     """
     r = ctrl.select_by_window([x1, y1, 0], [x2, y2, 0])
-    return format_success(f"已选择 {r['count']} 个实体（窗口模式）",
-                          handles=r.get("handles", [])[:20])
+    return _selection_receipt(r, "窗口")
 
 
 def select_by_crossing(x1: float, y1: float, x2: float, y2: float) -> str:
@@ -230,23 +253,12 @@ def select_by_crossing(x1: float, y1: float, x2: float, y2: float) -> str:
         x2, y2: 选择框对角点
     """
     r = ctrl.select_by_crossing([x1, y1, 0], [x2, y2, 0])
-    return format_success(f"已选择 {r['count']} 个实体（交叉模式）",
-                          handles=r.get("handles", [])[:20])
+    return _selection_receipt(r, "交叉窗口")
 
 
 def select_all() -> str:
     """选择当前图纸中的所有实体。"""
-    r = ctrl.select_all()
-    handles = r.get("handles", [])[:20]
-    if not r.get("selected", True):
-        return format_success(
-            f"全图实体较多，已返回 {len(handles)} 个句柄样本（共 {r['count']} 个实体，未创建全局选择集）",
-            handles=handles,
-            truncated=r.get("truncated", False),
-        )
-    return format_success(f"已选择全部 {r['count']} 个实体",
-                          handles=handles,
-                          truncated=r.get("truncated", False))
+    return _selection_receipt(ctrl.select_all(), "全图")
 
 
 def get_current_selection(max_entities: int = 20,
@@ -274,11 +286,12 @@ def highlight_entity(handle: str, color: int = 1) -> str:
         color:  高亮颜色 (1=红 2=黄 3=绿 4=青 5=蓝 6=洋红)
     """
     r = ctrl.highlight_entity(handle, color)
+    restore = {"original": r["original_color"]} if "original_color" in r else {}
+    if r.get("original_rgb"):
+        restore.update(original_rgb=r["original_rgb"], restore_with="set_entity_truecolor")
     if r["success"]:
-        return format_success(f"已高亮实体 {handle}",
-                              color=color,
-                              original=r.get("original_color", "?"))
-    return f"高亮失败: {r['message']}"
+        return format_success(f"已高亮实体 {handle}", color=color, **restore)
+    return format_error(f"高亮失败: {r['message']}" + (f" {restore}" if restore else ""))
 
 
 def highlight_entities(handles: List[str], color: int = 1) -> str:
@@ -289,7 +302,16 @@ def highlight_entities(handles: List[str], color: int = 1) -> str:
         color:   高亮颜色索引 (1-6)
     """
     r = ctrl.highlight_entities(handles, color)
-    return _controller_message(r)
+    return _highlight_receipt(r)
+
+
+def _highlight_receipt(result: dict) -> str:
+    restore = {"original_colors": result.get("original_colors", {})}
+    if result.get("original_rgb"):
+        restore.update(original_rgb=result["original_rgb"], restore_rgb_with="set_entity_truecolor")
+    if not result.get("success"):
+        return format_error(f"{result.get('message', 'Highlight failed.')} {restore}")
+    return format_success(result["message"], **restore)
 
 
 def reset_entity_color(handle: str, original_color: int = 256) -> str:
@@ -303,6 +325,7 @@ def reset_entity_color(handle: str, original_color: int = 256) -> str:
     return _controller_message(r)
 
 
+@document_scope()
 def highlight_query_results(sql_query: str, color: int = 1) -> str:
     """执行数据库查询并用结果高亮对应实体。
 
@@ -314,21 +337,26 @@ def highlight_query_results(sql_query: str, color: int = 1) -> str:
         color:     高亮颜色 (1-6)
     """
     try:
+        _sync_db_active_drawing(expected_drawing_id=db.get_context().drawing_id)
+        if db.get_scan_state().get("stale"):
+            return format_error("The drawing changed since the scan. Rescan before highlighting query results.")
         result = db.execute(sql_query, read_only=True)
         rows = result.get("rows", [])
-        if not rows:
-            return "查询未返回任何结果"
+        if result.get("truncated"):
+            return format_error("Query results were truncated. Narrow the query before highlighting.")
         if "handle" not in result.get("columns", []):
-            return "查询结果中未找到handle列"
+            return format_error("查询结果中未找到 handle 列。")
+        if not rows:
+            return format_success("查询未返回任何结果，未修改图纸。")
 
-        handles = [row["handle"] for row in rows if row.get("handle")]
-        if not handles:
-            return "结果中没有有效的handle值"
+        handles = [row.get("handle") for row in rows]
+        if any(not isinstance(h, str) or not h.strip() for h in handles):
+            return format_error("查询结果包含无效的 handle，未修改图纸。")
 
         r = ctrl.highlight_entities(handles, color)
-        return f"✓ 查询返回 {len(rows)} 行，已高亮 {len(handles)} 个实体\n{r['message']}"
+        return _highlight_receipt(r)
     except Exception as e:
-        return f"查询并高亮失败: {e}"
+        return format_error(f"查询并高亮失败: {e}")
 
 
 def get_effective_entities(expand_blocks: bool = False,

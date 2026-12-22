@@ -3,7 +3,13 @@
     "same_handle_count": 11,
     "binding_reuse_blocked": true,
     "compiled_plan_blocked": true,
+    "no_receipt_in_wrong_drawing": true,
+    "target_display_rejected_in_copy": {
+      "compiled": 1,
+      "handwritten": 2
+    },
     "stale_cache_handwritten_attempts_blocked": 2,
+    "document_read_between_attempts": true,
     "copy_bore_radius_mm": 20.0
   },
   "units": "mm",
@@ -44,6 +50,26 @@
   "expired_plan_refused": true,
   "normal_and_layer_checked": true,
   "edit_steps": 8,
+  "target_display": {
+    "handles": [
+      "88",
+      "89",
+      "8A",
+      "8B",
+      "8C",
+      "8D",
+      "8E",
+      "8F"
+    ],
+    "show_and_clear_accepted": true,
+    "unchanged_dbmod": 5
+  },
+  "compact_resize": {
+    "inline_json_bytes": 5203,
+    "reference_json_bytes": 83,
+    "identical_preview": true,
+    "stale_reference_refused": true
+  },
   "protection_probe": {
     "before_radius_mm": 20.0,
     "rejected_radius_mm": 22.0,
@@ -76,7 +102,7 @@
     8,
     11
   ],
-  "native_max_error_mm": 6.442698925439297e-11,
+  "native_max_error_mm": 0.0,
   "validation_passed": true,
   "issue_count": 1,
   "issues": [
@@ -88,47 +114,47 @@
   "timeline": [
     {
       "tool": "check_runtime_environment",
-      "ms": 214.8,
+      "ms": 586.6,
       "is_error": false
     },
     {
       "tool": "list_open_documents",
-      "ms": 14.5,
+      "ms": 5.7,
       "is_error": false
     },
     {
       "tool": "create_new_drawing",
-      "ms": 1271.6,
+      "ms": 1737.6,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 358.7,
+      "ms": 179.6,
       "is_error": false
     },
     {
       "tool": "get_active_space_info",
-      "ms": 26.2,
+      "ms": 28.7,
       "is_error": false
     },
     {
       "tool": "save_drawing",
-      "ms": 190.4,
+      "ms": 195.9,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 304.8,
+      "ms": 270.8,
       "is_error": false
     },
     {
       "tool": "scan_all_entities",
-      "ms": 200.2,
+      "ms": 249.2,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 10.3,
+      "ms": 9.4,
       "is_error": false
     },
     {
@@ -138,332 +164,419 @@
     },
     {
       "tool": "dry_run_cad_plan",
-      "ms": 3.3,
+      "ms": 4.2,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 176.3,
+      "ms": 175.1,
       "is_error": false
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 3308.0,
+      "ms": 3697.0,
       "is_error": false
     },
     {
       "tool": "get_cad_plan_run",
-      "ms": 7.9,
+      "ms": 10.7,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 8.1,
+      "ms": 7.2,
       "is_error": false
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 164.3,
-      "is_error": true
+      "ms": 236.5,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "get_document_info",
-      "ms": 174.7,
+      "ms": 197.7,
       "is_error": false
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 211.2,
-      "is_error": true
+      "ms": 252.2,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "get_document_info",
-      "ms": 162.7,
+      "ms": 204.5,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 10.0,
+      "ms": 9.7,
       "is_error": false
     },
     {
-      "tool": "validate_cad_plan",
-      "ms": 2.6,
+      "tool": "compile_cad_workflow",
+      "ms": 16.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 183.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.6,
       "is_error": false
     },
     {
       "tool": "dry_run_cad_plan",
-      "ms": 2.4,
+      "ms": 701.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.6,
+      "is_error": false
+    },
+    {
+      "tool": "dry_run_cad_plan",
+      "ms": 300.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 13.5,
+      "is_error": false
+    },
+    {
+      "tool": "validate_cad_plan",
+      "ms": 6.6,
+      "is_error": false
+    },
+    {
+      "tool": "validate_cad_plan",
+      "ms": 1.2,
+      "is_error": false
+    },
+    {
+      "tool": "dry_run_cad_plan",
+      "ms": 1.8,
+      "is_error": false
+    },
+    {
+      "tool": "dry_run_cad_plan",
+      "ms": 6.8,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 171.6,
+      "ms": 181.9,
       "is_error": false
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 2858.2,
+      "ms": 2916.4,
       "is_error": false
     },
     {
       "tool": "get_cad_plan_run",
-      "ms": 7.1,
-      "is_error": false
-    },
-    {
-      "tool": "validate_cad_plan",
-      "ms": 0.8,
+      "ms": 5.7,
       "is_error": false
     },
     {
       "tool": "dry_run_cad_plan",
-      "ms": 0.8,
+      "ms": 4.6,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "validate_cad_plan",
+      "ms": 0.7,
+      "is_error": false
+    },
+    {
+      "tool": "dry_run_cad_plan",
+      "ms": 0.6,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 142.8,
+      "ms": 130.8,
       "is_error": false
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 1330.6,
-      "is_error": true
+      "ms": 933.2,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "get_entity_properties",
-      "ms": 120.1,
+      "ms": 642.2,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 84.9,
+      "ms": 161.2,
       "is_error": false
     },
     {
       "tool": "get_cad_plan_run",
-      "ms": 4.4,
+      "ms": 5.5,
       "is_error": false
     },
     {
       "tool": "scan_all_entities",
-      "ms": 561.6,
+      "ms": 348.5,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 4.5,
+      "ms": 4.2,
       "is_error": false
     },
     {
       "tool": "zoom_extents",
-      "ms": 38.7,
+      "ms": 80.8,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 113.2,
+      "ms": 195.7,
       "is_error": false
     },
     {
       "tool": "save_drawing",
-      "ms": 1525.4,
+      "ms": 1542.6,
       "is_error": false
     },
     {
       "tool": "close_drawing",
-      "ms": 611.3,
+      "ms": 544.7,
       "is_error": false
     },
     {
       "tool": "open_drawing",
-      "ms": 1970.0,
+      "ms": 1634.9,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 118.8,
+      "ms": 159.2,
       "is_error": false
     },
     {
       "tool": "scan_all_entities",
-      "ms": 263.6,
+      "ms": 281.4,
       "is_error": false
     },
     {
       "tool": "scan_all_entities",
-      "ms": 301.2,
+      "ms": 290.1,
       "is_error": false
     },
     {
       "tool": "scan_all_entities",
-      "ms": 263.0,
+      "ms": 270.3,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 6.7,
+      "ms": 4.4,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 6.9,
+      "ms": 5.7,
       "is_error": false
     },
     {
       "tool": "dry_run_cad_plan",
-      "ms": 1.4,
+      "ms": 1.8,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 116.0,
+      "ms": 143.8,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 102.7,
+      "ms": 137.7,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 88.3,
+      "ms": 140.8,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 103.8,
+      "ms": 132.5,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 96.0,
+      "ms": 145.6,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 91.9,
+      "ms": 147.5,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 95.9,
+      "ms": 144.3,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 113.8,
+      "ms": 129.9,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 124.3,
+      "ms": 130.7,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 93.5,
+      "ms": 125.4,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 76.0,
+      "ms": 131.4,
       "is_error": false
     },
     {
       "tool": "validate_geometry",
-      "ms": 132.6,
+      "ms": 158.7,
       "is_error": false
     },
     {
       "tool": "validate_cad_plan",
-      "ms": 0.9,
+      "ms": 0.6,
       "is_error": false
     },
     {
       "tool": "dry_run_cad_plan",
-      "ms": 0.8,
+      "ms": 0.5,
       "is_error": false
     },
     {
       "tool": "validate_cad_plan",
-      "ms": 1.6,
+      "ms": 1.1,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 95.4,
+      "ms": 152.8,
       "is_error": false
     },
     {
       "tool": "save_drawing",
-      "ms": 178.8,
+      "ms": 187.1,
       "is_error": false
     },
     {
       "tool": "get_document_info",
-      "ms": 202.1,
+      "ms": 198.0,
       "is_error": false
     },
     {
       "tool": "scan_all_entities",
-      "ms": 678.1,
+      "ms": 384.5,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 6.9,
+      "ms": 6.3,
       "is_error": false
     },
     {
       "tool": "compile_cad_workflow",
-      "ms": 6.5,
-      "is_error": true
+      "ms": 6.0,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "dry_run_cad_plan",
+      "ms": 146.5,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 177.9,
-      "is_error": true
+      "ms": 130.0,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_cad_plan_run",
+      "ms": 8.6,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "get_document_info",
-      "ms": 109.7,
+      "ms": 146.1,
       "is_error": false
     },
     {
       "tool": "activate_workspace_drawing",
-      "ms": 15.1,
+      "ms": 17.2,
       "is_error": false
     },
     {
-      "tool": "execute_cad_plan",
-      "ms": 97.2,
-      "is_error": true
+      "tool": "dry_run_cad_plan",
+      "ms": 122.0,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "execute_cad_plan",
-      "ms": 128.4,
-      "is_error": true
+      "ms": 124.5,
+      "is_error": true,
+      "expected_error": true
     },
     {
       "tool": "get_document_info",
-      "ms": 257.8,
+      "ms": 135.3,
+      "is_error": false
+    },
+    {
+      "tool": "dry_run_cad_plan",
+      "ms": 137.0,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "execute_cad_plan",
+      "ms": 131.1,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 132.0,
       "is_error": false
     },
     {
       "tool": "get_entity_properties",
-      "ms": 83.5,
+      "ms": 117.4,
       "is_error": false
     },
     {
       "tool": "list_open_documents",
-      "ms": 22.5,
+      "ms": 31.4,
       "is_error": false
     },
     {
       "tool": "close_drawing",
-      "ms": 639.3,
+      "ms": 547.8,
       "is_error": false
     }
   ],

@@ -2,10 +2,12 @@
 from typing import Optional, List, Dict, Any
 import json
 from src.operation_result import controller_message as _controller_message
-from src.cad_controller import get_controller
+from src.cad_controller import CADController as _CADController, get_controller
+from src.cad_tools.query_tools import _selection_receipt
 from src.cad_database import get_database
+from src.xdata import normalize_pairs as _normalize_xdata_pairs
 from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
-from src.cad_utils import format_success
+from src.cad_utils import created_handle as _created_handle, format_error as _format_error, format_success
 
 ctrl = get_controller()
 db = get_database()
@@ -68,53 +70,13 @@ def get_xdata(handle: str, app_name: str = "") -> str:
     return json.dumps(r, indent=2, ensure_ascii=False, default=str)
 
 
-def _normalize_xdata_pairs(app_name: str,
-                           data_pairs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    if not isinstance(app_name, str) or not app_name.strip():
-        raise ValueError("app_name is required for XData")
-    if not isinstance(data_pairs, list):
-        raise ValueError("data_pairs must be a list")
-
-    supported_codes = {1000, 1002, 1003, 1005, 1040, 1041, 1042, 1070, 1071}
-    float_codes = {1040, 1041, 1042}
-    int_codes = {1070, 1071}
-    normalized: List[Dict[str, Any]] = []
-
-    for index, pair in enumerate(data_pairs):
-        if not isinstance(pair, dict) or "code" not in pair or "value" not in pair:
-            raise ValueError(f"data_pairs[{index}] must contain code and value")
-        try:
-            code = int(pair["code"])
-        except (TypeError, ValueError):
-            raise ValueError(f"data_pairs[{index}].code must be an integer")
-        if code == 1001:
-            raise ValueError("Do not include DXF code 1001; app_name is added automatically")
-        if code not in supported_codes:
-            raise ValueError(f"Unsupported XData DXF code: {code}")
-
-        value = pair["value"]
-        if isinstance(value, (dict, list, tuple)):
-            raise ValueError(f"data_pairs[{index}].value must be scalar")
-        if code in float_codes:
-            value = float(value)
-        elif code in int_codes:
-            if isinstance(value, bool):
-                raise ValueError(f"data_pairs[{index}].value must be an integer")
-            value = int(value)
-        else:
-            value = str(value)
-        normalized.append({"code": code, "value": value})
-
-    return normalized
-
-
 def set_xdata(handle: str, app_name: str,
                data_pairs: List[Dict[str, Any]]) -> str:
     """为实体设置扩展数据 (XData)。
 
     扩展数据由 DXF 组码和数据值对组成。
     常用组码:
-      1000: ASCII字符串 (最长255字符)
+      1000: 字符串 (最多255字符，实际编码长度限制由 AutoCAD 校验)
       1001: 注册应用名称
       1040: 实数 (double)
       1070: 16位整数
@@ -124,13 +86,14 @@ def set_xdata(handle: str, app_name: str,
 
     Args:
         handle:     实体句柄
-        app_name:   注册应用名称（必须先在RegisteredApplications中注册）
+        app_name:   注册应用名称（自动注册或复用已有名称）
         data_pairs: 数据对列表，每项包含 code (int) 和 value
     """
-    normalized_pairs = _normalize_xdata_pairs(app_name, data_pairs)
-    # Ensure app_name is registered
-    ctrl.create_registered_application(app_name)
-    # First pair must be 1001 with the app name
+    try:
+        normalized_pairs = _normalize_xdata_pairs(app_name, data_pairs)
+    except (ValueError, OverflowError) as exc:
+        return _format_error(f"设置XData失败: {exc}")
+    # Register only after the controller verifies the target in its document scope.
     full_pairs = [{"code": 1001, "value": app_name}] + normalized_pairs
     r = ctrl.set_xdata(handle, full_pairs)
     return _controller_message(r)
@@ -165,11 +128,13 @@ def create_ucs(origin_x: float, origin_y: float, origin_z: float,
 def get_all_ucs() -> str:
     """列出所有命名 UCS。"""
     ucss = ctrl.get_all_ucs()
+    if isinstance(ucss, dict):
+        return _controller_message(ucss)
     if not ucss:
         return "无命名 UCS"
     lines = [f"共 {len(ucss)} 个 UCS:"]
     for i, u in enumerate(ucss):
-        lines.append(f"  [{i}] {u['name']:<20s} 原点:{u['origin']}")
+        lines.append(f"  [{i}] {u['name']:<20s} 原点:{u['origin']} X:{u['x_vector']} Y:{u['y_vector']}")
     return "\n".join(lines)
 
 
@@ -218,7 +183,6 @@ def get_named_views() -> str:
     views = ctrl.get_named_views()
     if not views:
         return "无命名视图"
-    import json
     return json.dumps(views, indent=2, ensure_ascii=False)
 
 
@@ -252,18 +216,16 @@ def add_viewport(center_x: float, center_y: float, width: float,
         return error
     try:
         vp = ctrl.add_pviewport(center_x, center_y, width, height)
-        try:
-            vp.Display(True)
-        except Exception:
-            pass
-        try:
-            vp.ViewportOn = True
-        except Exception:
-            pass
-        return format_success("已创建图纸空间视口", handle=vp.Handle,
-                              size=f"{width}×{height}")
+        handle = _created_handle(vp)
     except Exception as e:
-        return f"创建视口失败: {e}"
+        return _format_error(f"创建视口失败: {e}")
+    try:
+        _CADController.display_pviewport(vp, True)
+        if not vp.ViewportOn:
+            raise RuntimeError("AutoCAD reports ViewportOn=False.")
+    except Exception as e:
+        return _format_error(f"已创建视口 {handle}，显示状态确认失败，请先检查现有视口: {e}")
+    return format_success("已创建图纸空间视口", handle=handle, size=f"{width}×{height}")
 
 
 def get_viewports() -> str:
@@ -271,7 +233,6 @@ def get_viewports() -> str:
     vps = ctrl.get_pviewports()
     if not vps:
         return "无图纸空间视口"
-    import json
     return json.dumps(vps, indent=2, ensure_ascii=False, default=str)
 
 
@@ -294,7 +255,8 @@ def set_viewport_properties(handle: str,
     }.items() if v is not None}
     r = ctrl.set_pviewport_props(handle, **kwargs)
     if not r.get("success", False):
-        return f"设置视口属性失败: {r.get('message', '未知错误')}"
+        confirmed = f" 已确认: {r['changed']}" if r.get("changed") else ""
+        return _format_error(f"设置视口属性失败: {r.get('message', '未知错误')}{confirmed}")
     return f"✓ 已更新视口属性: {r.get('changed', {})}"
 
 
@@ -302,31 +264,33 @@ def set_viewport_properties(handle: str,
 #  PLOT / PRINT
 # ══════════════════════════════════════════════════════════════════
 
-def plot_to_device(plot_config: str = "") -> str:
+def plot_to_device(plot_config: str = "", use_current_device: bool = False) -> str:
     """将当前布局发送到打印设备。
 
     Args:
-        plot_config: 打印配置名称（PC3文件或系统打印机名称）
+        plot_config: 明确指定的已安装 PC3 或系统打印机名称。
+        use_current_device: 显式使用当前设备，不能同时指定 plot_config。
     """
-    r = ctrl.plot_to_device(plot_config)
+    r = ctrl.plot_to_device(plot_config, use_current_device=use_current_device)
     return _controller_message(r)
 
 
-def plot_to_file(filepath: str, plot_config: str = "") -> str:
-    """将当前布局打印到 PLT 文件。
+def plot_to_file(filepath: str, plot_config: str = "", layout_name: Optional[str] = None) -> str:
+    """将图纸打印到文件。
 
     Args:
         filepath:   输出文件路径（如 C:/output/drawing.plt）
         plot_config: 打印配置名称
+        layout_name: 指定时仅打印同名活动布局，不自动切换布局。
     """
-    r = ctrl.plot_to_file(filepath, plot_config)
+    r = ctrl.plot_to_file(filepath, plot_config, layout_name=layout_name)
     return _controller_message(r)
 
 
 def plot_preview(preview_type: int = 1) -> str:
     """显示打印预览。
 
-    注意：这会打开AutoCAD的打印预览窗口。
+    注意：这会打开 AutoCAD 的交互式打印预览，需要人工退出。
 
     Args:
         preview_type: 0=部分预览, 1=完整预览
@@ -338,6 +302,8 @@ def plot_preview(preview_type: int = 1) -> str:
 def get_plot_devices() -> str:
     """列出所有可用的打印设备/绘图仪。"""
     devices = ctrl.get_plot_devices()
+    if isinstance(devices, dict):
+        return _controller_message(devices)
     if not devices:
         return "无可用打印设备"
     return "可用打印设备:\n" + "\n".join(f"  - {d}" for d in devices)
@@ -346,6 +312,8 @@ def get_plot_devices() -> str:
 def get_plot_style_tables() -> str:
     """列出所有可用的打印样式表 (CTB/STB)。"""
     tables = ctrl.get_plot_style_table_names()
+    if isinstance(tables, dict):
+        return _controller_message(tables)
     if not tables:
         return "无可用打印样式表"
     return "可用打印样式表:\n" + "\n".join(f"  - {t}" for t in tables)
@@ -354,6 +322,8 @@ def get_plot_style_tables() -> str:
 def get_plot_configurations() -> str:
     """列出所有命名页面设置。"""
     configs = ctrl.get_plot_configurations()
+    if isinstance(configs, dict):
+        return _controller_message(configs)
     if not configs:
         return "无命名页面设置"
     return json.dumps(configs, indent=2, ensure_ascii=False)
@@ -377,6 +347,8 @@ def create_material(name: str, description: str = "") -> str:
 def get_materials() -> str:
     """列出所有材质。"""
     mats = ctrl.get_materials()
+    if isinstance(mats, dict):
+        return _controller_message(mats)
     if not mats:
         return "无材质"
     lines = [f"共 {len(mats)} 个材质:"]
@@ -424,6 +396,8 @@ def load_linetype(name: str, filename: str = "acad.lin") -> str:
 def get_linetypes() -> str:
     """列出所有已加载的线型。"""
     lts = ctrl.get_linetypes()
+    if isinstance(lts, dict):
+        return _controller_message(lts)
     if not lts:
         return "无线型信息"
     lines = [f"共 {len(lts)} 个线型:"]
@@ -490,6 +464,8 @@ def format_angle(angle_rad: float, unit: int = 0, precision: int = 2) -> str:
         precision: 精度位数
     """
     result = ctrl.angle_to_string(angle_rad, unit, precision)
+    if isinstance(result, dict):
+        return _controller_message(result)
     return f"格式化角度: {result}"
 
 
@@ -502,6 +478,8 @@ def format_distance(value: float, unit: int = 0, precision: int = 2) -> str:
         precision: 精度位数
     """
     result = ctrl.real_to_string(value, unit, precision)
+    if isinstance(result, dict):
+        return _controller_message(result)
     return f"格式化距离: {result}"
 
 
@@ -524,6 +502,8 @@ def get_preference(pref_path: str) -> str:
         pref_path: 偏好路径，格式为 "Category.Property"
     """
     val = ctrl.get_preference(pref_path)
+    if isinstance(val, dict) and val.get("success") is False:
+        return _controller_message(val)
     return f"{pref_path} = {val}"
 
 
@@ -606,9 +586,9 @@ def get_preferences_user() -> str:
 #  APPLICATION INFO
 # ══════════════════════════════════════════════════════════════════
 
-def get_application_info() -> str:
-    """获取 AutoCAD 应用程序信息（版本、路径等）。"""
-    info = ctrl.get_app_info()
+def get_application_info(include_arx: bool = False) -> str:
+    """获取 AutoCAD 应用程序信息，可选返回已加载 ObjectARX 的文件名和数量。"""
+    info = ctrl.get_app_info(include_arx=include_arx)
     return json.dumps(info, indent=2, ensure_ascii=False)
 
 
@@ -622,43 +602,34 @@ def is_autocad_idle() -> str:
 #  SELECTION ENHANCEMENTS
 # ══════════════════════════════════════════════════════════════════
 
-def select_by_fence(points: List[float]) -> str:
+def select_by_fence(points: List[float], stride: int = 2) -> str:
     """栏选：选择与折线相交的所有实体。
 
     Args:
         points: 栏选线顶点 [x1,y1, x2,y2, ...]
+        stride: 每点坐标数，平面 XY 为 2，空间 XYZ 为 3。
     """
-    r = ctrl.select_by_polygon(2, points)
-    if r["success"]:
-        return format_success(f"栏选到 {r['count']} 个实体",
-                              handles=r.get("handles", [])[:20])
-    return f"栏选失败: {r.get('message', '')}"
+    return _selection_receipt(ctrl.select_by_polygon(2, points, stride=stride), "栏选")
 
 
-def select_by_wpolygon(points: List[float]) -> str:
+def select_by_wpolygon(points: List[float], stride: int = 2) -> str:
     """窗口多边形选择：选择完全在多边形内的实体。
 
     Args:
         points: 多边形顶点 [x1,y1, x2,y2, ...]
+        stride: 每点坐标数，平面 XY 为 2，空间 XYZ 为 3。
     """
-    r = ctrl.select_by_polygon(6, points)
-    if r["success"]:
-        return format_success(f"多边形内选择 {r['count']} 个实体",
-                              handles=r.get("handles", [])[:20])
-    return f"多边形选择失败: {r.get('message', '')}"
+    return _selection_receipt(ctrl.select_by_polygon(6, points, stride=stride), "多边形窗口")
 
 
-def select_by_cpolygon(points: List[float]) -> str:
+def select_by_cpolygon(points: List[float], stride: int = 2) -> str:
     """交叉多边形选择：选择与多边形相交或在其内的实体。
 
     Args:
         points: 多边形顶点 [x1,y1, x2,y2, ...]
+        stride: 每点坐标数，平面 XY 为 2，空间 XYZ 为 3。
     """
-    r = ctrl.select_by_polygon(7, points)
-    if r["success"]:
-        return format_success(f"交叉多边形选择 {r['count']} 个实体",
-                              handles=r.get("handles", [])[:20])
-    return f"交叉多边形选择失败: {r.get('message', '')}"
+    return _selection_receipt(ctrl.select_by_polygon(7, points, stride=stride), "交叉多边形")
 
 
 def select_at_point(x: float, y: float, z: float = 0.0) -> str:
@@ -667,11 +638,7 @@ def select_at_point(x: float, y: float, z: float = 0.0) -> str:
     Args:
         x, y, z: 选择点坐标
     """
-    r = ctrl.select_at_point(x, y, z)
-    if r["success"]:
-        return format_success(f"在点 ({x},{y},{z}) 处选择到 {r['count']} 个实体",
-                              handles=r.get("handles", []))
-    return f"点选失败: {r.get('message', '')}"
+    return _selection_receipt(ctrl.select_at_point(x, y, z), f"在点 ({x},{y},{z}) 处", limit=None)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -725,11 +692,9 @@ def get_file_dependencies() -> str:
 def get_active_space_info() -> str:
     """获取当前工作空间信息（模型空间或图纸空间）。"""
     info = ctrl.get_active_space()
-    try:
-        mspace = ctrl.get_mspace()
-        info["mspace"] = mspace
-    except Exception:
-        pass
+    if "error" in info:
+        return _controller_message({"success": False, "message": info["error"]})
+    info["mspace"] = ctrl.get_mspace()
     return json.dumps(info, indent=2, ensure_ascii=False)
 
 
@@ -738,7 +703,7 @@ def get_active_space_info() -> str:
 # ══════════════════════════════════════════════════════════════════
 
 def create_registered_application(name: str) -> str:
-    """注册新的应用名称（用于XData存储）。
+    """注册或复用 XData 应用名称。新名称须符合当前图纸的符号命名规则。
 
     Args:
         name: 应用名称（如 "MY_AI_DATA"）
@@ -750,6 +715,8 @@ def create_registered_application(name: str) -> str:
 def get_registered_applications() -> str:
     """列出所有已注册的应用名称。"""
     apps = ctrl.get_registered_applications()
+    if isinstance(apps, dict):
+        return _controller_message(apps)
     if not apps:
         return "无注册应用"
     return "已注册应用:\n" + "\n".join(f"  - {a}" for a in apps)
@@ -758,6 +725,8 @@ def get_registered_applications() -> str:
 def get_dictionaries() -> str:
     """列出所有命名对象字典。"""
     dicts = ctrl.get_dictionaries()
+    if isinstance(dicts, dict):
+        return _controller_message(dicts)
     if not dicts:
         return "无命名字典"
     return "命名字典:\n" + "\n".join(f"  - {d}" for d in dicts)

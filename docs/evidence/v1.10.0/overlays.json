@@ -2,7 +2,7 @@
   "module": "src/cad_understanding/view_grounding.py",
   "baseline_commit": "1b92127c8285ec9dd38046be64123ca930c5a418",
   "baseline_sha256": "f87b2a64fcbb70f77e5aab85748f474c892b1910754d809baec775aa6e7aa31a",
-  "current_sha256": "1f8b1db3f76e18fb5f7a2f405f657409b25bbfdbba680d1f94f560c6ef586947",
+  "current_sha256": "619f9dfbd80a175f7762a67132df55e418960ad0d257fd8a187a647d223213d4",
   "platform": "Windows AMD64",
   "python": "3.13.7",
   "sqlite": "3.50.4",
@@ -16,7 +16,7 @@
     ],
     "count": 4000,
     "vertices": 40,
-    "samples": 3
+    "samples": 15
   },
   "method": "One untimed warm-up then alternating timed calls on the same SQLite fixture. Full ordered JSON equality on every invocation.",
   "cases": {
@@ -34,24 +34,48 @@
         "complete_json_equal": true,
         "result_bytes": 6481,
         "result_sha256": "0418e9fda35270e0f4c4e2150e5e82c2cbf1c030028df89e3805bf572c2b3bf0",
-        "speedup": 1161.741639604353,
+        "speedup": 2746.7405237031876,
         "baseline": {
           "connections": 4000,
           "samples_ms": [
-            18745.3984,
-            18495.1057,
-            19134.0265
+            19465.1751,
+            18500.2292,
+            14927.7097,
+            13791.1377,
+            17506.5834,
+            19182.3952,
+            19354.4383,
+            20722.0001,
+            18133.2794,
+            19566.8746,
+            19764.2234,
+            20281.8953,
+            20273.4793,
+            19311.5086,
+            18966.3913
           ],
-          "median_ms": 18745.3984
+          "median_ms": 19311.5086
         },
         "current": {
           "connections": 1,
           "samples_ms": [
-            17.006,
-            14.8094,
-            16.1356
+            4.813,
+            4.9088,
+            5.7165,
+            6.1442,
+            7.7201,
+            6.9303,
+            5.2573,
+            7.9425,
+            9.9975,
+            9.0443,
+            7.9318,
+            9.4218,
+            7.0307,
+            6.2863,
+            30.0468
           ],
-          "median_ms": 16.1356
+          "median_ms": 7.0307
         }
       }
     }

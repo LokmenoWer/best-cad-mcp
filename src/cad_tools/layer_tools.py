@@ -24,12 +24,11 @@ def create_layer(name: str, color: int = 7,
         else ctrl.create_layer(name, color, linetype, lineweight=lineweight)
     )
     if r["success"]:
-        color_note = ""
         if r.get("color_set") is False:
-            color_note = f"，但颜色设置未完成: {r.get('color_warning')}"
+            return f"创建图层失败: 图层 '{name}' 已存在，但颜色设置未完成: {r.get('color_warning')}"
         if r.get("existing"):
-            return f"图层 '{name}' 已存在{color_note}"
-        return format_success(f"已创建图层 '{name}'{color_note}",
+            return f"图层 '{name}' 已存在"
+        return format_success(f"已创建图层 '{name}'",
                               color=color, linetype=linetype,
                               lineweight=r.get("lineweight"),
                               lineweight_mode=r.get("lineweight_mode"))
@@ -146,7 +145,7 @@ def get_all_layers() -> str:
 
 
 def isolate_layer(name: str) -> str:
-    """隔离图层：关闭除指定图层外的所有图层。
+    """激活指定的未冻结图层，关闭其他未冻结的图层。
 
     Args:
         name: 要保留的图层名称
@@ -161,7 +160,7 @@ def isolate_layer(name: str) -> str:
 
 
 def unisolate_layers() -> str:
-    """取消图层隔离：打开所有图层。"""
+    """恢复本次隔离的更改。进程内没有隔离记录时，打开所有未冻结图层。"""
     try:
         r = ctrl.unisolate_layers()
         if r.get("success"):

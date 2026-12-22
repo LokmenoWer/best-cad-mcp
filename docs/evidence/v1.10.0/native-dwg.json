@@ -1,0 +1,336 @@
+{
+  "decoder": {
+    "name": "@mlightcad/libredwg-web",
+    "version": "0.9.16"
+  },
+  "cover": {
+    "sha256": {
+      "orbit-09.dwg": "576c2000482dc0e6ddf714f3949834d9e8ac3bceb7f22dfe76a0f11dbfd82609",
+      "orbit-10.dwg": "ea1e987ca6b46eba838a36919b0158c15c742cab62defe1fc87387aa35b6460f"
+    },
+    "warnings": {
+      "orbit-09.dwg": [
+        "UNHANDLEDCLASS"
+      ],
+      "orbit-10.dwg": [
+        "UNHANDLEDCLASS"
+      ]
+    },
+    "model_space_entities": 525,
+    "radius_changes": [
+      "98",
+      "99",
+      "9A",
+      "9B",
+      "9C",
+      "9D",
+      "9E",
+      "9F"
+    ],
+    "table": {
+      "handle": "364",
+      "display_objects": 74,
+      "owner_ids": [
+        "3B5",
+        "3CB"
+      ]
+    },
+    "bore": {
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "",
+      "block": "*D2",
+      "text_handle": "214",
+      "display_text": "∅40",
+      "text_position": [
+        345.5,
+        188.36,
+        0
+      ]
+    }
+  },
+  "dimensions": {
+    "sha256": "0ce900750d7bab469566d2799a0f0dc4f65df3d1f7b1f805fe207b7800642faf",
+    "warnings": [],
+    "checks": {
+      "aligned": {
+        "handle": "84",
+        "measurement": 40,
+        "override": "",
+        "point": [
+          21.75,
+          11.875,
+          0
+        ],
+        "block": "*D1",
+        "text_handle": "169",
+        "display_text": "40"
+      },
+      "rotated": {
+        "handle": "16F",
+        "measurement": 35,
+        "override": "REF <>",
+        "point": [
+          19.25,
+          45.875,
+          0
+        ],
+        "block": "*D4",
+        "text_handle": "1EC",
+        "display_text": "REF 35"
+      },
+      "radial": {
+        "handle": "1F2",
+        "measurement": 10,
+        "override": "REF <>",
+        "point": [
+          90.083333333,
+          38.875,
+          0
+        ],
+        "block": "*D5",
+        "text_handle": "243",
+        "display_text": "REF R10"
+      },
+      "diametric": {
+        "handle": "247",
+        "measurement": 20,
+        "override": "REF <>",
+        "point": [
+          93,
+          38.875,
+          0
+        ],
+        "block": "*D6",
+        "text_handle": "2AF",
+        "display_text": "REF ∅20"
+      },
+      "ordinate": {
+        "handle": "2B4",
+        "measurement": 145.0000000000007,
+        "override": "REF <>",
+        "point": [
+          148.875,
+          51.541666667,
+          0
+        ],
+        "block": "*D7",
+        "text_handle": "314",
+        "display_text": "REF 145"
+      },
+      "angular": {
+        "handle": "318",
+        "measurement": 1.5707963267948966,
+        "override": "REF <>",
+        "point": [
+          13.075825214999995,
+          83.32582521500001,
+          0
+        ],
+        "block": "*D8",
+        "text_handle": "3C2",
+        "display_text": "REF 90°"
+      },
+      "3point_angular": {
+        "handle": "3C8",
+        "measurement": 1.5707963267948963,
+        "override": "REF <>",
+        "point": [
+          63.075825215000016,
+          83.32582521500001,
+          0
+        ],
+        "block": "*D9",
+        "text_handle": "483",
+        "display_text": "REF 90°"
+      },
+      "arc": {
+        "handle": "488",
+        "measurement": 23.561944901923436,
+        "override": "REF <>",
+        "point": [
+          118.07582521500001,
+          88.32582521500001,
+          0
+        ],
+        "block": "*D10",
+        "text_handle": "542",
+        "display_text": "REF 23.56"
+      }
+    }
+  },
+  "annotation": {
+    "literal": {
+      "sha256": "60922cc30a0039b667fa4277740bcae616279807508466bf942a96680f4b4912",
+      "warnings": [
+        "UNHANDLEDCLASS"
+      ],
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "40 ±0.1",
+      "block": "*D2",
+      "text_handle": "3EB",
+      "display_text": "40 ±0.1",
+      "text_position": [
+        345.5,
+        188.36,
+        0
+      ]
+    },
+    "reference": {
+      "sha256": "b066a4233b0275d99c09df32a11b17c23b17e56731e6830bcdc82c87c77f8cb5",
+      "warnings": [
+        "UNHANDLEDCLASS"
+      ],
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "REF <>",
+      "block": "*D2",
+      "text_handle": "410",
+      "display_text": "REF ∅40",
+      "text_position": [
+        333.5,
+        179.63999999999993,
+        0
+      ]
+    },
+    "cleared": {
+      "sha256": "d14c4221ccb66b272b7cc695bb4f02b7ea2f4aa32177d600dee39bb54112ff1b",
+      "warnings": [
+        "UNHANDLEDCLASS"
+      ],
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "",
+      "block": "*D2",
+      "text_handle": "435",
+      "display_text": "∅40",
+      "text_position": [
+        345.5,
+        188.36,
+        0
+      ]
+    }
+  },
+  "installed": {
+    "reopened": {
+      "sha256": "fa3765d6be90fd560828aedbcf65929f1207e7252c5141b5f33a5a8c414869ef",
+      "warnings": [
+        "UNHANDLEDCLASS"
+      ],
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "",
+      "block": "*D2",
+      "text_handle": "214",
+      "display_text": "∅40",
+      "text_position": [
+        345.5,
+        188.36,
+        0
+      ]
+    },
+    "annotation_reopened": {
+      "sha256": "3c3e7298b546d053a6b7df1214a722db119909a7ca13e431d92dd88ee7a67aae",
+      "warnings": [
+        "UNHANDLEDCLASS"
+      ],
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "参考 REF <> ±0.1",
+      "block": "*D2",
+      "text_handle": "3D5",
+      "display_text": "参考 REF ∅40 ±0.1",
+      "text_position": [
+        345.5,
+        188.36,
+        0
+      ]
+    },
+    "cleared_reopened": {
+      "sha256": "d1b54e7251cff0bf62b1e76679b158f647142a94e8f3bf8aea4b2f2c20ffe803",
+      "warnings": [
+        "UNHANDLEDCLASS"
+      ],
+      "dimension_handle": "1EA",
+      "bore_handle": "96",
+      "measurement_mm": 40,
+      "bore_diameter_mm": 40,
+      "override": "",
+      "block": "*D2",
+      "text_handle": "3ED",
+      "display_text": "∅40",
+      "text_position": [
+        345.5,
+        188.36,
+        0
+      ]
+    }
+  },
+  "arrays": {
+    "sha256": "284eeff7c3b391581e5212680974719bdd448cc1c02f622eb69a353c36cc1684",
+    "warnings": [],
+    "checks": {
+      "rotated": {
+        "handle": "89",
+        "instances": 12,
+        "row_spacing": 30.000000000000007,
+        "column_spacing": 40.00000000000001,
+        "bounds": [
+          -42.00000000000006,
+          22.99999999999998,
+          22.000000000000007,
+          147.00000000000003
+        ]
+      },
+      "negative": {
+        "handle": "99",
+        "instances": 4,
+        "row_spacing": 15.25,
+        "column_spacing": -20.75,
+        "bounds": [
+          -1.75,
+          119,
+          21,
+          136.25
+        ]
+      },
+      "single": {
+        "handle": "9E",
+        "instances": 1,
+        "row_spacing": 0,
+        "column_spacing": 0,
+        "bounds": [
+          319,
+          144,
+          321,
+          146
+        ]
+      },
+      "subunit": {
+        "handle": "9F",
+        "instances": 2,
+        "row_spacing": 0,
+        "column_spacing": 0.125,
+        "bounds": [
+          249,
+          154,
+          251.125,
+          156
+        ]
+      }
+    }
+  }
+}

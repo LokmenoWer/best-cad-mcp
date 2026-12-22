@@ -23,6 +23,7 @@ from .plan_contract import (
     POINT_CONDITIONS,
     valid_point,
     valid_circle,
+    valid_dimension_text,
     SAFE_PLAN_OPS,
     argument_errors,
     binding,
@@ -58,6 +59,32 @@ def _normalize_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
 
 def _var_name(value: str) -> str:
     return value[1:] if value.startswith("$") else value
+
+
+def _hatch_steps(steps: list[dict]) -> tuple[list[dict], dict[int, int]]:
+    """Fold a legacy first outer loop into AddHatch, retaining both receipts.
+
+    Leave the caller's plan unchanged. The regular variable and argument checks
+    then require all boundary geometry to be available at the creation step.
+    """
+    prepared = list(steps)
+    pending: dict[str, int] = {}
+    attached_by: dict[int, int] = {}
+    for index, step in enumerate(steps):
+        args = step.get("args", {})
+        name = (step.get("save_as") or "").strip()
+        if step.get("op") == "add_hatch" and args.get("boundary_handles") is None and name:
+            pending[name] = index
+        elif step.get("op") == "hatch_add_boundary" and isinstance(args.get("handle"), str):
+            create = pending.pop(args["handle"], None)
+            if create is not None:
+                creation = steps[create]
+                prepared[create] = {
+                    **creation,
+                    "args": {**creation.get("args", {}), "boundary_handles": args.get("boundary_handles")},
+                }
+                attached_by[index] = create
+    return prepared, attached_by
 
 
 def _resolve_value(value: Any, state: Dict[str, Any], allow_future: bool = False) -> Tuple[Any, List[str]]:
@@ -259,8 +286,10 @@ def _condition_errors(conditions: list[dict], prefix: str, state: dict) -> list[
             message = "Expected a boolean closed value."
         elif kind == "exists" and "value" in resolved and value is not True:
             message = "Only positive existence checks are supported."
-        elif kind in {"radius", "diameter", "distance"} and not finite_number(value):
+        elif kind in {"radius", "diameter", "distance", "measurement"} and not finite_number(value):
             message = "Expected a finite numeric value."
+        elif kind == "text_override" and not valid_dimension_text(value):
+            message = "Expected the exact TextOverride string, including an empty string for automatic text."
         elif kind in {"layer", "entity_type"} and (not isinstance(value, str) or not value):
             message = "Expected a non-empty value."
         elif not finite_number(tolerance) or tolerance < 0:
@@ -276,7 +305,7 @@ def validate_cad_plan(plan: Dict[str, Any]) -> ToolResult:
     if errors:
         return error_result("CAD plan validation failed.", data={"errors": errors, "valid": False})
     normalized = _normalize_plan(plan)
-    steps = normalized["steps"]
+    steps, _ = _hatch_steps(normalized["steps"])
     if not steps:
         errors.append({"path": "steps", "message": "Plan must contain at least one step."})
     state = dict(normalized["variables"])
@@ -330,6 +359,13 @@ def validate_cad_plan(plan: Dict[str, Any]) -> ToolResult:
                 )
         else:
             errors.extend(argument_errors(op, coerce_handle_lists(raw, resolved), index))
+            if op == "add_hatch" and resolved.get("boundary_handles") is None:
+                errors.append(
+                    {
+                        "path": f"{path}.args.boundary_handles",
+                        "message": "Add a closed boundary with boundary_handles or follow save_as with hatch_add_boundary.",
+                    }
+                )
         save_as = str(step.get("save_as") or "").strip()
         if save_as:
             name = _var_name(save_as)
@@ -372,7 +408,7 @@ def _expected_entity_type(op: str) -> Optional[str]:
         "add_table": "AcDbTable",
         "insert_block": "AcDbBlockReference",
         "add_hatch": "AcDbHatch",
-        "add_linear_dimension": "AcDbRotatedDimension",
+        "add_linear_dimension": "AcDbAlignedDimension",
         "add_radial_dimension": "AcDbRadialDimension",
         "add_diametric_dimension": "AcDbDiametricDimension",
     }
@@ -417,11 +453,15 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
     if not validation["ok"]:
         return validation
     normalized = validation["data"]["plan"]
-    resolved = resolve_plan_variables(normalized)
+    prepared, attached_by = _hatch_steps(normalized["steps"])
+    preview = {**normalized, "steps": prepared}
+    resolved = resolve_plan_variables(preview)
     steps = []
     affected_handles: List[str] = []
-    for step in resolved["plan"]["steps"]:
-        args = step.get("args", {}) or {}
+    for index, step in enumerate(resolved["plan"]["steps"]):
+        # Apply the same scalar-to-list conversion as validation and execution.
+        # A single variable in delete_entities.handles must appear in the review.
+        args = coerce_handle_lists(prepared[index].get("args", {}), step.get("args", {}) or {})
         handles = _handles_from_args(args)
         affected_handles.extend(handles)
         op = step.get("op")
@@ -430,7 +470,8 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
             {
                 "step_id": step.get("step_id"),
                 "op": op,
-                "would_modify_dwg": bool(step.get("writes", True)),
+                "would_modify_dwg": index not in attached_by and bool(step.get("writes", True)),
+                **({"attached_by": steps[attached_by[index]]["step_id"]} if index in attached_by else {}),
                 "affected_handles": handles,
                 "expected_entity_type": step.get("expect", {}).get("entity_type") or _expected_entity_type(op),
                 "args": args,
@@ -445,7 +486,7 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
             "plan_id": normalized["plan_id"],
             "steps": steps,
             "constraints": normalized.get("constraints", []),
-            "dependency_graph": dependency_graph(normalized),
+            "dependency_graph": dependency_graph(preview),
             "preconditions": normalized["preconditions"],
             "postconditions": normalized["postconditions"],
             "preserve": normalized["preserve"],
@@ -459,6 +500,64 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
         handles=sorted(set(affected_handles)),
         warnings=["Dry-run is static and does not call AutoCAD."],
         next_tools=["execute_cad_plan"],
+    )
+
+
+@document_scope()
+def display_plan_targets(preview: ToolResult, mode: str) -> ToolResult:
+    """Opt into a native display after the normal static review. Never start a run."""
+    from src.cad_tools import query_tools
+    from .workflow import check_design_snapshot
+
+    data = preview["data"]
+    handles = sorted(
+        {
+            h.strip().upper()
+            for step in data["steps"]
+            if step["would_modify_dwg"]
+            for h in step["affected_handles"]
+        }
+    )
+    if mode not in ("show", "clear") or not handles or any(not re.fullmatch("[0-9A-F]+", h) for h in handles):
+        return error_result(
+            "Display requires show or clear and existing entity handles. "
+            "Omit target_display for a static review of new geometry."
+        )
+    try:
+        snapshot = data["design_snapshot"]
+        if snapshot and snapshot["workspace_id"] != query_tools.db.get_context().workspace_id:
+            raise DocumentChangedError("The reviewed design belongs to a different workspace.")
+        expected = snapshot["drawing_id"] if snapshot else query_tools.db.get_scan_drawing_id()
+        if not expected:
+            raise ValueError("No current scan for the proposed targets.")
+        # A document-info read can switch the cache to a different document.
+        # Pin the live target before consulting that drawing's scan state.
+        query_tools._sync_db_active_drawing(expected_drawing_id=expected)
+        if snapshot:
+            check_design_snapshot(snapshot, fresh=False)
+        else:
+            scan = query_tools.db.get_scan_state()
+            if not scan or scan.get("stale"):
+                raise ValueError("No current scan for the proposed targets.")
+        if mode == "show":
+            for guard in data["preconditions"]:
+                if not _check_postcondition(guard, data["variable_state"])["ok"]:
+                    raise ValueError("A required native property changed before target display.")
+        confirmed = query_tools.ctrl.preview_targets(handles, show=mode == "show")
+        if confirmed != handles:
+            raise RuntimeError("AutoCAD did not confirm the requested selection.")
+    except Exception as exc:
+        return error_result(
+            f"Target display could not be confirmed. {exc}",
+            data={"error_code": "target_display_failed", "plan_id": data["plan_id"]},
+            next_tools=["get_document_info", "scan_all_entities", "dry_run_cad_plan"],
+        )
+    return ok_result(
+        f"AutoCAD accepted the {mode} request for {len(handles)} existing targets. No plan steps ran.",
+        data={**data, "target_display": {"mode": mode, "handles": handles}},
+        handles=preview["handles"],
+        warnings=["Highlight is temporary. Hidden or off-screen entities may not be visible."],
+        next_tools=preview["next_tools"],
     )
 
 
@@ -604,6 +703,10 @@ def execute_cad_plan(
             next_tools=["dry_run_cad_plan"],
         )
     normalized = validation["data"]["plan"]
+    # Reserve exactly the steps that will be dispatched. Include the receipt
+    # mapping in the request digest so a true second append stays distinguishable.
+    prepared, attached_by = _hatch_steps(normalized["steps"])
+    normalized = {**normalized, "steps": prepared}
     options = dict(
         transactional=transactional,
         rollback_on_error=rollback_on_error,
@@ -619,14 +722,19 @@ def execute_cad_plan(
         from .run_history import PlanRun, RunConflict
 
         try:
-            # Compiled workflows already carry and verify their own snapshot.
-            # A handwritten plan may have obtained native handles from the last scan.
-            db = query_tools.db
-            if normalized["design_snapshot"] is None and _uses_existing_handles(normalized) and db.get_scan_state():
-                query_tools._sync_db_active_drawing(expected_drawing_id=db.get_context().drawing_id)
-            else:
-                query_tools._sync_db_active_drawing()
-            run = PlanRun.start(query_tools.db, normalized, request_id, options=options)
+            # Refuse a changed document before reserving a request ID. A failed
+            # receipt must never be attributed to an unrelated active drawing.
+            expected = None
+            snapshot = normalized["design_snapshot"]
+            if snapshot:
+                if snapshot["workspace_id"] != query_tools.db.get_context().workspace_id:
+                    raise DocumentChangedError("The reviewed design belongs to a different workspace.")
+                expected = snapshot["drawing_id"]
+            elif _uses_existing_handles(normalized):
+                expected = query_tools.db.get_scan_drawing_id()
+            query_tools._sync_db_active_drawing(expected_drawing_id=expected)
+            journal_options = {**options, "attached_by": attached_by} if attached_by else options
+            run = PlanRun.start(query_tools.db, normalized, request_id, options=journal_options)
         except DocumentChangedError as exc:
             return error_result(
                 str(exc),
@@ -645,7 +753,7 @@ def execute_cad_plan(
                 next_tools=["get_document_info", "check_runtime_environment"],
             )
 
-    result = _execute_validated(normalized, run=run, **options)
+    result = _execute_validated(normalized, run=run, attached_by=attached_by, **options)
     if run is not None:
         result["data"]["run_id"] = run.run_id
         result["data"]["request_id"] = request_id
@@ -671,6 +779,7 @@ def _execute_validated(
     normalized: dict,
     *,
     run,
+    attached_by: dict[int, int],
     transactional: bool,
     rollback_on_error: bool,
     rollback_on_high_severity_validation: bool,
@@ -748,7 +857,21 @@ def _execute_validated(
                 raise ValueError(f"Invalid resolved arguments: {invalid}")
             if run is not None:
                 run.before_step(index, step)
-            result, com_retry = _invoke_plan_step(fn, args)
+            if index in attached_by:
+                # The corresponding AddHatch already appended and verified the
+                # outer loop. Preserve this step's save_as and native checks.
+                created = results[attached_by[index]]
+                if created["outputs"]["handles"] != [args["handle"]]:
+                    raise RuntimeError("Hatch boundary does not match the native creation receipt.")
+                result = {
+                    "success": True,
+                    "handle": args["handle"],
+                    "attached_by": created["step_id"],
+                    "count": len(args["boundary_handles"]),
+                }
+                com_retry = {"attempts": [], "attempt_count": 0, "retried": False}
+            else:
+                result, com_retry = _invoke_plan_step(fn, args)
             failure_message = tool_result_failure_message(result)
             if failure_message:
                 failed_result = result

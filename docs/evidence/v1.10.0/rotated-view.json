@@ -1,0 +1,174 @@
+{
+  "original": {
+    "center": [
+      -11.0,
+      -4.0,
+      0.0
+    ],
+    "height": 40.0,
+    "width": 73.7842370039128,
+    "target": [
+      -20.0,
+      10.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        14.0,
+        9.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "stored": {
+    "name": "RotatedWindow",
+    "handle": "86",
+    "center": [
+      14.0,
+      9.0
+    ],
+    "height": 40.0,
+    "width": 73.7842370039128,
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "panned": {
+    "center": [
+      2.0,
+      -11.0,
+      0.0
+    ],
+    "height": 40.0,
+    "width": 73.7842370039128,
+    "target": [
+      -20.0,
+      10.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        21.0,
+        22.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "restored": {
+    "center": [
+      -11.0,
+      -4.0,
+      0.0
+    ],
+    "height": 40.0,
+    "width": 73.7842370039128,
+    "target": [
+      -20.0,
+      10.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        14.0,
+        9.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "reopened": {
+    "center": [
+      -11.0,
+      -4.0,
+      0.0
+    ],
+    "height": 40.0,
+    "width": 73.7842370039128,
+    "target": [
+      -20.0,
+      10.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        14.0,
+        9.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  }
+}

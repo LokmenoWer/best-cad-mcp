@@ -1,4 +1,7 @@
-from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, PropertyMock, patch
+
+import pytest
 
 from src.cad_controller import CADController
 
@@ -65,3 +68,106 @@ def test_has_document_refreshes_a_stale_cross_thread_proxy():
         assert controller.has_document is True
 
     refresh_active.assert_called_once_with()
+
+
+def _isolated_application(monkeypatch, document):
+    controller = object.__new__(CADController)
+    controller._initialized = False
+    controller.__init__()
+    controller.acad = SimpleNamespace(Documents=SimpleNamespace(Count=1), ActiveDocument=document)
+    controller.doc = None
+    monkeypatch.setattr(controller, "connect", MagicMock(side_effect=AssertionError("Unexpected reconnect")))
+    return controller
+
+
+@pytest.mark.parametrize("state", ["normal", "rejected", "empty", "busy", "unavailable"])
+def test_snapshot_entry_handles_count_rejection_before_any_document_read(monkeypatch, state):
+    document = SimpleNamespace(Name="owned.dwg")
+    controller = _isolated_application(monkeypatch, document)
+    controller.doc = SimpleNamespace(Name="stale.dwg")
+    reads = MagicMock(side_effect=lambda: {"full_name": controller.doc.Name})
+    monkeypatch.setattr(controller, "_document_snapshot", reads)
+    idle = MagicMock(return_value=state != "busy")
+    monkeypatch.setattr(controller, "_wait_quiescent", idle)
+    hidden = AttributeError("<unknown>.Count")
+    values = {
+        "normal": [1],
+        "rejected": [hidden, 1],
+        "empty": [0],
+        "busy": [hidden],
+        "unavailable": [hidden, hidden],
+    }[state]
+
+    class Documents:
+        pass
+
+    lookup = PropertyMock(side_effect=values)
+    Documents.Count = lookup
+    controller.acad.Documents = Documents()
+    if state in ("busy", "unavailable"):
+        with pytest.raises(AttributeError, match="Count"):
+            controller.get_document_info()
+        assert controller.doc is None
+    elif state == "empty":
+        assert not controller.get_document_info()["success"]
+        assert controller.doc is None
+    else:
+        assert controller.get_document_info() == {"full_name": "owned.dwg"}
+        assert controller.doc is document
+    assert lookup.call_count == len(values)
+    assert idle.call_count == int(state not in ("normal", "empty"))
+    assert reads.call_count == int(state in ("normal", "rejected"))
+    controller.connect.assert_not_called()
+
+
+@pytest.mark.parametrize("state", ["normal", "ignored", "timeout", "switched", "unreadable"])
+def test_layout_switch_requires_same_document_and_native_layout_handle(monkeypatch, state):
+    model = SimpleNamespace(Handle="A", Name="Model")
+    target = SimpleNamespace(Handle="B", Name="Sheet")
+
+    class Document:
+        Layouts = SimpleNamespace(Item=MagicMock(return_value=target))
+        current = model
+        writes = 0
+
+        @property
+        def ActiveLayout(self):
+            if state == "unreadable":
+                raise AttributeError("<unknown>.ActiveLayout")
+            return self.current
+
+        @ActiveLayout.setter
+        def ActiveLayout(self, layout):
+            self.writes += 1
+            if state != "ignored":
+                self.current = layout
+
+    document = Document()
+    controller = _isolated_application(monkeypatch, document)
+
+    def wait(timeout):
+        if state == "switched":
+            controller.acad.ActiveDocument = Document()
+        return state != "timeout"
+
+    monkeypatch.setattr(controller, "_wait_quiescent", wait)
+    result = controller.set_active_layout("Sheet")
+    assert result["success"] is (state == "normal")
+    document.Layouts.Item.assert_called_once_with("Sheet")
+    assert document.writes == 1
+    controller.connect.assert_not_called()
+
+
+def test_layout_lookup_can_repeat_but_a_failed_assignment_cannot(monkeypatch):
+    target = SimpleNamespace(Handle="B", Name="Sheet")
+    lookup = MagicMock(side_effect=[AttributeError("Layouts.Item"), target])
+
+    class Document:
+        Layouts = SimpleNamespace(Item=lookup)
+        ActiveLayout = PropertyMock(side_effect=RuntimeError("call was rejected"))
+
+    controller = _isolated_application(monkeypatch, Document())
+    monkeypatch.setattr(controller, "_wait_quiescent", lambda timeout: True)
+    assert not controller.set_active_layout("Sheet")["success"]
+    assert lookup.call_count == 2
+    Document.__dict__["ActiveLayout"].assert_called_once_with(target)

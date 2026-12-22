@@ -1,0 +1,40 @@
+{
+  "renderer": "pdftoppm version 26.11.0",
+  "dpi": 144,
+  "size_px": [
+    4768,
+    3368
+  ],
+  "base_pdf_sha256": "ff58286578dd2a88ea3d952a5893bdbdfb0e508b0ba22535e007c32e66763d04",
+  "radius_limit_mm": 40.5,
+  "plots": {
+    "literal": {
+      "pdf_sha256": "6ed2edf7c4d93407c278aefe443a7420a42d964818e39e13f3862ec30e4a4337",
+      "changed_pixels": 1623,
+      "box_px": [
+        3698,
+        1167,
+        4008,
+        1391
+      ],
+      "max_distance_mm": 34.2462
+    },
+    "reference": {
+      "pdf_sha256": "881fe029a29083a8ab5c258c087ed29da00f296f0dc39b6583b6528aa5df1dbf",
+      "changed_pixels": 2290,
+      "box_px": [
+        3690,
+        1175,
+        3996,
+        1399
+      ],
+      "max_distance_mm": 34.6302
+    },
+    "cleared": {
+      "pdf_sha256": "4bd1d2411393ff6c05fc8e7514dc0e4364a565288cc50a3da9a4bf77fb84fe55",
+      "changed_pixels": 0,
+      "box_px": null,
+      "max_distance_mm": 0.0
+    }
+  }
+}

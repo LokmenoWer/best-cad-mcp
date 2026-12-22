@@ -1,0 +1,115 @@
+{
+  "measurement": "bind_dimension_to_geometry on independent local SQLite databases, full topology, no AutoCAD",
+  "timing": "perf_counter_ns, one untimed warm-up, median of timed calls, excludes imports and fixture setup",
+  "comparison": "Complete ordered ToolResult JSON compared byte-for-byte on every call",
+  "python": "3.13.7",
+  "sqlite": "3.50.4",
+  "platform": "Windows AMD64",
+  "circles": 146,
+  "dimensions": 4,
+  "samples": 31,
+  "baseline": {
+    "version": "1.9.1",
+    "module_sha256": "a676f4f900f8fee768e28839e397848f53b6675dccd084dad8e78841cc8801db"
+  },
+  "current": {
+    "version": "1.10.0",
+    "module_sha256": "cb5f123812295b4937452b8f82845ed1e6847e934d624d855dc9dda17478d171"
+  },
+  "cases": {
+    "drawing": {
+      "input_sha256": "80425beea345f679a545d79053096ff4af363957dd339b73937ee6f3bb1de668",
+      "full_result_equal": true,
+      "status_counts": {
+        "bound": 1
+      },
+      "target_handle": "96",
+      "candidate_counts": [
+        154
+      ],
+      "candidates_returned": 10,
+      "primitive_keys_returned": 10,
+      "baseline": {
+        "samples_ms": [
+          559.2427,
+          600.9509,
+          510.1181,
+          640.5258,
+          550.9897,
+          708.7977,
+          635.0035,
+          476.6151,
+          609.0751,
+          536.9974,
+          591.6427,
+          540.4383,
+          715.0861,
+          550.4916,
+          592.241,
+          672.3929,
+          777.97,
+          712.1809,
+          619.1708,
+          703.6681,
+          514.0354,
+          648.995,
+          560.6918,
+          643.7006,
+          559.1225,
+          861.4745,
+          717.7265,
+          611.5019,
+          515.0062,
+          631.0437,
+          523.8972
+        ],
+        "median_ms": 609.0751,
+        "warmup_connections": 156,
+        "result_sha256": "412dc9321e62dda2462e7a8fb12cc8472ea802f260982f66766577a19cac0d39"
+      },
+      "current": {
+        "samples_ms": [
+          11.0765,
+          8.7919,
+          6.5433,
+          6.0796,
+          6.104,
+          5.5335,
+          10.6841,
+          11.7331,
+          5.6316,
+          5.268,
+          6.5711,
+          6.5161,
+          5.1049,
+          16.1879,
+          9.386,
+          5.9569,
+          6.648,
+          5.1452,
+          5.2686,
+          5.3777,
+          5.3198,
+          5.2689,
+          5.2931,
+          15.4399,
+          8.1135,
+          20.5821,
+          12.1301,
+          7.3605,
+          6.3593,
+          6.635,
+          6.9806
+        ],
+        "median_ms": 6.5433,
+        "warmup_connections": 1,
+        "result_sha256": "412dc9321e62dda2462e7a8fb12cc8472ea802f260982f66766577a19cac0d39"
+      },
+      "speedup": 93.084
+    }
+  },
+  "entities": 525,
+  "input": "Complete raw entity export. Both SQLite databases regenerate full topology.",
+  "operation": "bind_dimension_to_geometry",
+  "dimension_handle": "1EA"
+}

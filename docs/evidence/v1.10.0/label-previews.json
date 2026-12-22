@@ -1,0 +1,14 @@
+{
+  "literal": {
+    "pdf_sha256": "6ed2edf7c4d93407c278aefe443a7420a42d964818e39e13f3862ec30e4a4337",
+    "png_sha256": "17e694f00c5131f56800c8b3608c3215968fa740fdd5a979ecb078db640b3841"
+  },
+  "reference": {
+    "pdf_sha256": "881fe029a29083a8ab5c258c087ed29da00f296f0dc39b6583b6528aa5df1dbf",
+    "png_sha256": "2decef007724d3a77f4e4e054426958fedb59ba5ae398d4c39d0d23634247512"
+  },
+  "cleared": {
+    "pdf_sha256": "4bd1d2411393ff6c05fc8e7514dc0e4364a565288cc50a3da9a4bf77fb84fe55",
+    "png_sha256": "fdb50b1a6635ea3dd40b49ec2232fe9d175a61a38644f00507a1e7bc1a2f8510"
+  }
+}

@@ -87,13 +87,14 @@ def test_mcp_switch_blocks_first_dispatch_and_retry_until_rescan(drawings):
             assert not (await client.call_tool("scan_all_entities", {})).is_error
             assert not (await client.call_tool("dry_run_cad_plan", {"plan": request["plan"]})).is_error
             ctrl.active = "B.dwg"
-            for _ in range(2):
+            for expected_scope in ("A.dwg", "B.dwg"):
                 rejected = await client.call_tool("execute_cad_plan", request)
                 assert rejected.is_error
                 data = rejected.structured_content["result"]["data"]
                 assert data["error_code"] == "drawing_changed" and not data["replay_allowed"]
-                assert db.get_context().drawing_name == "A.dwg"
+                assert db.get_context().drawing_name == expected_scope
                 assert ctrl.events == [("scan", "A.dwg")]
+                assert not (await client.call_tool("get_document_info", {})).is_error
             assert not (await client.call_tool("scan_all_entities", {})).is_error
             reviewed = {**request, "request_id": "reviewed", "validate_after_plan": False}
             result = await client.call_tool("execute_cad_plan", reviewed)
@@ -170,6 +171,115 @@ def test_plan_local_outputs_can_be_used_after_switch(drawings):
     result = server.execute_cad_plan(None, batch, allow_modify=True, validate_after_plan=False)
     assert result["ok"] and result["data"]["bindings"] == {"new": "F1"}
     assert ("move", "B.dwg", "F1") in ctrl.events
+    old = server.execute_cad_plan(None, {"steps": [move()]}, allow_modify=True, validate_after_plan=False)
+    assert old["data"]["error_code"] == "drawing_changed"
+    assert ("move", "B.dwg", "A1") not in ctrl.events
+
+
+@pytest.mark.parametrize("observation", ["info", "snapshot", "failed_scan"])
+def test_observation_does_not_authorize_a_previously_scanned_drawing(drawings, monkeypatch, observation):
+    ctrl, db = drawings
+    ctrl.active = "B.dwg"
+    assert query_tools.scan_all_entities().ok
+    ctrl.active = "A.dwg"
+    assert query_tools.scan_all_entities().ok
+    origin = db.get_context().drawing_id
+    ctrl.active = "B.dwg"
+    if observation == "info":
+        file_tools.get_document_info()
+    elif observation == "snapshot":
+        file_tools.create_snapshot()
+    else:
+        monkeypatch.setattr(ctrl, "scan_model_space", lambda *_a, **_k: {"success": False, "message": "Busy"})
+        assert not query_tools.scan_all_entities().ok
+    assert db.get_context().drawing_name == "B.dwg"
+    assert db.get_scan_state() and db.get_scan_drawing_id() == origin
+    result = server.execute_cad_plan(None, {"steps": [move()]}, allow_modify=True)
+    assert result["data"]["error_code"] == "drawing_changed"
+    assert all(event[0] == "scan" for event in ctrl.events)
+
+
+@pytest.mark.parametrize("response", [
+    {}, None, {"success": False, "message": "No drawing"}, {"success": False, "name": "B.dwg"},
+    {"name": "B.dwg", "ok": False}, {"error": "Busy"}, {"name": "  "}, {"path": "directory"},
+])
+def test_failed_document_info_does_not_create_a_fictitious_drawing(drawings, monkeypatch, response):
+    ctrl, db = drawings
+    assert query_tools.scan_all_entities().ok
+    origin = db.get_context()
+    monkeypatch.setattr(ctrl, "get_document_info", lambda: response)
+    file_tools.get_document_info()
+    assert "失败" in file_tools.create_snapshot()
+    assert db.get_context() == origin and db.get_scan_drawing_id() == origin.drawing_id
+    assert ctrl.events == [("scan", "A.dwg")]
+
+
+@pytest.mark.parametrize("field", ["thread_id", "conversation_id", "workspace_id"])
+def test_scan_origin_is_persistent_and_scoped(drawings, field):
+    ctrl, db = drawings
+    assert query_tools.scan_all_entities().ok
+    origin = db.get_context()
+    ctrl.active = "B.dwg"
+    file_tools.get_document_info()
+    assert CADDatabase(db.db_path).get_scan_drawing_id() == origin.drawing_id
+    db.configure_context(**{field: "independent"})
+    assert db.get_scan_drawing_id() is None
+    assert query_tools.scan_all_entities().ok
+    assert db.get_scan_drawing_id() == db.get_context().drawing_id
+    db.configure_context(**{field: getattr(origin, field)})
+    assert db.get_scan_drawing_id() == origin.drawing_id
+    result = server.execute_cad_plan(None, {"steps": [move()]}, allow_modify=True)
+    assert result["data"]["error_code"] == "drawing_changed"
+
+
+def test_migration_keeps_the_old_active_scan_for_the_upgrading_thread(drawings):
+    _, db = drawings
+    assert query_tools.scan_all_entities().ok
+    origin = db.get_context()
+    with db._conn() as conn:
+        conn.execute("ALTER TABLE cad_threads DROP COLUMN scan_drawing_id")
+    migrated = CADDatabase(db.db_path)
+    assert migrated.get_scan_drawing_id() == origin.drawing_id
+    migrated.configure_context(thread_id="other")
+    assert migrated.get_scan_drawing_id() is None
+
+
+def test_failed_publication_rolls_back_scan_and_thread_identity_together(drawings):
+    ctrl, db = drawings
+    assert query_tools.scan_all_entities().ok
+    origin = db.get_context().drawing_id
+    ctrl.active = "B.dwg"
+    with db._conn() as conn:
+        conn.execute("""
+            CREATE TRIGGER fail_scan_publication BEFORE UPDATE OF scan_drawing_id ON cad_threads
+            BEGIN SELECT RAISE(ABORT, 'Interrupted'); END
+        """)
+    assert not query_tools.scan_all_entities().ok
+    assert db.get_context().drawing_name == "B.dwg"
+    assert not db.get_scan_state() and db.get_entity("A1") is None
+    assert db.get_scan_drawing_id() == origin
+    result = server.execute_cad_plan(None, {"steps": [move()]}, allow_modify=True)
+    assert result["data"]["error_code"] == "drawing_changed"
+
+
+@pytest.mark.parametrize("operation", ["open", "create", "import"])
+def test_explicit_document_change_allows_native_handles_without_a_scan(drawings, monkeypatch, operation):
+    ctrl, db = drawings
+    assert query_tools.scan_all_entities().ok
+    ctrl.active = "B.dwg"
+    response = {"success": True, "message": "OK", "name": ctrl.active}
+    if operation == "open":
+        monkeypatch.setattr(ctrl, "open_drawing", lambda *_: response, raising=False)
+        drawing_tools.open_drawing(str(ctrl.root / ctrl.active))
+    elif operation == "create":
+        monkeypatch.setattr(ctrl, "create_drawing", lambda *_: response, raising=False)
+        drawing_tools.create_new_drawing()
+    else:
+        monkeypatch.setattr(ctrl, "import_dxf", lambda *a, **k: response, raising=False)
+        assert file_tools.import_dxf("test.dxf", allow_modify=True)["ok"]
+    assert db.get_scan_drawing_id() is None
+    result = server.execute_cad_plan(None, {"steps": [move()]}, allow_modify=True, validate_after_plan=False)
+    assert result["ok"] and ("move", "B.dwg", "A1") in ctrl.events
 
 
 def test_native_failure_on_same_drawing_is_never_replayed(drawings):

@@ -1,0 +1,4 @@
+# Preserve AutoCAD exports byte-for-byte on Windows and Unix, including DXF line endings.
+*.DXF binary
+*.dwg binary
+*.pdf binary

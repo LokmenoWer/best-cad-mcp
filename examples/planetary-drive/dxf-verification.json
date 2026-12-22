@@ -1,0 +1,29 @@
+{
+  "ezdxf": "1.4.5",
+  "models": [
+    "orbit-09.DXF",
+    "orbit-10.DXF"
+  ],
+  "dxf_version": "AC1032",
+  "entities_per_model": 525,
+  "changed_handles": [
+    "98",
+    "99",
+    "9A",
+    "9B",
+    "9C",
+    "9D",
+    "9E",
+    "9F"
+  ],
+  "changed_circle_group_codes": [
+    40
+  ],
+  "unchanged": 517,
+  "unchanged_cells": 60,
+  "unchanged_table_graphics": 74,
+  "ignored_table_group_codes": [
+    310,
+    360
+  ]
+}

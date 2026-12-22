@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+from string import hexdigits
 from typing import Any, Sequence
 
 from src.cad_database import CADWorkspaceContext
@@ -13,6 +14,10 @@ from .common import bbox_dict, clean_row, decode_json
 from .schema import CURRENT_SCAN_ID_SQL
 
 _DRAWING = "e.workspace_id=? AND e.drawing_id=?"
+# Whole-drawing aggregates need no handle order. The shorter scope index,
+# created by CADDatabase, walks one drawing in rowid order. The handle index
+# can turn a single aggregate into thousands of nonsequential page reads.
+_DRAWING_ENTITIES = "cad_entities e INDEXED BY idx_entities_scope"
 _THREAD = "workspace_id=? AND drawing_id=? AND conversation_id=? AND thread_id=?"
 _HAS_BBOX = """e.bbox_min_x IS NOT NULL AND e.bbox_min_y IS NOT NULL
                AND e.bbox_max_x IS NOT NULL AND e.bbox_max_y IS NOT NULL"""
@@ -53,10 +58,19 @@ def entity_predicate(handles: Sequence[str] | None, layer: str | None, bbox: Seq
     conditions = [_DRAWING]
     params: list[Any] = []
     if handles is not None:
-        if isinstance(handles, str) or not all(isinstance(h, str) and h.strip() for h in handles):
+        if isinstance(handles, str):
             raise ValueError("handles must be a list of non-empty native handles.")
+        # Scans store uppercase hex handles. Expand only the bound values so
+        # SQLite can still use the native_handle index and return original IDs.
+        keys: dict[str, None] = {}
+        for raw in handles:
+            if not isinstance(raw, str) or not (handle := raw.strip()):
+                raise ValueError("handles must be a list of non-empty native handles.")
+            keys[handle] = None
+            if len(handle) <= 16 and all(ch in hexdigits for ch in handle):
+                keys[handle.upper()] = keys[handle.lower()] = None
         conditions.append("e.native_handle IN (SELECT value FROM json_each(?))")
-        params.append(json.dumps(list(dict.fromkeys(h.strip() for h in handles))))
+        params.append(json.dumps(list(keys)))
     if layer is not None:
         conditions.append("e.layer=?")
         params.append(layer)
@@ -115,7 +129,7 @@ class IRReader:
         default = "0" if field == "layer" else "Unknown"
         rows = self.conn.execute(
             f"""SELECT coalesce(nullif(e.{field}, ''), ?) AS label, count(*) AS n
-                FROM cad_entities e WHERE {_DRAWING} GROUP BY label ORDER BY n DESC, label""",
+                FROM {_DRAWING_ENTITIES} WHERE {_DRAWING} GROUP BY label ORDER BY n DESC, label""",
             (default, *self.drawing),
         )
         return dict(rows)
@@ -139,8 +153,9 @@ class IRReader:
 
     def topology_total(self, table: str, *, filtered: bool = False) -> int:
         where, params = (self.where, self.params) if filtered else (_DRAWING, self.drawing)
+        entities = "cad_entities e" if filtered else _DRAWING_ENTITIES
         return self.scalar(
-            f"SELECT count(*) FROM cad_entities e JOIN {table} t ON t.entity_handle=e.handle WHERE {where}",
+            f"SELECT count(*) FROM {entities} JOIN {table} t ON t.entity_handle=e.handle WHERE {where}",
             params,
         )
 
@@ -149,7 +164,7 @@ class IRReader:
         row = self.conn.execute(
             f"""SELECT count(*), count(*) FILTER (WHERE {_HAS_BBOX}),
                        min(e.bbox_min_x), min(e.bbox_min_y), max(e.bbox_max_x), max(e.bbox_max_y)
-                FROM cad_entities e WHERE {_DRAWING}""",
+                FROM {_DRAWING_ENTITIES} WHERE {_DRAWING}""",
             self.drawing,
         ).fetchone()
         total, with_bbox = row[:2]
@@ -158,7 +173,7 @@ class IRReader:
             "layers": self.scalar(
                 f"""SELECT count(*) FROM (
                         SELECT native_name FROM cad_layers e WHERE {_DRAWING} UNION
-                        SELECT coalesce(nullif(layer,''),'0') FROM cad_entities e WHERE {_DRAWING}
+                        SELECT coalesce(nullif(layer,''),'0') FROM {_DRAWING_ENTITIES} WHERE {_DRAWING}
                     )""",
                 self.drawing * 2,
             ),

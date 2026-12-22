@@ -13,6 +13,7 @@ import pytest
 from src.cad_database import CADDatabase
 from src.cad_understanding.common import ensure_understanding_schema
 from src.cad_understanding.run_history import PlanRun, RunConflict, get_cad_plan_run
+from src.cad_understanding.workflow import compile_cad_workflow
 from src.operation_result import OperationText
 from src.scan_state import ScanPage
 
@@ -106,6 +107,11 @@ def test_interrupted_run_is_evidence_only_after_reopening(db):
     del run
     gc.collect()
     reopened = CADDatabase(db.db_path)
+    reopened.configure_context(workspace_id="w", conversation_id="c", thread_id="t", drawing_name="active")
+    missing = get_cad_plan_run(database=reopened, request_id="not-replayable")
+    assert not missing["ok"] and missing["data"] == {"error_code": "run_not_found"}
+    assert missing["next_tools"] == ["get_document_info"]
+    assert identifier not in str(missing)
     reopened.configure_context(workspace_id="w", conversation_id="c", thread_id="t", drawing_name="a.dwg")
     data = inspect(reopened, run_id=identifier)
     assert data["run"]["status"] == "interrupted"
@@ -117,18 +123,38 @@ def test_interrupted_run_is_evidence_only_after_reopening(db):
     assert exc.value.run_id == identifier
 
 
-def _exit_after_intent(db_path):
+def _exit_after_intent(db_path, spec):
     """Simulate a host exiting during the native call, without Python cleanup."""
     db = CADDatabase(db_path)
     db.configure_context(workspace_id="w", conversation_id="c", thread_id="t", drawing_name="a.dwg")
-    spec = plan()
     run = PlanRun.start(db, spec, "hard-stop")
     run.before_step(0, spec["steps"][0])
     os._exit(17)
 
 
 def test_intent_survives_abrupt_process_exit(db):
-    child = multiprocessing.get_context("spawn").Process(target=_exit_after_intent, args=(db.db_path,))
+    ring = {"kind": "ring", "center": [0, 0], "layer": "0", "outer_diameter": 20, "bore_diameter": 8}
+    target = {**ring, "bore_diameter": 10}
+
+    def publish(bore_radius):
+        rows = [
+            {
+                "handle": handle,
+                "type": "AcDbCircle",
+                "layer": "0",
+                "geometry": {"center": [0, 0, 0], "normal": [0, 0, 1], "radius": radius},
+            }
+            for handle, radius in (("A1", 10), ("A2", bore_radius))
+        ]
+        db.upsert_entities_batch(rows, scan=ScanPage(2, 0, 2, 2, {}, "replace"))
+
+    publish(4)
+    baseline = compile_cad_workflow(ring, database=db)["data"]
+    assert baseline["status"] == "satisfied"
+    refs = {key: baseline[key] for key in ("bindings", "binding_id")}
+    edit = compile_cad_workflow(target, database=db, **refs)["data"]["plan"]
+    assert len(edit["steps"]) == 1
+    child = multiprocessing.get_context("spawn").Process(target=_exit_after_intent, args=(db.db_path, edit))
     child.start()
     try:
         child.join(timeout=20)
@@ -141,9 +167,54 @@ def test_intent_survives_abrupt_process_exit(db):
     observed = inspect(db, request_id="hard-stop")
     assert observed["run"]["status"] == "interrupted"
     assert observed["run"]["pending_step"] == 0 and observed["steps"][0]["status"] == "unconfirmed"
+    # Even the first native call might have taken effect without returning.
+    # Do not declare the old design satisfied or propose the same resize again.
+    assert db.get_scan_state()["stale"]
+    assert compile_cad_workflow(ring, database=db)["data"]["status"] == "blocked"
+    assert compile_cad_workflow(target, database=db, **refs)["data"]["status"] == "blocked"
+    publish(5)
+    assert compile_cad_workflow(target, database=db, **refs)["data"]["status"] == "satisfied"
     with pytest.raises(RunConflict) as conflict:
-        PlanRun.start(db, plan(), "hard-stop")
+        PlanRun.start(db, edit, "hard-stop")
     assert conflict.value.code == "duplicate_request"
+
+
+def test_each_write_intent_invalidates_only_its_preceding_scan(db):
+    spec = plan(2)
+    page = ScanPage(0, 0, 0, 0, {}, "replace")
+    db.upsert_entities_batch([], scan=page)
+    scan = db.get_scan_state()
+    run = PlanRun.start(db, spec, "step-checks")
+    assert db.get_scan_state() == scan
+    for index, step in enumerate(spec["steps"]):
+        run.before_step(index, step)
+        assert db.get_scan_state()["stale"]
+        # Per-step verification publishes a new scan before the step receipt.
+        db.upsert_entities_batch([], scan=page)
+        scan = db.get_scan_state()
+        run.after_step(index, {})
+        assert scan["complete"] and db.get_scan_state() == scan
+    run.finish({"ok": True, "data": {"after_artifacts": {"rescan": OperationText("ok", scan=scan)}}})
+    assert not inspect(db)["run"]["needs_rescan"]
+
+
+def test_failed_scan_invalidation_rolls_back_step_intent(db, monkeypatch):
+    spec = plan()
+    db.upsert_entities_batch([], scan=ScanPage(0, 0, 0, 0, {}, "replace"))
+    scan = db.get_scan_state()
+    run = PlanRun.start(db, spec, "atomic-intent")
+    original = db._write_scan_state
+
+    def fail_after_write(conn, state):
+        original(conn, state)
+        raise sqlite3.OperationalError("simulated scan update failure")
+
+    monkeypatch.setattr(db, "_write_scan_state", fail_after_write)
+    with pytest.raises(sqlite3.OperationalError, match="simulated scan update failure"):
+        run.before_step(0, spec["steps"][0])
+    assert db.get_scan_state() == scan
+    data = inspect(db)
+    assert data["run"]["status"] == "pending" and data["steps"][0]["status"] == "not_started"
 
 
 @pytest.mark.parametrize(

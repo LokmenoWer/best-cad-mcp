@@ -14,6 +14,29 @@ from src.tool_routing import ToolRouter
 
 
 TASKS = """
+修改标注尺寸文字 set_dimension_text_override
+修改尺寸标注文字 set_dimension_text_override
+只改标注的文字 set_dimension_text_override
+将尺寸标注文本改为公差 set_dimension_text_override
+把尺寸文字改成带前缀的实测值 set_dimension_text_override
+恢复标注实测值 set_dimension_text_override
+将尺寸标注数值改成 80 set_dimension_text_override
+change dimension text set_dimension_text_override
+clear the dimension text override set_dimension_text_override
+edit a dimension label set_dimension_text_override
+移动标注文字 set_dimension_text_position
+把标注文字挪到图外 set_dimension_text_position
+move dimension text set_dimension_text_position
+查看标注文字 get_dimension_measurement
+read dimension text get_dimension_measurement
+清空选择集 clear_selection_set
+删除选择集 delete_selection_set
+delete selection set delete_selection_set
+删除选择集中的实体 erase_selection_entities
+erase selection entities erase_selection_entities
+修改文字内容 set_text_properties
+画文字 draw_text
+draw a label draw_text
 导出 PDF export_pdf
 把图纸转成pdf export_pdf
 将当前图纸另存为DXF export_dxf
@@ -129,7 +152,7 @@ def test_compact_profile_routing_and_overrides(monkeypatch):
     monkeypatch.setenv("CAD_MCP_TOOL_PROFILE", "agent")
     monkeypatch.delenv("CAD_MCP_TOOLS_INCLUDE", raising=False)
     monkeypatch.delenv("CAD_MCP_TOOLS_EXCLUDE", raising=False)
-    assert len(AGENT_TOOLS) == 60
+    assert len(AGENT_TOOLS) == 63
     assert "send_command" not in AGENT_TOOLS
     registered = server._registered_tools()
     assert {tool.name for tool in registered if server._tool_enabled(tool.name)} == AGENT_TOOLS

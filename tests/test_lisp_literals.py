@@ -1,4 +1,5 @@
 import math
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,6 +15,21 @@ def _controller() -> CADController:
     ctrl.acad = None
     ctrl.doc = None
     return ctrl
+
+
+def _record_edit(doc, sent, kind, count):
+    """Simulate the native objects created by the validated, non-interactive command."""
+    doc.GetVariable.return_value = 0
+    doc.ModelSpace.Count = 2
+    doc.HandleToObject.return_value = SimpleNamespace(ObjectName="AcDbLine", StartPoint=(0, 0, 0), EndPoint=(5, 0, 0))
+    doc.ModelSpace.Item.side_effect = lambda i: SimpleNamespace(Handle=f"F{i}", ObjectName=kind)
+
+    def run(lisp, wait=True):
+        sent.append(lisp)
+        doc.ModelSpace.Count += count
+        return {"success": True}
+
+    return run
 
 
 def test_lisp_handle_rejects_breakout_characters():
@@ -49,7 +65,7 @@ def test_fillet_does_not_send_an_injected_handle(monkeypatch):
     ctrl.acad = acad
     ctrl.doc = doc
     sent = []
-    monkeypatch.setattr(ctrl, "run_lisp", lambda lisp, wait=True: sent.append(lisp) or {"success": True})
+    monkeypatch.setattr(ctrl, "run_lisp", _record_edit(doc, sent, "AcDbArc", 1))
     rejected = ctrl.fillet('ABC"); (command "ERASE")', "10", 1)
     assert rejected["success"] is False
     assert sent == []
@@ -73,7 +89,7 @@ def test_divide_escapes_block_names_before_send(monkeypatch):
     ctrl.acad = acad
     ctrl.doc = doc
     sent = []
-    monkeypatch.setattr(ctrl, "run_lisp", lambda lisp, wait=True: sent.append(lisp) or {"success": True})
+    monkeypatch.setattr(ctrl, "run_lisp", _record_edit(doc, sent, "AcDbBlockReference", 3))
     rejected = ctrl.divide("AA", 4, "bad\nname")
     assert rejected["success"] is False
     assert sent == []

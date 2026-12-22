@@ -37,6 +37,30 @@ def resolve_color(color) -> int:
         return ACI_COLORS.get(color.lower(), 7)
     return 7
 
+def checked_color_index(color: Any) -> int:
+    """Reject an invalid drawing color before creating the native entity."""
+    if isinstance(color, str):
+        key = color.strip().lower()
+        if key in ACI_COLORS:
+            return ACI_COLORS[key]
+        if key.isdecimal():
+            color = int(key)
+    if isinstance(color, int) and not isinstance(color, bool) and 0 <= color <= 256:
+        return color
+    raise ValueError(f"Expected an AutoCAD color name or ACI 0..256, got {color!r}.")
+
+
+def apply_entity_color(entity: Any, color: Any) -> None:
+    """Set an explicitly requested index and verify it on the same native object."""
+    index = checked_color_index(color)
+    # An active CECOLOR override can defeat the API default on newly drawn entities.
+    if index == 256 and com_get(entity, "Color") == 256:
+        return
+    if not com_set(entity, "Color", index) or com_get(entity, "Color") != index:
+        handle = com_get(entity, "Handle", "unknown")
+        raise RuntimeError(f"Entity {handle} was created but AutoCAD did not retain ACI {index}. Inspect before retrying.")
+
+
 def color_name(aci: int) -> str:
     """Get the name of an ACI color index."""
     for name, idx in ACI_COLORS.items():
@@ -162,8 +186,13 @@ def format_error(message: str) -> str:
     return OperationText(f"ERROR: {message}", ok=False)
 
 
-def prepare_drawing_layer(controller: Any, name: Optional[str]) -> Optional[str]:
-    """Stop creation when a requested layer cannot be created or activated."""
+def prepare_drawing_layer(controller: Any, name: Optional[str], color: Any = "bylayer") -> Optional[str]:
+    """Stop creation when a requested layer or color cannot be applied."""
+    if color != "bylayer":
+        try:
+            checked_color_index(color)
+        except ValueError as exc:
+            return format_error(str(exc))
     if name is None:
         return None
     if not name.strip():
@@ -208,8 +237,8 @@ def validate_coordinate(x: Any, y: Any, z: Any = None) -> Tuple[float, float, Op
         fy = float(y)
         fz = float(z) if z is not None else None
         return (fx, fy, fz)
-    except (ValueError, TypeError):
-        raise ValueError(f"无效坐标: ({x}, {y}, {z})")
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f"无效坐标: ({x}, {y}, {z})") from exc
 
 def validate_positive(value: float, name: str = "value") -> float:
     value = float(value)

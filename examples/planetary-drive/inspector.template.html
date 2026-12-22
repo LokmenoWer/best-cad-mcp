@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>P-018 · best-cad-mcp</title>
+<style>
+:root{color-scheme:light;--ink:#0d2937;--steel:#45636c;--line:#cbd7d7;--orange:#ff9148;--hot:#c64912;--teal:#007693;font-family:Inter,"Segoe UI","Microsoft YaHei",sans-serif;font-size:16px;color:var(--ink);background:#eef2ef}
+*{box-sizing:border-box}body{margin:0}button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;border-radius:4px;min-height:36px}button:focus-visible,summary:focus-visible{outline:3px solid #df6434;outline-offset:3px}
+.wrap{max-width:1216px;width:92%;margin:auto}header{display:flex;align-items:center;gap:13px;height:72px;border-bottom:1px solid var(--line)}
+.brand{font-weight:750;font-size:24px;letter-spacing:-1px;display:inline-flex;align-items:center;gap:10px}.mono,.handle,dt,.tag{font-family:Consolas,"SFMono-Regular","Microsoft YaHei",monospace;font-variant-numeric:tabular-nums}
+.tag{color:var(--steel);font-size:14px;letter-spacing:.03em;font-weight:600}.topline{margin-right:auto;padding-left:14px;border-left:1px solid #a7b7bb}
+#lang{font-weight:650;font-size:14px;padding:4px 14px;border:1px solid #a6baba}#lang:hover,.step:hover{background:white}
+.intro{display:flex;align-items:center;gap:24px;justify-content:space-between;padding:30px 0}h1{font-size:clamp(27px,3.5vw,47px);line-height:1.12;letter-spacing:-.045em;margin:0 0 9px}p{margin:0;color:var(--steel);line-height:1.5}.goal{font-size:clamp(26px,4.2vw,58px);white-space:nowrap;font-weight:700;letter-spacing:-.04em}.goal span{color:var(--hot)}.goal small{font-size:.38em;letter-spacing:0;margin-left:.45em}
+.sheet{display:grid;grid-template-columns:1.06fr 1fr;box-shadow:0 10px 34px #15385010;border-radius:9px;overflow:hidden;background:#fff}
+.blueprint{position:relative;background:linear-gradient(0deg,#3873881a 1px,transparent 1px),linear-gradient(90deg,#3873881a 1px,transparent 1px),radial-gradient(ellipse at 60% 55%,#183f54 0%,#0a2433 75%);background-size:24px 24px,24px 24px,100% 100%;display:flex;align-items:center;justify-content:center;padding:24px 18px 19px;min-width:0}
+#cover{width:100%;max-width:525px;overflow:visible}
+.corner{position:absolute;color:#a1c9d6;left:24px;top:24px;font-size:13px;letter-spacing:.08em}.scale{position:absolute;right:24px;bottom:22px;font-size:13px;color:#b8d9e3}
+#cover .station{cursor:pointer;outline:none}#cover .station .num{fill:#d6e7eb;font-size:5.25px;font-weight:700}#cover .station .token{stroke:#4c8399;fill:#113547;stroke-width:.32}
+#cover .station.selected .token,#cover .station:focus-visible .token,#cover .station:hover .token{fill:var(--orange);stroke:var(--orange)}#cover .station.selected .num,#cover .station:focus-visible .num,#cover .station:hover .num{fill:#092333}
+#cover .station .accent{fill:#ff9d551f;stroke:var(--orange)}#cover .station.selected .accent,#cover .station:hover .accent{fill:var(--orange);stroke:#fff}
+#cover .station .pointer{stroke:#67a0b3}#cover .station.selected .pointer{stroke:var(--orange);stroke-width:.55}
+#cover .station:focus-visible .token{stroke:white;stroke-width:1}
+#cover.before .station .accent{fill:#1ba9c428;stroke:#56cde8;stroke-dasharray:1.4 .65}
+#cover.before .station.selected .accent{fill:#56cde8;stroke:#fff}
+.panel{padding:25px 34px 27px;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.summary,.bar,.nav{display:flex;align-items:center;justify-content:space-between;gap:10px}.handle{font-size:30px;letter-spacing:-.05em;font-weight:700}.handle small{font-size:14px;color:var(--steel);font-weight:400;letter-spacing:0}
+.step{display:grid;place-items:center;width:37px;height:37px;border:1px solid #bdd0d4}.step:hover{background:#f0f5f6}.step svg{width:18px;height:18px}.nav{gap:8px}
+.tabs{display:flex;gap:4px;border-radius:7px;padding:4px;background:#eef2f1}.tabs button{flex:1;color:#37505e;font-size:14px;font-weight:600;padding:4px 8px}
+.tabs button[aria-pressed=true]{background:white;color:var(--ink);box-shadow:0 1px 5px #13313f20}.tabs button:hover{color:var(--hot)}
+#detail{display:block;margin:auto;width:100%;max-height:258px;min-height:176px}
+dl{margin:0;display:grid;gap:0}.row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #dfE7e6;padding:11px 0}dt{color:#44646e;font-size:13px}dd{margin:0;font-size:15px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}dd span{color:var(--hot)}
+.numbers{display:grid;grid-template-columns:repeat(4,1fr);padding:28px 0;gap:15px}.numbers div{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;border-left:1px solid var(--line);padding-left:20px}
+.numbers div:first-child{border-left:none;padding-left:0}.numbers strong{font-size:35px;line-height:1;font-weight:650;letter-spacing:-.04em}.numbers span{font-size:14px;line-height:1.25;color:var(--steel)}
+details{border-top:1px solid var(--line);padding:18px 0 36px;font-size:14px;line-height:1.6}summary{cursor:pointer;color:var(--steel);font-weight:600}details p{max-width:87ch;margin-top:12px}pre{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--steel)}
+@media (max-width:920px){.panel{padding:20px}.numbers div{display:block}.numbers span{display:block;margin-top:7px}.blueprint{padding:24px 12px}.goal{font-size:34px}.wrap{width:94%}.intro{padding:22px 0}.intro p{font-size:14px}dd{font-size:13px}dt{font-size:12px}.handle{font-size:26px}}
+@media (max-width:735px){.sheet{grid-template-columns:1fr}.intro{display:block}.intro p{margin-top:10px}h1{margin-bottom:0}.goal{margin-top:12px;font-size:28px}.topline{font-size:12px;padding-left:8px}.wrap{width:91%}.brand{font-size:20px}header{height:58px;gap:8px}.blueprint{padding:24px 8px}.corner,.scale{font-size:11px}.corner{top:15px;left:15px}.scale{right:15px;bottom:14px}.panel{padding:18px 16px 10px;gap:10px}.numbers{grid-template-columns:1fr 1fr;gap:20px 10px}.numbers div:nth-child(odd){border:0;padding-left:0}.numbers strong{font-size:29px}.numbers span{font-size:13px}.tabs button{font-size:13px}.row{flex-wrap:wrap;gap:5px}.handle{font-size:25px}.handle small{font-size:12px}}
+@media(max-width:400px){.topline{display:none}#lang{margin-left:auto}.brand{font-size:20px}.panel{padding-inline:12px}.tabs button{padding:3px 5px}}
+@media(max-width:475px){.handle small{display:block;margin-top:3px}.handle{line-height:1.1}}
+@media(min-width:476px){.handle small::before{content:" / "}}
+@media print{.wrap{width:100%}.sheet{grid-template-columns:1fr 1fr}.blueprint{print-color-adjust:exact}.nav,#lang{display:none}}
+[hidden]{display:none!important}
+.switch{display:flex;gap:23px;align-items:center;margin:0 0 16px}.switch button{display:flex;align-items:center;gap:9px;font-weight:600;border-radius:0;padding:7px 0 10px;border-bottom:3px solid transparent;color:var(--steel)}
+.switch b{font-size:12px;opacity:.8}.switch button[aria-pressed=true]{color:var(--ink);border-color:#db601d}.switch button[aria-pressed=true] b{color:var(--hot)}
+#cover.resume .station .accent{fill:#ff9148;stroke:#ffc995}
+#cover.resume .station .num{fill:#102d3c}#cover.resume .station .token{fill:#ff9148;stroke:#ffc995}
+#cover.resume .station.done .token{fill:#134353;stroke:#73cfcd}
+#cover.resume .station.done .num{fill:#c2f3ea}#cover.resume .station.done .accent{fill:#0c3447;stroke:#73cfcd}
+#cover.resume .station:hover .token,#cover.resume .station:focus-visible .token{stroke:white;stroke-width:.8}
+.checkmark,#cover.resume .station.done .plus{display:none}#cover.resume .station.done .checkmark{display:inline}
+#resume{gap:18px;padding:32px 36px}.big{display:flex;gap:12px;align-items:baseline}#todo{font-size:60px;line-height:1;letter-spacing:-.05em;font-weight:700;color:#bd470b}
+#resume h2{font-size:22px;margin:0}#resume p{font-size:15px}
+#badges{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-top:13px}#badges div{padding:10px;text-align:center;color:#a44210;border:1px solid #ffc191;background:#ffeddd;font-weight:600;border-radius:5px}
+#badges .done{color:#225960;border-color:#bedadb;background:#ecf5f2}
+.plan-status{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;padding:8px 0;border-bottom:1px solid var(--line)}
+#status{color:var(--hot);font-weight:700}#status.ok,#todo.ok{color:#166760}
+#log{border-radius:6px;background:#102c3b;color:#ecfafa;padding:16px;line-height:1.65;font-size:15px}
+#caption{font-size:13px!important;line-height:1.55}
+@media(max-width:920px){#resume{padding:22px;gap:15px}.switch{margin-bottom:12px}.switch button{font-size:14px}}
+@media(max-width:475px){#resume{padding:16px;gap:13px}#resume p{font-size:14px}#todo{font-size:46px}.plan-status{font-size:12px;flex-wrap:wrap}#log{padding:12px;font-size:13px}.switch{gap:16px}.switch button{font-size:13px;gap:4px}#badges div{padding:9px 5px}}
+#labelSheet{margin-bottom:25px}.plot{position:relative;display:grid;align-content:center;padding:22px;background:#fcfcfb;border-right:1px solid #dae2e0}
+.plot img{display:block;width:100%;max-width:535px;aspect-ratio:1;margin:auto}.plot p{font-size:12px;font-weight:600;color:#46616a;text-align:center;margin-top:12px;letter-spacing:.03em}
+#labelPanel{gap:17px;justify-content:center}#labelPanel .row{padding:12px 0}
+#labelDisplay{color:var(--hot);font-size:23px}.labelNote{min-height:3em;font-size:15px}#labelPanel .summary{gap:8px;flex-wrap:wrap}
+#undo{background:#fff3e9;border:1px solid #f7d6ba;border-radius:6px;padding:6px 14px}
+#undo summary{padding:5px 0;color:#97350c}#undo p{margin:3px 0 7px;color:var(--ink)}#undo span:first-child{font-weight:700}
+@media(max-width:920px){.plot{padding:12px}#labelPanel{gap:13px}#labelPanel .row{padding:9px 0}}
+@media(max-width:735px){.plot{border-right:none;border-bottom:1px solid var(--line)}#labelPanel{padding-bottom:16px}.switch{justify-content:space-between;gap:10px}.switch button{gap:6px}}
+@media(max-width:565px){.switch b{display:none}.switch button{font-size:13px}.switch{gap:7px}#labelPanel .tabs button{font-size:13px;padding:4px}.labelNote{font-size:14px}}
+@media(max-width:370px){.switch button{font-size:12px}.switch{gap:5px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="brand"><svg width="26" height="28" viewBox="0 0 26 28" aria-hidden="true"><path fill="#f97830" d="M13 0 25 7V21L13 28 1 21V7Z"/><path fill="#102d3c" d="M13 6 20 10V18L13 22 6 18V10Z"/><circle cx="13" cy="14" r="2.7" fill="white"/></svg>best-cad-mcp</div>
+<div id="version" class="tag topline"></div>
+<button id="lang" type="button"></button>
+</header>
+<main>
+<div class="intro"><div><h1 id="title"></h1><p id="lead"></p></div>
+<div class="goal">Ø9 <span>→ Ø10</span><small>mm</small></div></div>
+<div class="switch">
+<button id="compareTab" aria-pressed="true"><b class="mono">01</b><span data-t="compare"></span></button>
+<button id="resumeTab" aria-pressed="false"><b class="mono">02</b><span data-t="resume"></span></button>
+<button id="labelTab" aria-pressed="false"><b class="mono">03</b><span data-t="labels"></span></button>
+</div>
+<section class="sheet" id="coverSheet">
+<div class="blueprint">
+<div class="corner mono">P-018 / 03</div>
+<svg id="cover" viewBox="-78 -78 156 156" role="group"></svg>
+<div class="scale mono">PCD Ø84</div>
+</div>
+<div class="panel" id="compare">
+<div class="summary"><div class="handle" aria-live="polite"><span id="identity"></span><small id="feature"></small></div>
+<div class="nav"><button class="step" id="prev"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 3 6 10 13 17" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+<button class="step" id="next"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 3 14 10 7 17" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div></div>
+<div class="tabs"><button data-mode="before" data-t="old"></button><button data-mode="overlay" data-t="both"></button><button data-mode="after" data-t="new"></button></div>
+<svg id="detail" viewBox="0 0 428 246" role="img"></svg>
+<dl>
+<div class="row"><dt data-t="radius"></dt><dd id="r" class="mono"></dd></div>
+<div class="row"><dt data-t="center"></dt><dd class="mono" id="xy"></dd></div>
+<div class="row"><dt data-t="shift"></dt><dd class="mono" id="shift"></dd></div>
+</dl>
+</div>
+<div class="panel" id="resume" hidden>
+<div>
+<div class="big" aria-live="polite"><strong id="todo"></strong><h2 data-t="left"></h2></div>
+<div class="plan-status"><span id="progress"></span><span id="status" class="mono"></span></div>
+</div>
+<div><p data-t="legend"></p><div id="badges" class="mono"></div></div>
+<div id="log" class="mono" aria-live="polite"></div>
+<div class="tabs"><button data-mask="0" data-t="start"></button><button id="trial" data-t="trial"></button><button data-mask="255" data-t="end"></button></div>
+<p id="caption"></p>
+</div>
+</section>
+<section id="labelSheet" class="sheet" hidden>
+<div class="plot"><img id="borePlot" alt=""><p data-t="plotCredit" class="mono"></p></div>
+<div class="panel" id="labelPanel">
+<div class="summary"><div class="handle" id="labelHandles"></div><div class="tag" id="boreHandle"></div></div>
+<div class="tabs"><button data-label="literal" data-t="literal"></button><button data-label="reference" data-t="reference"></button><button data-label="cleared" data-t="cleared"></button></div>
+<dl aria-live="polite">
+<div class="row"><dt data-t="display"></dt><dd id="labelDisplay"></dd></div>
+<div class="row"><dt>TextOverride</dt><dd class="mono" id="override"></dd></div>
+<div class="row"><dt data-t="position"></dt><dd class="mono" id="textPoint"></dd></div>
+<div class="row"><dt data-t="measured"></dt><dd class="mono" id="measurement"></dd></div>
+</dl>
+<p class="labelNote" id="labelNote"></p>
+<details id="undo"><summary><span id="rejected" class="mono"></span> · <span data-t="undo"></span></summary><p id="undoLog"></p></details>
+</div>
+</section>
+<div class="numbers">
+<div><strong id="count"></strong><span data-t="all"></span></div>
+<div><strong id="same"></strong><span data-t="stable"></span></div>
+<div><strong id="table"></strong><span data-t="cells"></span></div>
+<div><strong id="pending"></strong><span data-t="pending"></span></div>
+</div>
+<details><summary data-t="info"></summary><p data-t="method"></p><p data-t="limits"></p><pre id="hashes"></pre></details>
+</main>
+</div>
+<script type="application/json" id="records">__P018_DATA__</script>
+
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const D=JSON.parse($("records").textContent);
+const dict={
+ en:{
+  title:"Inspect the eight mounting holes",
+  lead:"Select a handle on the cover to compare its two DXF records.",
+  old:"Original",both:"Overlay",new:"Revised",prev:"Previous hole",next:"Next hole",hole:"Hole",handle:"Handle",
+  radius:"Radius · DXF 40",center:"Center · X, Y",shift:"Center shift",all:"Model-space entities",
+  stable:"Unchanged entities",cells:"Table cells verified",pending:"Steps on repeat",info:"How this comparison was made",
+  method:"The drawing is a projection of the P-018 cover. The dashed blue edge is the Ø9 through hole. The orange edge is its Ø10 replacement. Both outer rings stay in place. The coordinates use world X and Y in millimetres, with Z at zero.",
+  limits:"The generator checks both DXF exports against native AutoCAD 2020 measurements. It compares re-encoded model-space tags, ignoring table cache and owner fields 310 and 360, then checks all table cells and display geometry separately. The final count comes from recompiling the same requirement after reopening the DWG. This page runs offline from embedded measurements.",
+  compare:"Compare drawings",resume:"Resume an edit",resumeTitle:"Where should the next agent pick up?",
+  resumeLead:"Toggle any hole on the cover to mark the work already completed.",
+  left:"edits remaining",done:"completed",legend:"Orange holes still need work. The check marks show holes already at Ø10.",
+  start:"Start",trial:"AutoCAD trial",end:"All done",none:"No writes required",
+  recorded:"The first process confirmed only two edits. The next one measured three holes at Ø10, including {id}. It resized just the five still at Ø9. This is an offline replay.",
+  source:"These are saved compiler outputs for all 256 combinations of the eight holes, using measurements from the DXF pair. This offline replay does not write to AutoCAD.",
+  labels:"Check a label",labelTitle:"What does the saved DWG show?",labelLead:"Switch between three AutoCAD plots of the same bore. The diameter stays at 40 mm.",
+  display:"DWG display text",measured:"Measurement / bore",position:"Text · X, Y",dimension:"Dimension",bore:"Bore",empty:"Empty",
+  plotCredit:"AutoCAD 2020 · A1 PDF · 2∶1 detail",literal:"Fixed text",reference:"Linked value",cleared:"Automatic",
+  literalNote:"The label prints the literal text. If the geometry changes, this number will need another check.",
+  referenceNote:"AutoCAD substitutes the measured diameter for <>. The text has also moved to the opposite side of the bore.",
+  clearedNote:"Clearing the override and restoring its position reproduced the original A1 plot with zero changed pixels at 144 dpi.",
+  undo:"Why was this value undone?",
+  undoLog:"A separate trial set the label to {wrong}. A check against the circle caught the mismatch. After undo, AutoCAD read back an empty override and a diameter of {value} mm. The three saved plots above exclude this test.",
+  plotMethod:"Each image is the same 112 mm square from a native AutoCAD PDF. The text comes from the dimension block in the saved DWG. The position, override and measurement were also read after reopening the drawing.",
+  plotLimits:"The experiment covers the P-018 diameter dimension. The full A1 raster was compared at 144 dpi. The close-ups are rendered separately at 254 dpi.",
+  language:"简体中文"
+ },
+ zh:{
+  title:"逐孔核对端盖的改动",lead:"点选端盖上的任意孔，对照两版 DXF 里的圆心和半径。",
+  old:"改前",both:"叠加对比",new:"改后",prev:"上一个孔",next:"下一个孔",hole:"安装孔",handle:"句柄",
+  radius:"半径 · DXF 40",center:"圆心 · X, Y",shift:"圆心偏移",all:"模型空间图元",stable:"保持不变的图元",
+  cells:"已核对的表格单元格",pending:"重开后重复请求的步数",info:"这份对比如何生成",
+  method:"端盖轮廓取自 P-018 的图纸。蓝色虚线是原来的 Ø9 通孔，橙色实线是扩孔后的 Ø10 轮廓。外侧两圈沉孔边线保持不变。坐标为世界坐标系的 X 和 Y，单位为毫米，标高为 0。",
+  limits:"生成页面时，脚本核对了两份 DXF 和 AutoCAD 2020 的原生读数。它逐一比较模型空间里重新编码的 DXF 组码，忽略表格的缓存和所有者字段 310、360，再独立比对表内的全部文字与显示图元。最后的步数来自重开 DWG 后对同一设计要求的再次编译。本页使用内嵌的实测数据，可以离线查看。",
+  compare:"对比图纸",resume:"中断恢复",resumeTitle:"任务中断后，接着改哪几个孔？",
+  resumeLead:"点选端盖上的孔，标记为已完成或待修改，查看对应的补改计划。",
+  left:"步待执行",done:"已完成",legend:"橙色孔需要扩孔。带对勾的孔已达到 Ø10，继续执行时跳过。",
+  start:"还没改",trial:"实机中断点",end:"全部完成",none:"无需写入图纸",
+  recorded:"上个进程只确认改完了两个孔。新进程在 AutoCAD 里量到三个孔已达 Ø10，包括没收到确认的 {id}。它只改了剩下五个 Ø9 孔。这里是离线回放。",
+  source:"此处回放的是编译器对 256 种完成状态生成的计划。输入取自两版 DXF 的实测数据，离线操作不会修改 AutoCAD 里的图纸。",
+  labels:"标注核验",labelTitle:"保存后的尺寸文字是什么样？",labelLead:"切换同一孔位的三份 AutoCAD 出图。孔径始终是 40 mm。",
+  display:"DWG 显示文字",measured:"测量值 / 实际孔径",position:"文字位置 · X, Y",dimension:"标注",bore:"中心孔",empty:"空",
+  plotCredit:"AutoCAD 2020 · A1 PDF · 2∶1 局部",literal:"固定文字",reference:"跟随测量值",cleared:"自动标注",
+  literalNote:"出图直接显示指定文字。如果几何尺寸有变化，需要重新核对这个数值。",
+  referenceNote:"AutoCAD 把 <> 替换为实测直径。这一步也把文字移到了圆孔另一侧。",
+  clearedNote:"清空覆盖文字并还原位置后，对整张 A1 图纸做 144 dpi 像素比对，差异为零。",
+  undo:"这个数值为什么被撤销？",
+  undoLog:"另一次测试把标注改成了 {wrong}。系统与圆孔实测值核对后发现冲突。撤销后回读 AutoCAD，覆盖文字为空，直径仍为 {value} mm。上方三份出图均未保留该错误数值。",
+  plotMethod:"三幅局部图取自 AutoCAD 输出的 PDF，每张都截取同一块 112 mm 见方的区域。显示文字取自保存后的 DWG 标注块，文字坐标、覆盖内容和实测值也经重开图纸回读核对。",
+  plotLimits:"本案例核验的是 P-018 端盖的直径标注。整张 A1 图纸以 144 dpi 比对，局部图单独按 254 dpi 输出。",
+  language:"English"
+ }
+};
+let locale=/^zh/i.test(navigator.language)?"zh":"en", index=0, mode="overlay", resume=false, mask=D.trial.mask;
+const circle=(r,attrs="",x=0,y=0)=>`<circle cx="${x}" cy="${y}" r="${r}" ${attrs}/>`;
+function makeCover(){
+ let s=`<g fill="none" stroke="#97bfcb" stroke-width=".32">`;
+ for(const [r,layer] of D.body){
+  s+=circle(r,layer==="M-FLANGE"?'stroke="#ebf7fa" stroke-width=".66"':layer==="P-AXIS"?'stroke="#67bfda" stroke-dasharray="3.5 1 .65 1"':"");
+ }
+ for(const slot of D.slots){
+  s+=`<path d="${slot.path}" ${slot.outer?'stroke="#e1eff0" stroke-width=".52"':'fill="#092431"'}/>`;
+ }
+ s+='</g><path d="M-62 0H62M0-62V62" fill="none" stroke="#6eb7cb" stroke-width=".24" stroke-dasharray="6 1 .7 1"/>';
+ D.holes.forEach((h,i)=>{
+  const angle=Math.atan2(h.dy,h.dx), x=Math.cos(angle),y=Math.sin(angle);
+  s+=`<g role="button" tabindex="0" class="station" data-station="${i}" transform="translate(${h.dx} ${h.dy})">
+   <path class="pointer" stroke-width=".32" d="M${x*7.1} ${y*7.1}L${x*24} ${y*24}"/>
+   <g transform="translate(${x*27} ${y*27})">
+   <rect x="-6.1" y="-4.5" width="12.2" height="9" rx="2" class="token"/>
+   <text class="mono num" text-anchor="middle" y="1.7">${h.handle}</text></g>
+   ${h.rings.map(r=>circle(r,'fill="none" stroke="#b4d2d9" stroke-width=".27"')).join("")}
+   ${circle(h.after,'class="accent" stroke-width=".65"')}
+   <path class="plus" d="M-2 0H2M0 -2V2" stroke="#133849" stroke-width=".4"/>
+   <path class="checkmark" d="M-2.3 0 L-.6 1.7L2.6-1.8" stroke="#acf6e4" stroke-width=".95" fill="none"/>
+   ${circle(8.8,'fill="transparent"')}</g>`;
+ });
+ $("cover").innerHTML=s;
+ document.querySelectorAll(".station").forEach((g,i)=>{
+  const act=()=>resume?showPlan(mask^(1<<i)):choose(i);
+  g.addEventListener("click",act);
+  g.addEventListener("keydown",e=>{
+   if(e.key==="Enter"||e.key===" "){e.preventDefault();act()}
+   if(["ArrowLeft","ArrowRight","ArrowDown","ArrowUp"].includes(e.key)){
+    e.preventDefault();
+    const step=["ArrowLeft","ArrowDown"].includes(e.key)?-1:1;
+    if(resume)document.querySelectorAll(".station")[(i+8+step)%8].focus();
+    else choose(i+step,true);
+   }
+  });
+ });
+}
+function choose(n,focus=false){
+ index=(n+D.holes.length)%D.holes.length;
+ const h=D.holes[index], t=dict[locale];
+ document.querySelectorAll(".station").forEach((g,i)=>{
+  const selected=i===index;
+  g.classList.toggle("selected",selected);
+  g.setAttribute("aria-pressed",selected);
+  g.setAttribute("aria-label",t.hole+" "+D.holes[i].handle);
+  g.querySelector(".accent").setAttribute("r",mode==="before"?D.holes[i].before:D.holes[i].after);
+  if(focus&&selected)g.focus();
+ });
+ document.querySelectorAll("[data-mode]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.mode===mode));
+ $("identity").textContent=t.handle+" "+h.handle;
+ $("feature").textContent=h.feature;
+ $("cover").classList.toggle("before",mode==="before");
+ $("r").innerHTML=`${h.before.toFixed(2)} <span>→ ${h.after.toFixed(2)}</span> mm`;
+ $("xy").textContent=h.x.toFixed(6)+", "+h.y.toFixed(6);
+ $("shift").textContent=h.shift+" mm";
+ const cx=214,cy=123,unit=15.65;
+ const a=h.before*unit,b=h.after*unit;
+ let s=h.rings.map(r=>circle(r*unit,'fill="none" stroke="#79949d" stroke-width="1.1"',cx,cy)).join("");
+ if(mode!=="before")s+=circle(b,'fill="#ffdcc6" stroke="#c64912" stroke-width="2.8"',cx,cy);
+ if(mode!=="after")s+=circle(a,'fill="#fff" stroke="#007693" stroke-width="2.5" stroke-dasharray="6 4"',cx,cy);
+ s+='<path d="M88 123H340M214 2V244" fill="none" stroke="#62848f" stroke-dasharray="9 3 2 3"/><path d="M206 123H222M214 115V131" stroke="#0d2937" stroke-width="1.6"/><circle cx="214" cy="123" r="3" fill="#0d2937"/>';
+ function mark(sign,r,c,label){
+  const x=cx+sign*.8*r,y=cy-sign*.6*r,tx=sign>0?405:23,ty=sign>0?43:203;
+  return `<path d="M${x} ${y} L${cx+sign*113} ${ty} H${tx}" stroke="${c}" stroke-width="1.7" fill="none"/>
+  ${circle(3.4,`fill="${c}"`,x,y)}
+  <text x="${tx}" y="${ty-8}" font-weight="700" font-size="26" fill="${c}" text-anchor="${sign>0?"end":"start"}">${label}</text>`;
+ }
+ if(mode!=="before")s+=mark(1,b,"#c64912","Ø"+2*h.after);
+ if(mode!=="after")s+=mark(-1,a,"#007693","Ø"+2*h.before);
+ $("detail").innerHTML=s;
+ $("detail").setAttribute("aria-label",t.hole+" "+h.handle+" · "+(mode==="overlay"?"Ø9 → Ø10":mode==="after"?"Ø10":"Ø9")+" mm");
+}
+function showPlan(n){
+ mask=n;
+ const plan=D.plans[mask],t=dict[locale];
+ $("caption").textContent=mask===D.trial.mask?t.recorded.replace("{id}",D.trial.unconfirmed):t.source;
+ $("progress").textContent=(D.holes.length-plan.length)+" / 8 "+t.done;
+ $("status").textContent=plan.length?"changes_required":"satisfied";
+ $("todo").textContent=plan.length;
+ for(const id of ["todo","status"]) $(id).classList.toggle("ok",!plan.length);
+ $("log").textContent=plan.length?"scale_entity  →  "+plan.join("  "):t.none;
+ $("badges").replaceChildren();
+ document.querySelectorAll(".station").forEach((g,i)=>{
+  const done=Boolean(mask&(1<<i));
+  const h=D.holes[i], badge=document.createElement("div");
+  g.classList.remove("selected");
+  g.classList.toggle("done",done);
+  g.setAttribute("aria-pressed",done);
+  g.setAttribute("aria-label",t.hole+" "+h.handle);
+  g.querySelector(".accent").setAttribute("r",done?h.after:h.before);
+  badge.textContent=h.handle+(done?" ✓":"");
+  badge.classList.toggle("done",done);
+  $("badges").append(badge);
+ });
+ document.querySelectorAll("[data-mask]").forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.mask)===mask));
+}
+let inLabels=false, labelKey="reference";
+function showLabel(key){
+ labelKey=key;
+ const t=dict[locale], labels=D.labels, state=labels.states[key];
+ document.querySelectorAll("[data-label]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.label===key));
+ $("labelHandles").textContent=t.dimension+" "+labels.dimension;
+ $("boreHandle").textContent=t.bore+" "+labels.bore;
+ $("labelDisplay").textContent=state.display;
+ $("override").textContent=state.override||t.empty;
+ $("measurement").textContent=labels.measurement+" / "+labels.measurement+" mm";
+ $("textPoint").textContent=state.position.map(n=>n.toFixed(2)).join(", ")+" mm";
+ $("labelNote").textContent=t[key+"Note"];
+ $("borePlot").alt=t[key]+" · "+state.display;
+ $("borePlot").src="data:image/png;base64,"+state.image;
+ $("rejected").textContent=labels.rejected;
+ $("undoLog").textContent=t.undoLog.replace("{wrong}",labels.rejected).replace("{value}",labels.restored);
+ $("hashes").textContent="SHA-256\n"+key+".pdf  "+state.pdf+"\ntest-only-"+key+".dwg  "+state.dwg;
+}
+function display(){
+ const t=dict[locale];
+ $("title").textContent=inLabels?t.labelTitle:resume?t.resumeTitle:t.title;
+ $("lead").textContent=inLabels?t.labelLead:resume?t.resumeLead:t.lead;
+ document.title="P-018 · "+$("title").textContent;
+ $("labelSheet").hidden=!inLabels;
+ $("coverSheet").hidden=inLabels;
+ document.querySelector(".goal").hidden=inLabels;
+ document.querySelector(".numbers").hidden=inLabels;
+ document.querySelector("[data-t=method]").textContent=inLabels?t.plotMethod:t.method;
+ document.querySelector("[data-t=limits]").textContent=inLabels?t.plotLimits:t.limits;
+ $("cover").setAttribute("aria-label",$("lead").textContent);
+ $("compareTab").setAttribute("aria-pressed",!inLabels&&!resume);
+ $("resumeTab").setAttribute("aria-pressed",!inLabels&&resume);
+ $("labelTab").setAttribute("aria-pressed",inLabels);
+ if(inLabels){showLabel(labelKey);return}
+ $("hashes").textContent="SHA-256\n"+D.sources.map(s=>s.file+"  "+s.digest).join("\n");
+ $("resume").hidden=!resume;
+ $("compare").hidden=resume;
+ $("cover").classList.toggle("resume",resume);
+ if(resume)showPlan(mask);else choose(index);
+}
+function translate(){
+ const t=dict[locale];
+ document.documentElement.lang=locale==="zh"?"zh-CN":"en";
+ document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t[e.dataset.t]);
+ $("lang").textContent=t.language;
+ for(const id of ["prev","next"])$(id).setAttribute("aria-label",t[id]);
+ display();
+}
+$("version").textContent="v"+D.version;
+$("compareTab").onclick=()=>{inLabels=false;resume=false;display()};
+$("resumeTab").onclick=()=>{inLabels=false;resume=true;display()};
+$("labelTab").onclick=()=>{inLabels=true;display()};
+document.querySelectorAll("[data-label]").forEach(b=>b.onclick=()=>showLabel(b.dataset.label));
+$("trial").dataset.mask=D.trial.mask;
+document.querySelectorAll("[data-mask]").forEach(b=>b.onclick=()=>showPlan(Number(b.dataset.mask)));
+$("lang").onclick=()=>{locale=locale==="en"?"zh":"en";translate()};
+$("prev").onclick=()=>choose(index-1);
+$("next").onclick=()=>choose(index+1);
+document.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;choose(index)});
+$("count").textContent=D.entities;
+$("same").textContent=D.stable;
+$("table").textContent=D.cells;
+$("pending").textContent=D.pending;
+makeCover();
+translate();
+</script>
+</body>
+</html>

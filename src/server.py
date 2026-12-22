@@ -1,7 +1,7 @@
 """
 CAD MCP Server — Comprehensive AutoCAD 2020+ MCP Server.
 
-Registers 330 tools covering:
+Registers 331 tools covering:
   - All drawing primitives (line, circle, arc, ellipse, spline, polyline, polygon, etc.)
   - Complete entity editing (move, rotate, copy, delete, mirror, scale, offset, array, explode)
   - Full layer management (CRUD, freeze/thaw, lock/unlock, isolate)
@@ -49,6 +49,7 @@ from logging.handlers import RotatingFileHandler
 import functools
 import inspect
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 
 # Ensure the project root is on the path for src imports
@@ -72,6 +73,7 @@ from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from typing import Optional, List, Tuple, Dict, Any, Literal, Union, get_origin
 from typing_extensions import TypedDict
+from pydantic import StrictBool, StrictFloat, StrictInt
 
 def _env_int(name: str, default: int,
              minimum: int = 1, maximum: int = 100_000_000) -> int:
@@ -393,6 +395,9 @@ def _native_business_failure_result(fn, result: Any) -> Any:
             fields["handles"] = handles
         if sources := source_handles(result):
             fields["source_handles"] = sources
+        for key in ("pending_hatch_id", "warning"):
+            if isinstance(result.fields.get(key), str):
+                fields[key] = result.fields[key]
         for key in ("scan", "route", "plan_operation"):
             if isinstance(result.fields.get(key), dict):
                 fields[key] = result.fields[key]
@@ -487,7 +492,7 @@ _CORE_HIDDEN_TOOLS = frozenset({
     'draw_torus', 'draw_trace', 'draw_wedge', 'draw_wipeout',
     'draw_xline', 'export_image', 'extrude_region_along_path', 'get_active_space_info',
     'get_active_ucs', 'get_all_groups', 'get_all_ucs', 'get_application_info',
-    'get_dictionaries', 'get_dimension_measurement', 'get_extension_dictionary', 'get_file_dependencies',
+    'get_dictionaries', 'get_extension_dictionary', 'get_file_dependencies',
     'get_hyperlinks', 'get_linetypes', 'get_materials', 'get_named_views',
     'get_plot_configurations', 'get_plot_devices', 'get_plot_style_tables', 'get_preference',
     'get_preferences_display', 'get_preferences_drafting', 'get_preferences_files', 'get_preferences_opensave',
@@ -500,7 +505,7 @@ _CORE_HIDDEN_TOOLS = frozenset({
     'real_to_string', 'reload_xref', 'remove_hyperlink', 'restore_named_view',
     'rotate_3d', 'save_named_view', 'section_solid', 'select_at_point',
     'select_by_cpolygon', 'select_by_fence', 'select_by_wpolygon', 'select_on_screen',
-    'set_active_material', 'set_active_ucs', 'set_dimension_text_override', 'set_document_properties',
+    'set_active_material', 'set_active_ucs', 'set_document_properties',
     'set_drawing_password', 'set_entity_material', 'set_entity_plot_style', 'set_entity_transparency',
     'set_entity_truecolor', 'set_preference', 'set_viewport_properties', 'set_xdata',
     'slice_solid', 'translate_coordinates', 'unload_xref',
@@ -653,6 +658,7 @@ from src.cad_understanding import vlm as understanding_vlm
 from src.cad_understanding.result import ok_result, error_result
 from src.cad_understanding import workflow, run_history
 from src.cad_understanding.workflow import DesignSpec
+from src.cad_understanding.workflow_refs import WorkflowReferences
 
 # Direct model vision: MCPServer's Image helper turns a PNG/JPEG into an MCP
 # ImageContent block the model can actually SEE inside a tool result, instead of
@@ -703,6 +709,7 @@ from src.cad_database import get_database
 
 ctrl = get_controller()
 db = get_database()
+_workflow_refs = WorkflowReferences()
 
 logger.info("启动 CAD MCP 服务器")
 logger.info("配置文件加载成功")
@@ -738,8 +745,8 @@ PointListInput = Union[List[float], List[List[float]]]
 
 
 class XDataPair(TypedDict):
-    code: int
-    value: Union[str, int, float]
+    code: StrictInt
+    value: Union[str, StrictInt, StrictFloat]
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -786,7 +793,7 @@ def save_drawing(ctx: Context, filepath: Optional[str] = None) -> str:
 
 
 @mcp.tool()
-def close_drawing(ctx: Context, save: bool = False,
+def close_drawing(ctx: Context, save: StrictBool = False,
                   filepath: Optional[str] = None) -> str:
     """Close the active DWG. Unsaved edits can be lost. Check the document and save preference first.
 
@@ -1261,7 +1268,7 @@ def draw_trace(ctx: Context, points: List[float],
     点序应为 [x1,y1, x2,y2, x3,y3, x4,y4]。
 
     Args:
-        points: 4个点坐标 [x1,y1, x2,y2, x3,y3, x4,y4]
+        points: 4 个 XY（默认 Z=0）或 XYZ 坐标点，按点顺序展开成 8 或 12 个数字
         layer:  图层名称
         color:  颜色
     """
@@ -1525,18 +1532,21 @@ def set_entity_properties(ctx: Context, handle: str,
 
 
 @mcp.tool()
-def get_entity_properties(ctx: Context, handle: str) -> str:
+def get_entity_properties(ctx: Context, handle: str, table_cell_offset: int = 0,
+                          table_cell_limit: int = 0) -> str:
     """Inspect one native AutoCAD handle, including type-specific geometry and display properties.
 
     获取实体的完整属性（包括类型特定的几何信息）。
 
     返回 JSON 格式的属性列表，包含句柄、类型、图层、颜色、线型等基本属性，
     以及类型特有的几何数据（如直线有起终点，圆有圆心和半径等）。
+    读取原生表格文字时，table_cell_limit 设为 1–256，table_cell_offset 按行优先从 0 起。
+    后续页使用返回的 next_cell_offset。默认仅返回表格尺寸。
 
     Args:
         handle: 实体句柄
     """
-    return edit_tools.get_entity_properties(handle)
+    return edit_tools.get_entity_properties(handle, table_cell_offset, table_cell_limit)
 
 
 @mcp.tool()
@@ -1559,7 +1569,7 @@ def set_entity_truecolor(ctx: Context, handle: str, red: int,
 
 @mcp.tool()
 def set_entity_transparency(ctx: Context, handle: str,
-                             transparency: float) -> str:
+                             transparency: float | str) -> str:
     """Set transparency on a native handle from 0 (opaque) to 90 (nearly transparent).
 
     设置实体的透明度。
@@ -1569,7 +1579,7 @@ def set_entity_transparency(ctx: Context, handle: str,
 
     Args:
         handle:       实体句柄
-        transparency: 透明度值 (0-90)
+        transparency: 透明度值 (0-90 的整数、ByLayer 或 ByBlock)
     """
     return edit_tools.set_entity_transparency(handle, transparency)
 
@@ -1592,7 +1602,7 @@ def set_entity_plot_style(ctx: Context, handle: str,
 
 @mcp.tool()
 def get_extension_dictionary(ctx: Context, handle: str) -> str:
-    """Inspect an entity's extension dictionary by native handle.
+    """Get the extension dictionary by handle. AutoCAD creates it if missing.
 
     获取实体的扩展字典信息。
 
@@ -1781,7 +1791,8 @@ def measure_entity(ctx: Context, handle: str, length: float, block_name: str = "
 
 
 @mcp.tool()
-def align_entities(ctx: Context, handles: List[str], points: List[List[float]]) -> str:
+def align_entities(ctx: Context, handles: List[str],
+                   points: List[List[List[float]]] | List[List[float]]) -> str:
     """Transform the selected handles using corresponding source and destination points.
 
     对齐实体。通过成对的源点和目标点集移动、旋转实体的二维或三维操作。
@@ -1790,7 +1801,7 @@ def align_entities(ctx: Context, handles: List[str], points: List[List[float]]) 
 
     Args:
         handles: 需要对齐的实体句柄列表
-        points:  对齐点对。格式为 [[源点1, 目标点1], [源点2, 目标点2], ...]
+        points:  对齐点对，支持 [[源点1, 目标点1], [源点2, 目标点2], ...] 或交替源目标坐标行
     """
     return edit_tools.align_entities(handles, points)
 
@@ -1966,11 +1977,9 @@ def get_all_layers(ctx: Context) -> str:
 
 @mcp.tool()
 def isolate_layer(ctx: Context, name: str) -> str:
-    """Hide other layers to inspect the specified layer in isolation.
+    """Activate one thawed layer and hide the other thawed layers in this drawing.
 
-    隔离图层：关闭除指定图层外的所有其他图层。
-
-    这让你可以专注于特定图层上的内容。
+    将指定的未冻结图层设为当前层，隐藏其他未冻结图层。请在同一服务进程和图纸中恢复隔离。
 
     Args:
         name: 要保留可见的图层名称
@@ -1980,9 +1989,10 @@ def isolate_layer(ctx: Context, name: str) -> str:
 
 @mcp.tool()
 def unisolate_layers(ctx: Context) -> str:
-    """Restore layer visibility after isolation.
+    """Restore visibility changes from isolation in the same open drawing and server process.
+    With no recorded isolation in this process, this turns on every thawed layer.
 
-    取消图层隔离：打开所有被隔离关闭的图层。"""
+    恢复本次隔离更改的可见性。服务进程内没有隔离记录时，会打开所有未冻结的图层。"""
     return layer_tools.unisolate_layers()
 
 
@@ -2038,7 +2048,7 @@ def add_leader(ctx: Context, points: PointListInput,
 
     Args:
         points:     引线顶点列表 [x1,y1,z1, x2,y2,z2, ...] 或 [[x,y,z], ...]，至少2个点
-                    最后一个点是箭头指向的位置
+                    第一个点是箭头指向的位置，末点为注释位置
         annotation: 引线末端注释文字（可选）
         layer:      图层名称
     """
@@ -2104,7 +2114,7 @@ def edit_table_cell(ctx: Context, table_handle: str, row: int,
                     check_collisions: bool = True) -> str:
     """Replace text at a table row and column. Optionally adjust row height and check collisions.
 
-    编辑表格中指定单元格的文字内容。
+    编辑表格中指定单元格的文字内容。自动行高开关取决于当前接口，请核对返回的实际行高和警告。
 
     Args:
         table_handle: 表格实体的句柄
@@ -2130,7 +2140,10 @@ def format_table(ctx: Context, table_handle: str,
                  cell_margin_horizontal: Optional[float] = None,
                  cell_margin_vertical: Optional[float] = None,
                  check_collisions: bool = True) -> str:
-    """Format a table and return its real row heights, bbox, and collisions.
+    """Format an existing table. Check actual sizes, collision coverage and layout warnings.
+    Automatic row height requires native support. Use explicit sizes for a fixed layout.
+    Text heights apply to row types present in the table. See skipped_text_heights for absent types.
+    If none of the requested text row types exist, the entire request fails before any changes.
 
     Args:
         table_handle: Existing AcDbTable handle.
@@ -2157,12 +2170,12 @@ def format_table(ctx: Context, table_handle: str,
 
 @mcp.tool()
 def find_text(ctx: Context, pattern: str, highlight_color: int = 1) -> str:
-    """Search drawing text for a pattern and optionally highlight matching entities.
+    """Search drawing text. The default changes the matched entities to red. Use highlight_color=0 for read-only search.
 
     在图纸中搜索包含指定文本的所有文字实体。
 
     搜索范围包括单行文字(Text)和多行文字(MText)。
-    匹配的实体可选地被高亮显示。
+    默认将匹配实体的颜色改为红色。仅读取时请传 highlight_color=0。
 
     Args:
         pattern:         要搜索的文本模式（区分大小写）
@@ -2359,11 +2372,12 @@ def copy_dimension_style(ctx: Context, source_name: str,
 @mcp.tool(description=TOOL_DESCRIPTIONS["add_qdim"])
 def add_qdim(ctx: Context, entity_handles: List[str],
               dimension_type: str = "continuous",
-              layer: Optional[str] = None) -> str:
+              layer: Optional[str] = None, placement_x: float = 0.0,
+              placement_y: float = 0.0) -> str:
     """快速标注 (QDIM) — 一次性为多个实体生成连续尺寸。
 
     选择一组实体，快速生成连续/交错/基线等类型的尺寸链。
-    这是最高效的批量标注方法。
+    placement_x 与 placement_y 共同指定标注放置点。
 
     Args:
         entity_handles: 需要标注的实体句柄列表
@@ -2372,13 +2386,14 @@ def add_qdim(ctx: Context, entity_handles: List[str],
                         "radius"(半径), "diameter"(直径)
         layer:          图层名称
     """
-    return dimension_tools.add_qdim(entity_handles, dimension_type, layer)
+    return dimension_tools.add_qdim(entity_handles, dimension_type, layer, placement_x, placement_y)
 
 
 @mcp.tool()
 def add_baseline_dimension(ctx: Context, x: float, y: float,
                              z: float = 0.0,
-                             layer: Optional[str] = None) -> str:
+                             layer: Optional[str] = None,
+                             base_handle: Optional[str] = None) -> str:
     """Continue from the previous dimension's common baseline to the given point.
 
     添加基线标注（从上一个标注的公共基线延伸）。
@@ -2389,14 +2404,16 @@ def add_baseline_dimension(ctx: Context, x: float, y: float,
     Args:
         x, y, z: 下一个标注的第二个测量点（基准标注的起点为公共基线）
         layer:   图层名称
+        base_handle: 基准线性标注的句柄。可显式指定，避免接错标注。
     """
-    return dimension_tools.add_baseline_dimension(x, y, z, layer)
+    return dimension_tools.add_baseline_dimension(x, y, z, layer, base_handle)
 
 
 @mcp.tool()
 def add_continue_dimension(ctx: Context, x: float, y: float,
                              z: float = 0.0,
-                             layer: Optional[str] = None) -> str:
+                             layer: Optional[str] = None,
+                             base_handle: Optional[str] = None) -> str:
     """Extend a dimension chain from the previous dimension to the supplied point.
 
     添加连续标注（首尾相接的尺寸链）。
@@ -2407,8 +2424,9 @@ def add_continue_dimension(ctx: Context, x: float, y: float,
     Args:
         x, y, z: 下一个标注的第二个测量点
         layer:   图层名称
+        base_handle: 基准线性标注的句柄。可显式指定，避免接错标注。
     """
-    return dimension_tools.add_continue_dimension(x, y, z, layer)
+    return dimension_tools.add_continue_dimension(x, y, z, layer, base_handle)
 
 
 @mcp.tool()
@@ -2493,7 +2511,7 @@ def set_dimension_text_override(ctx: Context, handle: str,
 
     覆盖标注文字（用自定义文本替换自动测量值）。
 
-    例如将 "100.00" 替换为 "100±0.5" 或 "参考尺寸"。
+    用 "<>±0.5" 保留实测数字并加注公差。覆盖不会修改几何尺寸。
     空字符串 "" 恢复自动测量值。
 
     Args:
@@ -2501,6 +2519,20 @@ def set_dimension_text_override(ctx: Context, handle: str,
         text:   自定义文字（空字符串=恢复自动）
     """
     return dimension_tools.set_dimension_text_override(handle, text)
+
+
+@mcp.tool()
+def set_dimension_text_position(ctx: Context, handle: str, text_x: float,
+                                text_y: float, text_z: float = 0.0,
+                                with_leader: Optional[StrictBool] = None) -> str:
+    """Move an existing dimension label in WCS and verify the measured value stays fixed.
+
+    Omit with_leader to keep an existing leader. True requests a leader and False removes it.
+    按句柄移动已有尺寸标注的文字，坐标使用世界坐标系。移动后核对文字位置和实测值。
+    省略 with_leader 保留已有引线，传 true 添加引线，传 false 去掉引线。
+    要改显示内容请用 set_dimension_text_override。
+    """
+    return dimension_tools.set_dimension_text_position(handle, text_x, text_y, text_z, with_leader=with_leader)
 
 
 @mcp.tool()
@@ -2541,8 +2573,9 @@ def set_text_alignment(ctx: Context, handle: str, alignment: int,
 def set_text_properties(ctx: Context, handle: str,
                          oblique_angle: Optional[float] = None,
                          scale_factor: Optional[float] = None,
-                         style_name: Optional[str] = None) -> str:
-    """Adjust text obliquing, width scale or style by handle.
+                         style_name: Optional[str] = None,
+                         text: Optional[str] = None) -> str:
+    """Edit a single TEXT or MTEXT by handle. Use set_dimension_text_override for dimensions.
 
     设置文字的高级属性（倾斜角度、宽度因子、文字样式）。
 
@@ -2553,9 +2586,9 @@ def set_text_properties(ctx: Context, handle: str,
         oblique_angle: 倾斜角度（度，0=正常）
         scale_factor:  宽度因子（1=正常, 0.8=窄体, 1.2=宽体）
         style_name:    文字样式名称
+        text:          只更新指定句柄的文字内容。修改标注文字请使用 set_dimension_text_override。
     """
-    return dimension_tools.set_text_properties(handle, oblique_angle,
-                                                 scale_factor, style_name)
+    return dimension_tools.set_text_properties(handle, oblique_angle, scale_factor, style_name, text)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -2564,7 +2597,8 @@ def set_text_properties(ctx: Context, handle: str,
 
 @mcp.tool(description=TOOL_DESCRIPTIONS["create_block"])
 def create_block(ctx: Context, name: str, base_x: float, base_y: float,
-                 base_z: float, entity_handles: List[str]) -> str:
+                 base_z: float, entity_handles: List[str],
+                 attribute_definitions: Optional[List[Dict[str, Any]]] = None) -> str:
     """创建图块定义（将多个实体组合为一个可重复使用的图块）。
 
     图块是 CAD 中最重要的重用机制。创建图块后，可以用 insert_block
@@ -2574,8 +2608,10 @@ def create_block(ctx: Context, name: str, base_x: float, base_y: float,
         name:            图块名称（建议有意义的名称，如 "Door_900", "Screw_M8"）
         base_x,base_y,base_z: 图块基点（插入时的参考点）
         entity_handles:  要包含在图块中的实体句柄列表
+        attribute_definitions: 属性定义列表。每项含 tag，可指定 prompt、value、x、y、z、height、
+                               constant、invisible。位置为块定义坐标。
     """
-    return block_tools.create_block(name, base_x, base_y, base_z, entity_handles)
+    return block_tools.create_block(name, base_x, base_y, base_z, entity_handles, attribute_definitions)
 
 
 @mcp.tool(description=TOOL_DESCRIPTIONS["insert_block"])
@@ -2830,7 +2866,9 @@ def pan(ctx: Context, x_offset: float, y_offset: float) -> str:
 def get_current_view(ctx: Context) -> str:
     """Read the current view center, height, width and target.
 
-    获取当前视图信息（中心、高度、宽度、目标等）。"""
+    Use wcs.center, wcs.target and wcs.direction when present to compare
+    against world-coordinate geometry in a translated or rotated UCS.
+    获取当前视图信息。与世界坐标下的图元比较时优先使用 wcs 里的值。"""
     return view_tools.get_current_view()
 
 
@@ -2871,10 +2909,10 @@ def create_layout(ctx: Context, name: str) -> str:
 # ══════════════════════════════════════════════════════════════════
 
 @mcp.tool()
-def scan_all_entities(ctx: Context, clear_db: bool = True,
+def scan_all_entities(ctx: Context, clear_db: StrictBool = True,
                       max_entities: int = 5000,
-                      clear_annotations: bool = False,
-                      clear_understanding: bool = True,
+                      clear_annotations: StrictBool = False,
+                      clear_understanding: StrictBool = True,
                       detail_level: str = "minimal",
                       include_bounding_boxes: bool = True,
                       derive_topology: bool = True,
@@ -3199,7 +3237,7 @@ def export_dxf(ctx: Context, filepath: str) -> str:
     description="Import a DXF file through native AutoCAD Import into a separate unsaved drawing. Requires allow_modify=true. Use instead of open_drawing for DXF, then inspect units and scan_all_entities.",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False),
 )
-def import_dxf(ctx: Context, filepath: str, allow_modify: bool = False) -> Dict[str, Any]:
+def import_dxf(ctx: Context, filepath: str, allow_modify: StrictBool = False) -> Dict[str, Any]:
     """Import DXF at the world origin and unit scale without saving or closing drawings."""
     return file_tools.import_dxf(filepath, allow_modify=allow_modify)
 
@@ -3683,7 +3721,7 @@ def get_all_groups(ctx: Context) -> str:
 @mcp.tool(description=TOOL_DESCRIPTIONS["add_hatch"])
 def add_hatch(ctx: Context, pattern_name: str = "ANSI31",
               associativity: bool = True, layer: Optional[str] = None,
-              color: str = "bylayer") -> str:
+              color: str = "bylayer", boundary_handles: Optional[List[str]] = None) -> str:
     """创建图案填充对象。
 
     常用填充图案：
@@ -3697,8 +3735,7 @@ def add_hatch(ctx: Context, pattern_name: str = "ANSI31",
       EARTH  = 泥土纹理
       GRASS  = 草地纹理
 
-    注意：创建填充对象后，还需要用 hatch_add_boundary 添加边界，
-    或者直接使用 send_command 执行完整 HATCH 命令。
+    boundary_handles 指定完整外轮廓的句柄列表。省略时请接着用 hatch_add_boundary 提交外轮廓。
 
     Args:
         pattern_name: 填充图案名称
@@ -3706,7 +3743,7 @@ def add_hatch(ctx: Context, pattern_name: str = "ANSI31",
         layer:   图层名称
         color:   颜色
     """
-    return utility_tools.add_hatch(pattern_name, associativity, layer, color)
+    return utility_tools.add_hatch(pattern_name, associativity, layer, color, boundary_handles)
 
 
 @mcp.tool()
@@ -3748,17 +3785,18 @@ def hatch_set_properties(ctx: Context, handle: str,
                           pattern_angle: Optional[float] = None,
                           pattern_double: Optional[bool] = None,
                           hatch_style: Optional[int] = None) -> str:
-    """Change hatch scale, angle, doubling or island style by hatch handle.
+    """Set hatch properties and read them back. Angles are degrees. Use doubling only for user-defined lines,
+    scale only for named patterns, and island style alone for solid fills or gradients.
 
     修改已有填充对象的图案属性。
 
-    可同时设置填充比例、旋转角度、双线等。
+    至少提供一个要设置的属性。纯色或渐变填充只支持设置 hatch_style。
 
     Args:
         handle:         填充对象句柄
-        pattern_scale:  图案缩放比例（如 2=放大2倍, 0.5=缩小一半）
-        pattern_angle:  图案旋转角度（度）
-        pattern_double: 是否启用双线填充（True/False）
+        pattern_scale:  预定义和自定义命名图案的缩放比例（如 2 或 0.5）
+        pattern_angle:  图案旋转角度（度，按 360 度一周归一）
+        pattern_double: 用户定义线图案是否启用双线填充（True/False）
         hatch_style:    孤岛检测: 0=Normal, 1=Outer, 2=Ignore
     """
     return hatch_tools.hatch_set_properties(handle, pattern_scale,
@@ -3976,7 +4014,7 @@ def draw_box(ctx: Context, center_x: float, center_y: float,
     长方体是最基本的三维实体。length=X方向, width=Y方向, height=Z方向。
 
     Args:
-        center_x, center_y, center_z: 底面中心点坐标
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         length: X方向长度（正数）
         width:  Y方向宽度（正数）
         height: Z方向高度（正数）
@@ -3991,12 +4029,12 @@ def draw_box(ctx: Context, center_x: float, center_y: float,
 def draw_cone(ctx: Context, center_x: float, center_y: float,
                center_z: float, base_radius: float, height: float,
                layer: Optional[str] = None, color: str = "bylayer") -> str:
-    """Create a cone at the supplied 3D center using a base radius and height.
+    """Create a cone at its WCS bounding box center. For a base at Z, set center_z = Z + height / 2.
 
     在AutoCAD中绘制三维圆锥体。
 
     Args:
-        center_x, center_y, center_z: 底面中心点坐标
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         base_radius: 底面半径（正数）
         height:      高度（正数）
         layer:       图层名称
@@ -4013,7 +4051,7 @@ def draw_cylinder(ctx: Context, center_x: float, center_y: float,
     """在AutoCAD中绘制三维圆柱体。
 
     Args:
-        center_x, center_y, center_z: 底面中心点坐标
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         radius: 底面半径（正数）
         height: 高度（正数）
         layer:  图层名称
@@ -4064,12 +4102,12 @@ def draw_torus(ctx: Context, center_x: float, center_y: float,
 def draw_wedge(ctx: Context, center_x: float, center_y: float,
                 center_z: float, length: float, width: float, height: float,
                 layer: Optional[str] = None, color: str = "bylayer") -> str:
-    """Create a 3D wedge using the given center, length, width and height.
+    """Create a wedge centered in its WCS bounding box. For a base at Z, set center_z = Z + height / 2.
 
     在AutoCAD中绘制三维楔形体（楔形块）。
 
     Args:
-        center_x, center_y, center_z: 底面中心点坐标
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         length: X方向长度
         width:  Y方向宽度
         height: Z方向高度
@@ -4086,12 +4124,12 @@ def draw_elliptical_cone(ctx: Context, center_x: float, center_y: float,
                            minor_radius: float, height: float,
                            layer: Optional[str] = None,
                            color: str = "bylayer") -> str:
-    """Create a cone with an elliptical base using major and minor radii and height.
+    """Create an elliptical cone at its WCS bounding box center. For a base at Z, set center_z = Z + height / 2.
 
     在AutoCAD中绘制三维椭圆锥体。
 
     Args:
-        center_x, center_y, center_z: 底面中心
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         major_radius: 长轴半径（X方向）
         minor_radius: 短轴半径（Y方向）
         height:       高度（Z方向）
@@ -4109,12 +4147,12 @@ def draw_elliptical_cylinder(ctx: Context, center_x: float, center_y: float,
                                minor_radius: float, height: float,
                                layer: Optional[str] = None,
                                color: str = "bylayer") -> str:
-    """Create an elliptical cylinder from major and minor radii and height.
+    """Create an elliptical cylinder at its WCS bounding box center. For a base at Z, set center_z = Z + height / 2.
 
     在AutoCAD中绘制三维椭圆柱体。
 
     Args:
-        center_x, center_y, center_z: 底面中心
+        center_x, center_y, center_z: 世界坐标系下的包围盒中心。底面位于 Z 时，center_z = Z + height / 2。
         major_radius: 长轴半径
         minor_radius: 短轴半径
         height:       高度
@@ -4173,7 +4211,7 @@ def draw_3d_face(ctx: Context,
                   z4: Optional[float] = None,
                   layer: Optional[str] = None,
                   color: str = "bylayer") -> str:
-    """Draw a triangular or quadrilateral 3D face from the specified vertices.
+    """Draw a 3D face. Supply x4, y4 and z4 together for a quad, or omit all three for a triangle.
 
     绘制三维面（三角形或四边形）。
 
@@ -4183,7 +4221,7 @@ def draw_3d_face(ctx: Context,
         x1,y1,z1: 第一个顶点
         x2,y2,z2: 第二个顶点
         x3,y3,z3: 第三个顶点
-        x4,y4,z4: 第四个顶点（可选，省略则为三角形）
+        x4,y4,z4: 第四个顶点，三个坐标同时提供或同时省略。位于 XY 平面时请填 z4=0。
         layer:    图层名称
         color:    颜色
     """
@@ -4387,7 +4425,7 @@ def mirror_3d(ctx: Context, handle: str,
                p1_x: float, p1_y: float, p1_z: float,
                p2_x: float, p2_y: float, p2_z: float,
                p3_x: float, p3_y: float, p3_z: float) -> str:
-    """Mirror an entity across a plane defined by three points.
+    """Create a mirrored copy across a three-point plane. Return its new handle and keep the original.
 
     关于三维空间中的平面对实体进行3D镜像。
 
@@ -4428,8 +4466,8 @@ def intersect_with(ctx: Context, handle1: str, handle2: str,
         handle1:       第一个实体句柄
         handle2:       第二个实体句柄
         extend_option: 延伸选项:
-                       0=都延伸 1=延伸第一个
-                       2=延伸第二个 3=都不延伸
+                       0=都不延伸 1=延伸第一个
+                       2=延伸第二个 3=都延伸
     """
     return solid_tools.intersect_with(handle1, handle2, extend_option)
 
@@ -4515,19 +4553,21 @@ def get_xdata(ctx: Context, handle: str, app_name: str = "") -> str:
     return advanced_tools.get_xdata(handle, app_name)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False))
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True))
 def set_xdata(ctx: Context, handle: str, app_name: str,
                data_pairs: List[XDataPair]) -> str:
-    """Set extended data for an application using typed code and value pairs.
+    """Replace one application's XData group and verify it. Read the existing group before editing.
 
     为实体设置扩展数据 (XData)。
 
-    可以在实体上存储自定义的结构化数据。
+    写入前请先读取该应用已有的整组数据，保留仍然需要的记录。写入后逐条读回核验。
     例如: [{"code": 1000, "value": "承重墙"}, {"code": 1040, "value": 3.5}]
 
     常用DXF组码:
-      1000: ASCII字符串  1001: 应用名称
-      1040: 实数        1070: 整数
+      1000: 字符串（实际编码长度限制由 AutoCAD 校验）
+      1002: 成对的 { 和 }    1003: 图层名称    1005: 句柄
+      1040、1041、1042: 实数    1070、1071: 有符号 16 位、32 位整数
+      应用名由 app_name 自动添加，无需传入 1001。
 
     Args:
         handle:     实体句柄
@@ -4696,35 +4736,37 @@ def set_viewport_properties(ctx: Context, handle: str,
 # ══════════════════════════════════════════════════════════════════
 
 @mcp.tool()
-def plot_to_device(ctx: Context, plot_config: str = "") -> str:
-    """Send the drawing to a configured plotter or printer. Confirm the physical destination first.
+def plot_to_device(ctx: Context, plot_config: str = "", use_current_device: StrictBool = False) -> str:
+    """Send the current layout to one confirmed device. Supply a name or explicitly select the current device.
 
     将当前布局发送到打印设备/绘图仪。
 
     Args:
-        plot_config: 打印配置名称（PC3文件名或Windows打印机名称）
+        plot_config: 已确认的打印设备名称，须与 get_plot_devices 返回的设备匹配。
+        use_current_device: 仅在已核对当前打印设备且不传 plot_config 时设为 true。
     """
-    return advanced_tools.plot_to_device(plot_config)
+    return advanced_tools.plot_to_device(plot_config, use_current_device=use_current_device)
 
 
 @mcp.tool()
-def plot_to_file(ctx: Context, filepath: str, plot_config: str = "") -> str:
-    """Plot the drawing to a file with a selected plot configuration.
+def plot_to_file(ctx: Context, filepath: str, plot_config: str = "", layout_name: Optional[str] = None) -> str:
+    """Plot to a file. Set layout_name to restrict output to the exact active layout without switching tabs.
 
     将当前布局打印输出到 PLT 文件。
 
     Args:
         filepath:    输出文件路径（如 C:/plots/drawing.plt）
         plot_config: 打印配置名称
+        layout_name: 指定时仅打印同名活动布局，不自动切换布局。可用 get_variable 读取 CTAB。
     """
-    return advanced_tools.plot_to_file(filepath, plot_config)
+    return advanced_tools.plot_to_file(filepath, plot_config, layout_name=layout_name)
 
 
 @mcp.tool()
-def plot_preview(ctx: Context, preview_type: int = 1) -> str:
-    """Display an AutoCAD plot preview for the current layout.
+def plot_preview(ctx: Context, preview_type: StrictInt = 1) -> str:
+    """Display the active layout for a present operator. Exit in AutoCAD before issuing more commands.
 
-    显示打印预览窗口。
+    打印预览需要现场操作，退出预览后再执行后续命令。
 
     Args:
         preview_type: 0=部分预览（纸张大小）, 1=完整预览（含图形内容）
@@ -4987,11 +5029,15 @@ def get_preferences_user(ctx: Context) -> str:
 # ══════════════════════════════════════════════════════════════════
 
 @mcp.tool()
-def get_application_info(ctx: Context) -> str:
-    """Read AutoCAD application identity and version information.
+def get_application_info(ctx: Context, include_arx: StrictBool = False) -> str:
+    """Read AutoCAD identity and version. Optionally list loaded ObjectARX filenames in arx_modules and arx_count.
 
-    获取 AutoCAD 应用程序信息（版本号、安装路径等）。"""
-    return advanced_tools.get_application_info()
+    获取 AutoCAD 应用程序信息（版本号、安装路径等）。
+
+    Args:
+        include_arx: 同时读取已加载的 ObjectARX 文件名和数量，不加载或卸载模块。
+    """
+    return advanced_tools.get_application_info(include_arx=include_arx)
 
 
 @mcp.tool()
@@ -5025,14 +5071,9 @@ def set_document_properties(ctx: Context, title: Optional[str] = None,
 
 @mcp.tool()
 def set_drawing_password(ctx: Context, password: str) -> str:
-    """Change the drawing password. Confirm the intended document and retain access credentials.
+    """Legacy compatibility endpoint. AutoCAD 2016 and later cannot set DWG passwords.
 
-    为当前图纸设置打开密码（加密保存）。
-
-    注意：设置密码后必须保存文件才能生效。
-
-    Args:
-        password: 密码字符串
+    仅供兼容旧调用。当前 AutoCAD 不支持 DWG 密码设置。请勿传入真实密码。
     """
     return advanced_tools.set_drawing_password(password)
 
@@ -5058,7 +5099,7 @@ def get_active_space_info(ctx: Context) -> str:
 # ══════════════════════════════════════════════════════════════════
 
 @mcp.tool()
-def select_by_fence(ctx: Context, points: List[float]) -> str:
+def select_by_fence(ctx: Context, points: List[float], stride: int = 2) -> str:
     """Select entities crossing a fence defined by an ordered point list.
 
     栏选：选择与指定折线相交的所有实体。
@@ -5067,32 +5108,35 @@ def select_by_fence(ctx: Context, points: List[float]) -> str:
 
     Args:
         points: 栏选折线的顶点坐标 [x1,y1, x2,y2, x3,y3, ...]
+        stride: Use 2 for XY pairs or 3 for XYZ triples. 至少需要两个不同的点。
     """
-    return advanced_tools.select_by_fence(points)
+    return advanced_tools.select_by_fence(points, stride)
 
 
 @mcp.tool()
-def select_by_wpolygon(ctx: Context, points: List[float]) -> str:
+def select_by_wpolygon(ctx: Context, points: List[float], stride: int = 2) -> str:
     """Select entities completely enclosed by a polygon.
 
     窗口多边形选择：选择完全在多边形内部的实体。
 
     Args:
         points: 多边形顶点坐标列表 [x1,y1, x2,y2, ...]
+        stride: Use 2 for XY pairs or 3 for XYZ triples. 至少需要三个不同的点。
     """
-    return advanced_tools.select_by_wpolygon(points)
+    return advanced_tools.select_by_wpolygon(points, stride)
 
 
 @mcp.tool()
-def select_by_cpolygon(ctx: Context, points: List[float]) -> str:
+def select_by_cpolygon(ctx: Context, points: List[float], stride: int = 2) -> str:
     """Select entities inside or crossing the specified polygon.
 
     交叉多边形选择：选择与多边形相交或在其内的实体。
 
     Args:
         points: 多边形顶点坐标列表 [x1,y1, x2,y2, ...]
+        stride: Use 2 for XY pairs or 3 for XYZ triples. 至少需要三个不同的点。
     """
-    return advanced_tools.select_by_cpolygon(points)
+    return advanced_tools.select_by_cpolygon(points, stride)
 
 
 @mcp.tool()
@@ -5206,21 +5250,21 @@ def real_to_string(ctx: Context, value: float, unit: int = 0,
 
 @mcp.tool()
 def select_on_screen(ctx: Context) -> str:
-    """Wait for the operator to select objects in AutoCAD. Requires an interactive session.
+    """Block until an operator selects objects and presses Enter in AutoCAD. Never call unattended.
+    A client timeout leaves the prompt active. Press Esc in AutoCAD to cancel it.
 
-    交互式屏幕选择 — 提示用户在 AutoCAD 中手动选择实体。
-
-    注意：这需要用户正在交互式使用 AutoCAD。
+    仅限有人值守时使用。请在 AutoCAD 选中对象并按回车，或按 Esc 取消。
+    客户端超时无法取消屏幕点选，自动化流程请使用坐标或句柄选择。
     """
     return utility_tools.select_on_screen()
 
 
 @mcp.tool(
     description=TOOL_DESCRIPTIONS["delete_selection_set"],
-    annotations=ToolAnnotations(destructiveHint=True),
+    annotations=ToolAnnotations(destructiveHint=False),
 )
 def delete_selection_set(ctx: Context, ss_name: str = "MCP_TEMP_SS") -> str:
-    """删除指定选择集中的所有实体。
+    """移除指定选择集，保留全部图元。删除图元必须显式使用 erase_selection_entities。
 
     Args:
         ss_name: 选择集名称（默认 "MCP_TEMP_SS"）
@@ -5374,7 +5418,7 @@ def polyline_get_point_at_param(ctx: Context, handle: str,
 
     Args:
         handle: 多段线实体句柄
-        param:  参数值（沿多段线的归一化距离）
+        param:  参数值（整数为顶点索引，小数为该段的长度比例）
     """
     return polyline_tools.polyline_get_point_at_param(handle, param)
 
@@ -5455,10 +5499,14 @@ def export_drawing_ir(ctx: Context,
                       include_raw: bool = False,
                       handles: Optional[List[str]] = None,
                       layer: Optional[str] = None,
-                      bbox: Optional[List[float]] = None) -> Dict[str, Any]:
-    """Write CAD-IR v2 to a .json file. Returns path, byte size, scan coverage and manifest.
-
-    Write full CAD-IR v2 to a .json file. Return the file path, size and manifest."""
+                      bbox: Optional[List[float]] = None,
+                      entity_offset: int = 0,
+                      topology_limit: Optional[int] = None,
+                      primitive_offset: int = 0,
+                      relation_offset: int = 0,
+                      expected_scan_id: Optional[str] = None) -> Dict[str, Any]:
+    """Export a CAD-IR JSON page. Check pages.*.next_offset and scan coverage. Use separate files for
+    each page and expected_scan_id to require the same complete scan. Topology defaults to all rows."""
     exported = understanding_ir_builder.export_drawing_ir(
         filepath,
         rescan=rescan,
@@ -5469,6 +5517,11 @@ def export_drawing_ir(ctx: Context,
         handles=handles,
         layer=layer,
         bbox=bbox,
+        entity_offset=entity_offset,
+        topology_limit=topology_limit,
+        primitive_offset=primitive_offset,
+        relation_offset=relation_offset,
+        expected_scan_id=expected_scan_id,
     )
     return ok_result(
         "Exported CAD drawing IR.",
@@ -6075,11 +6128,30 @@ def validate_image_fidelity_contract(ctx: Context,
 )
 def compile_cad_workflow(ctx: Context, spec: DesignSpec, bindings: Optional[Dict[str, str]] = None,
                          mode: Literal["reconcile", "create"] = "reconcile",
-                         binding_id: Optional[str] = None) -> Dict[str, Any]:
-    """Compare a flange, ring, bolt circle or hole grid with a complete scan. Return a CADPlan containing only necessary changes. Pass both bindings and binding_id from the original design to edit by handle. Create mode assumes an empty target area. Never writes to AutoCAD."""
-    result = workflow.compile_cad_workflow(spec, bindings, mode, binding_id=binding_id)
-    if result["ok"] and result["data"].get("plan"):
-        return _excluded_plan_operation(result["data"]["plan"]) or result
+                         binding_id: Optional[str] = None, compact: StrictBool = False) -> Dict[str, Any]:
+    """Compare a flange, ring, bolt circle or hole grid with a complete scan. Pass bindings and binding_id to edit by handle. For reconcile, compact=true returns a short plan object for validation, full preview and execution in this server session. Create mode assumes an empty target area. Never writes to AutoCAD."""
+    if compact and mode != "reconcile":
+        return error_result("A compact plan needs reconcile mode and a complete scan.",
+                            next_tools=["scan_all_entities", "compile_cad_workflow"])
+    result = workflow.compile_cad_workflow(spec, bindings, mode, database=query_tools.db, binding_id=binding_id)
+    if not result["ok"] or not result["data"].get("plan"):
+        return result
+    data = result["data"]
+    plan = data["plan"]
+    blocked = _excluded_plan_operation(plan)
+    if blocked:
+        return blocked
+    if compact:
+        try:
+            data["plan"] = _workflow_refs.remember(query_tools.db, plan)
+        except ValueError:
+            return _unavailable_workflow()
+        data["operation_counts"] = dict(Counter(step["op"] for step in plan["steps"]))
+        result["message"] = (
+            f"Prepared {len(plan['steps'])} steps. Pass the short plan unchanged to validate_cad_plan "
+            "and dry_run_cad_plan. Review the full preview before execution with a new request_id. "
+            "Use it within 30 minutes, before a rescan, restart or cache eviction."
+        )
     return result
 
 
@@ -6088,7 +6160,7 @@ def compile_cad_workflow(ctx: Context, spec: DesignSpec, bindings: Optional[Dict
 )
 def get_cad_plan_run(ctx: Context, run_id: Optional[str] = None, request_id: Optional[str] = None,
                      offset: int = 0, limit: int = 20) -> Dict[str, Any]:
-    """Inspect the latest or a specified CADPlan execution in the current drawing and thread. Page through recorded steps after a timeout. An unconfirmed write needs native inspection before any retry."""
+    """Inspect a CADPlan run in this drawing and thread. After reconnecting, call get_document_info to confirm the original drawing, then use the same request_id. Verify unconfirmed writes in AutoCAD before any retry."""
     return run_history.get_cad_plan_run(run_id, request_id, offset, limit)
 
 
@@ -6103,38 +6175,78 @@ def _excluded_plan_operation(plan: dict) -> Optional[dict]:
     return None
 
 
+def _unavailable_workflow() -> dict:
+    return error_result(
+        "Workflow reference unavailable. Use the exact short plan in its original drawing, thread and scan. "
+        "If execution was attempted, check its receipt and measure the drawing before recompiling.",
+        data={"error_code": "workflow_ref_unavailable", "replay_allowed": False},
+        next_tools=["get_document_info", "get_cad_plan_run", "scan_all_entities", "compile_cad_workflow"],
+    )
+
+
+def _resolve_plan_input(plan: dict) -> tuple[dict, Optional[dict]]:
+    if "workflow_ref" in plan:
+        try:
+            plan = _workflow_refs.resolve(query_tools.db, plan)
+        except ValueError:
+            return {}, _unavailable_workflow()
+    return plan, _excluded_plan_operation(plan)
+
+
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
 def validate_cad_plan(ctx: Context, plan: Dict[str, Any]) -> Dict[str, Any]:
-    """Validate a guarded CAD plan without modifying the DWG."""
-    return _excluded_plan_operation(plan) or understanding_plan.validate_cad_plan(plan)
+    """Validate a CADPlan or a compact workflow reference without editing. Dimension checks include native
+    measurement, case-sensitive text_override (empty restores automatic display) and WCS text_position."""
+    expanded, blocked = _resolve_plan_input(plan)
+    if blocked:
+        return blocked
+    result = understanding_plan.validate_cad_plan(expanded)
+    if result["ok"] and "workflow_ref" in plan:
+        result["data"]["plan"] = dict(plan)
+    return result
 
 
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
-def dry_run_cad_plan(ctx: Context, plan: Dict[str, Any]) -> Dict[str, Any]:
-    """Dry-run a guarded CAD plan without modifying the DWG."""
-    return _excluded_plan_operation(plan) or understanding_plan.dry_run_cad_plan(plan)
+def dry_run_cad_plan(ctx: Context, plan: Dict[str, Any],
+                     target_display: Optional[Literal["show", "clear"]] = None) -> Dict[str, Any]:
+    """Preview steps and guards offline. Optional target_display='show' or 'clear' toggles a temporary
+    AutoCAD highlight on existing handles in the scanned drawing. This does not edit entity colors,
+    execute steps or preview new geometry. Regen also clears the display."""
+    expanded, blocked = _resolve_plan_input(plan)
+    if blocked:
+        return blocked
+    preview = understanding_plan.dry_run_cad_plan(expanded)
+    if target_display is None or not preview["ok"]:
+        return preview
+    return understanding_plan.display_plan_targets(preview, target_display)
 
 
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True),
 )
 def execute_cad_plan(ctx: Context, plan: Dict[str, Any],
-                     allow_modify: bool = False,
-                     transactional: bool = True,
-                     rollback_on_error: bool = True,
-                     rollback_on_high_severity_validation: bool = True,
-                     validate_after_each_step: bool = False,
-                     validate_after_plan: bool = True,
-                     rescan_after_plan: bool = False,
-                     export_view_after_plan: bool = False,
+                     allow_modify: StrictBool = False,
+                     transactional: StrictBool = True,
+                     rollback_on_error: StrictBool = True,
+                     rollback_on_high_severity_validation: StrictBool = True,
+                     validate_after_each_step: StrictBool = False,
+                     validate_after_plan: StrictBool = True,
+                     rescan_after_plan: StrictBool = False,
+                     export_view_after_plan: StrictBool = False,
                      request_id: Optional[str] = None) -> Dict[str, Any]:
-    """Execute an approved CADPlan once. Supply a unique request_id before dispatch and use get_cad_plan_run to recover its receipt after a timeout."""
-    return _excluded_plan_operation(plan) or understanding_plan.execute_cad_plan(
-        plan,
+    """Execute an approved plan once. A compact workflow reference requires a unique request_id. After a timeout check get_document_info and get_cad_plan_run before any retry."""
+    expanded, blocked = _resolve_plan_input(plan)
+    if blocked:
+        return blocked
+    if "workflow_ref" in plan and request_id is None:
+        return error_result("Supply a unique request_id for compact execution.",
+                            data={"error_code": "invalid_request_id"}, next_tools=["dry_run_cad_plan"])
+    return understanding_plan.execute_cad_plan(
+        expanded,
         allow_modify=allow_modify,
         transactional=transactional,
         rollback_on_error=rollback_on_error,

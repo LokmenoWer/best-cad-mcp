@@ -36,6 +36,33 @@ def page(*handles, total=None, offset=0):
     }
 
 
+@pytest.mark.parametrize("stale_a", [True, False])
+def test_plan_preview_checks_the_live_drawing_scan_after_a_cache_switch(scan, tmp_path, stale_a):
+    from src import server
+
+    db, ctrl = scan
+    ctrl.scan_model_space.return_value = page("A1")
+    ctrl.preview_targets.return_value = ["A1"]
+    for name, stale in (("B.dwg", not stale_a), ("A.dwg", stale_a)):
+        ctrl.get_document_info.return_value = {"name": name, "full_name": str(tmp_path / name)}
+        assert not failure_message(query_tools.scan_all_entities())
+        if stale:
+            db.mark_scan_stale()
+    a_id = db.get_scan_drawing_id()
+    assert a_id == db.get_context().drawing_id
+    # get_document_info observes B without adopting B's handles for this thread.
+    # The user then switches back to A in AutoCAD before requesting a display.
+    db.configure_context(drawing_name="B.dwg", drawing_path=str(tmp_path / "B.dwg"))
+    assert db.get_scan_drawing_id() == a_id
+    assert db.get_context().drawing_id != a_id
+    assert bool(db.get_scan_state().get("stale")) != stale_a
+    plan = {"steps": [{"op": "delete_entity", "args": {"handle": "A1"}}]}
+    result = server.dry_run_cad_plan(None, plan, target_display="show")
+    assert result["ok"] is not stale_a, result
+    assert db.get_context().drawing_id == a_id
+    assert ctrl.preview_targets.call_count == int(not stale_a)
+
+
 @pytest.mark.parametrize(
     "failure",
     [

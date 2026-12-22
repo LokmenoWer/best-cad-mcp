@@ -27,8 +27,9 @@ def move_entity(handle: str, from_point: List[float],
         to_point:   目标点坐标 [x, y, z]（移动到何处）
     """
     r = ctrl.move_entity(handle, from_point, to_point)
-    if r["success"]:
+    if r["success"] or r.get("write_attempted"):
         _invalidate_cached_geometry(handle)
+    if r["success"]:
         return format_success(
             f"已移动实体 {handle}，位移: ({to_point[0]-from_point[0]:.2f}, {to_point[1]-from_point[1]:.2f})",
             handle=handle,
@@ -47,8 +48,9 @@ def rotate_entity(handle: str, base_point: List[float],
         angle:      旋转角度（度，逆时针为正）
     """
     r = ctrl.rotate_entity(handle, base_point, angle)
-    if r["success"]:
+    if r["success"] or r.get("write_attempted"):
         _invalidate_cached_geometry(handle)
+    if r["success"]:
         return format_success(
             f"已旋转实体 {handle} {angle}°",
             handle=handle,
@@ -80,7 +82,7 @@ def copy_entity(handle: str, from_point: Optional[List[float]] = None,
         moved = ctrl.move_entity(new_h, from_point, to_point)
         if not isinstance(moved, dict) or not moved.get("success"):
             message = moved.get("message") if isinstance(moved, dict) else "移动未返回结果"
-            return f"复制实体失败: 已创建未移动的副本 {new_h}，移动失败: {message}"
+            return f"复制实体失败: 已创建副本 {new_h}，未能确认移动结果: {message}"
         # The copy was translated. Source geometry would be the wrong cache.
         return format_success(
             "已复制实体",
@@ -166,8 +168,9 @@ def scale_entity(handle: str, base_point: List[float], scale: float) -> str:
         scale:      缩放倍率（>1放大, <1缩小）
     """
     r = ctrl.scale_entity(handle, base_point, scale)
-    if r["success"]:
+    if r["success"] or r.get("write_attempted"):
         _invalidate_cached_geometry(handle)
+    if r["success"]:
         return format_success(
             f"已缩放实体 {handle} ({scale}x)",
             handle=handle,
@@ -207,7 +210,7 @@ def array_rectangular(handle: str, rows: int, columns: int,
         return format_success(f"已矩形阵列: {rows}行×{columns}列",
                               handles=r.get("new_handles", []), source_handle=handle,
                               total=len(r.get("new_handles", [])))
-    return f"阵列失败: {r['message']}"
+    return _controller_message({**r, "message": f"阵列失败: {r['message']}"})
 
 
 def array_polar(handle: str, count: int, fill_angle: float,
@@ -228,7 +231,7 @@ def array_polar(handle: str, count: int, fill_angle: float,
         return format_success(f"已环形阵列 {count} 个，角度: {fill_angle}°",
                               handles=r.get("new_handles", []), source_handle=handle,
                               total=len(r.get("new_handles", [])))
-    return f"阵列失败: {r['message']}"
+    return _controller_message({**r, "message": f"阵列失败: {r['message']}"})
 
 
 def explode_entity(handle: str) -> str:
@@ -241,9 +244,9 @@ def explode_entity(handle: str) -> str:
     if r["success"]:
         db.delete_entity(handle)
         return format_success(f"已分解实体 {handle}",
-                              new_entity_count=len(r.get("new_handles",[])),
-                              new_handles=r.get("new_handles",[]))
-    return f"分解失败: {r['message']}"
+                              new_entity_count=len(r["new_handles"]),
+                              new_handles=r["new_handles"], source_handle=handle, source_retained=False)
+    return _controller_message(r)
 
 
 def set_entity_properties(handle: str,
@@ -310,13 +313,16 @@ def set_entity_properties(handle: str,
     return f"ERROR: {r['message']}"
 
 
-def get_entity_properties(handle: str) -> str:
+def get_entity_properties(handle: str, table_cell_offset: int = 0, table_cell_limit: int = 0) -> str:
     """获取实体的完整属性（类型相关）。
 
     Args:
         handle: 实体句柄
     """
-    r = ctrl.get_entity_properties(handle)
+    if table_cell_offset or table_cell_limit:
+        r = ctrl.get_entity_properties(handle, table_cell_offset=table_cell_offset, table_cell_limit=table_cell_limit)
+    else:
+        r = ctrl.get_entity_properties(handle)
     if isinstance(r, dict) and r.get("success") is False:
         return f"获取属性失败: {r.get('message')}"
     import json
@@ -345,7 +351,7 @@ def set_entity_truecolor(handle: str, red: int, green: int,
     return f"设置真彩色失败: {r['message']}"
 
 
-def set_entity_transparency(handle: str, transparency: float) -> str:
+def set_entity_transparency(handle: str, transparency: float | str) -> str:
     """设置实体的透明度（0=完全不透明, 90=接近完全透明）。
 
     透明度值必须在 0 到 90 之间。
@@ -415,6 +421,7 @@ def fillet_entities(handle1: str, handle2: str, radius: float) -> str:
     _invalidate_cached_geometry(handle1, handle2)
     return format_success(f"已圆角倒角 (R={radius})",
                           entities=f"{handle1} + {handle2}",
+                          new_handle=r["new_handle"],
                           arc_handle=r.get("new_handle"),
                           geometry_cache="stale")
 
@@ -439,13 +446,14 @@ def chamfer_entities(handle1: str, handle2: str,
     _invalidate_cached_geometry(handle1, handle2)
     return format_success(f"已倒角 (D1={distance1}, D2={distance2})",
                           entities=f"{handle1} + {handle2}",
+                          new_handles=r["new_handles"],
                           geometry_cache="stale")
 
 
 def trim_entity(trim_handle: str, cutting_handles: List[str]) -> str:
     """用剪切边修剪实体（切除超出剪切边的部分）。
 
-    需要先有一个剪切边(边界实体)，然后指定被修剪的实体。
+    直线默认去除距交点最近的一端，两端等距时切除终点侧。
 
     Args:
         trim_handle:     需要被修剪的实体句柄
@@ -466,7 +474,7 @@ def extend_entity(extend_handle: str,
                   boundary_handles: List[str]) -> str:
     """延伸实体到指定边界。
 
-    实体被延伸到与边界线相交的位置。
+    直线沿最近的可延伸端延伸至边界，边界本身保持不变。
 
     Args:
         extend_handle:   需要延伸的实体句柄
@@ -497,6 +505,8 @@ def break_entity(handle: str, point1_x: float, point1_y: float,
         point1_x,y,z: 第一个打断点
         point2_x,y,z: 第二个打断点（可选）
     """
+    if (point2_x is None) != (point2_y is None) or (point2_x is None and point2_z != 0):
+        return "错误: 请同时提供第二个打断点的 X 和 Y 坐标"
     p1 = [point1_x, point1_y, point1_z]
     p2 = None if point2_x is None else [point2_x, point2_y, point2_z]
     r = ctrl.break_at(handle, p1, p2)
@@ -504,6 +514,7 @@ def break_entity(handle: str, point1_x: float, point1_y: float,
         return f"打断失败: {r['message']}"
     _invalidate_cached_geometry(handle)
     return format_success(f"已打断实体 {handle}",
+                          new_handles=r["new_handles"],
                           point1=f"({point1_x},{point1_y})",
                           point2=f"({point2_x},{point2_y})" if point2_x is not None else "同一点",
                           geometry_cache="stale")
@@ -523,7 +534,7 @@ def join_entities(handles: List[str]) -> str:
     if not r["success"]:
         return f"合并失败: {r['message']}"
     _invalidate_cached_geometry(*handles)
-    return format_success(f"已合并 {len(handles)} 个实体", handles=handles,
+    return format_success(f"已合并 {len(handles)} 个实体", handle=r["handle"],
                           geometry_cache="stale")
 
 
@@ -553,11 +564,9 @@ def stretch_entities(x1: float, y1: float, x2: float, y2: float,
         ]
     except ValueError as exc:
         return f"拉伸失败: {exc}"
-    x1t, y1t, x2t, y2t, from_xt, from_yt, from_zt, to_xt, to_yt, to_zt = numbers
-    cmd = (f"STRETCH C {x1t},{y1t} {x2t},{y2t} \n"
-           f"{from_xt},{from_yt},{from_zt} {to_xt},{to_yt},{to_zt} \n")
-    sent = ctrl.send_command(cmd)
-    if isinstance(sent, dict) and sent.get("success") is False:
+    values = [float(value) for value in numbers]
+    sent = ctrl.stretch(values[:2], values[2:4], values[4:7], values[7:])
+    if not sent["success"]:
         return f"拉伸失败: {sent.get('message')}"
     db.invalidate_entity_geometry()
     return format_success("已拉伸选择区域",
@@ -581,8 +590,7 @@ def lengthen_entity(handle: str, mode: str = "delta",
         value:  修改值（与模式相关）
         end:    修改哪一端: "both"(默认), "start", "end"
     """
-    opts = {"delta": "DE", "percent": "P", "total": "T"}
-    if mode not in opts:
+    if mode not in ("delta", "percent", "total"):
         return f"错误: 不支持的修改模式 '{mode}'。请使用: delta, percent, total"
     r = ctrl.lengthen(handle, mode, value, end)
     if not r["success"]:
@@ -600,12 +608,12 @@ def divide_entity(handle: str, segments: int, block_name: str = "") -> str:
         segments:   等分段数 (2-32767)
         block_name: (可选)用于标记的块名，留空则插入点对象
     """
-    if segments < 2:
-        return "错误: 段数必须大于等于2"
+    if not 2 <= segments <= 32767:
+        return "错误: 段数应为 2 至 32767"
     r = ctrl.divide(handle, segments, block_name)
     if not r["success"]:
         return f"等分失败: {r['message']}"
-    return format_success(f"已将实体 {handle} 等分为 {segments} 段")
+    return format_success(f"已将实体 {handle} 等分为 {segments} 段", new_handles=r["new_handles"])
 
 
 def measure_entity(handle: str, length: float, block_name: str = "") -> str:
@@ -621,10 +629,10 @@ def measure_entity(handle: str, length: float, block_name: str = "") -> str:
     r = ctrl.measure(handle, length, block_name)
     if not r["success"]:
         return f"等分失败: {r['message']}"
-    return format_success(f"已将实体 {handle} 按间距 {length} 等分")
+    return format_success(f"已将实体 {handle} 按间距 {length} 等分", new_handles=r["new_handles"])
 
 
-def align_entities(handles: List[str], points: List[List[float]]) -> str:
+def align_entities(handles: List[str], points: List[List[List[float]]] | List[List[float]]) -> str:
     """对齐实体。通过成对的源点和目标点集移动、旋转实体的二维或三维操作。
     如果是两对点，执行 2D 对齐（平移+旋转+缩放）。
     如果是三对点，执行 3D 对齐。
@@ -634,13 +642,11 @@ def align_entities(handles: List[str], points: List[List[float]]) -> str:
         points:  对齐点对。格式为 [[源点1, 目标点1], [源点2, 目标点2], ...]
                  其中源点1格式为 [x, y, z]
     """
-    if len(points) < 1 or len(points) > 3:
-        return "错误: 对齐点对必须为 1 到 3 对之间"
     r = ctrl.align(handles, points)
     if not r["success"]:
         return f"对齐失败: {r['message']}"
     _invalidate_cached_geometry(*handles)
-    return format_success(f"已对齐 {len(handles)} 个实体", points_used=len(points),
+    return format_success(f"已对齐 {len(handles)} 个实体", points_used=r["pairs"],
                           geometry_cache="stale")
 
 
@@ -658,7 +664,7 @@ def chamfer_polyline(handle: str, distance1: float, distance2: float) -> str:
     if not r["success"]:
         return f"多段线倒角失败: {r['message']}"
     _invalidate_cached_geometry(handle)
-    return format_success(f"已对多段线倒角 (D1={distance1}, D2={distance2})",
+    return format_success(f"已对多段线倒角 (D1={distance1}, D2={distance2})", handle=handle,
                           geometry_cache="stale")
 
 
@@ -675,5 +681,5 @@ def fillet_polyline(handle: str, radius: float) -> str:
     if not r["success"]:
         return f"多段线圆角失败: {r['message']}"
     _invalidate_cached_geometry(handle)
-    return format_success(f"已对多段线圆角 (R={radius})",
+    return format_success(f"已对多段线圆角 (R={radius})", handle=handle,
                           geometry_cache="stale")

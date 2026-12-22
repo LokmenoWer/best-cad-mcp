@@ -1,7 +1,21 @@
 include README.zh-CN.md requirements.txt server.json
-include docs/releases/v*.md docs/agent-architecture.md docs/validation-v1.10.0.md
+include docs/releases/v*.md docs/agent-architecture.md docs/agent-architecture.zh-CN.md docs/validation-v1.10.0.md
 include scripts/benchmark_mcp.py scripts/benchmark_dimension_binding.py scripts/benchmark_grounding.py
+include scripts/benchmark_ir_export.py scripts/benchmark_autocad_scan.py
 include scripts/verify_design_workflow.py scripts/verify_mcp_v2_stdio.py
-include docs/evidence/v1.10.0/*.json
+include docs/autocad-compatibility.md
+include docs/images/orbit-*.jpg docs/images/orbit-*.png docs/images/orbit-span.svg
+include docs/evidence/v1.10.0/*.json docs/evidence/v1.10.0/*.md
+include docs/evidence/v1.10.0/*-mapping.png scripts/verify_view_projection.py
+include scripts/audit_autocad_com.py scripts/verify_autocad_capabilities.py scripts/record_autocad_dispatch.py
+include scripts/verify_dimension_edits.py scripts/verify_autocad_interactive.py scripts/summarize_autocad_checks.py
+include scripts/verify_native_dwg.mjs scripts/verify_dimension_leaders.py
+include scripts/check_block_references.py scripts/check_document.py scripts/check_edit_commands.py
+include scripts/check_files.py scripts/check_selection.py scripts/check_understanding.py
+include scripts/check_vision.py scripts/check_workspace.py
+include scripts/check_native_variants.py
+include examples/planetary-drive/*.py examples/planetary-drive/inspector.template.html
+include examples/planetary-drive/*.json examples/planetary-drive/README.md
+include examples/planetary-drive/orbit-*.DXF examples/planetary-drive/orbit-*.dwg examples/planetary-drive/orbit-*.pdf
 # The complete test fixtures include large DWGs. Run the suite from the Git checkout.
 prune tests

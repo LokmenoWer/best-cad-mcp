@@ -1,0 +1,218 @@
+{
+  "camera": {
+    "center": [
+      -88.0,
+      66.0,
+      0.0
+    ],
+    "height": 124.0,
+    "width": 228.7311347121297,
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": -0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        88.0,
+        66.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    }
+  },
+  "landmarks": 6,
+  "max_distance_px": 0.7472199603162694,
+  "mapping": [
+    [
+      -10.491935483870968,
+      0.0,
+      2123.290322580645
+    ],
+    [
+      0.0,
+      -10.491935483870968,
+      1342.967741935484
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "visible": [
+    "84",
+    "85"
+  ],
+  "outside": null,
+  "confidence": "low",
+  "name": "FollowedWindow",
+  "before_restored": {
+    "center": [
+      -82.5,
+      60.0,
+      0.0
+    ],
+    "height": 90.0,
+    "width": 166.0145332588038,
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        82.5,
+        60.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "restored": {
+    "center": [
+      -88.0,
+      66.0,
+      0.0
+    ],
+    "height": 124.0,
+    "width": 228.7311347121297,
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        88.0,
+        66.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    }
+  },
+  "before_reopened": {
+    "center": [
+      -82.5,
+      60.0,
+      0.0
+    ],
+    "height": 90.0,
+    "width": 166.0145332588038,
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      -1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        82.5,
+        60.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  },
+  "reopened": {
+    "center": [
+      -88.0,
+      66.0,
+      0.0
+    ],
+    "height": 124.0,
+    "width": 228.7311347121297,
+    "target": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "direction": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "twist": 0.0,
+    "source": "system_variables",
+    "wcs": {
+      "center": [
+        88.0,
+        66.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "direction": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    }
+  }
+}

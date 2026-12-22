@@ -1,0 +1,3011 @@
+{
+  "dimensions": {
+    "aligned": {
+      "before": {
+        "handle": "84",
+        "entity_type": "AcDbAlignedDimension",
+        "measurement": 40.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          20.0,
+          9.875,
+          0.0
+        ],
+        "extension_line_1_point": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          40.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "after": {
+        "handle": "84",
+        "entity_type": "AcDbAlignedDimension",
+        "measurement": 40.0,
+        "text_override": "",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          21.75,
+          11.875,
+          0.0
+        ],
+        "extension_line_1_point": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          40.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "reopened": {
+        "handle": "84",
+        "entity_type": "AcDbAlignedDimension",
+        "measurement": 40.0,
+        "text_override": "",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          21.75,
+          11.875,
+          0.0
+        ],
+        "extension_line_1_point": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          40.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "rotated": {
+      "before": {
+        "handle": "16F",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 35.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          17.5,
+          43.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "after": {
+        "handle": "16F",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 35.0,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          19.25,
+          45.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "reopened": {
+        "handle": "16F",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 35.0,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          19.25,
+          45.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "radial": {
+      "before": {
+        "handle": "1F2",
+        "entity_type": "AcDbRadialDimension",
+        "measurement": 10.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          88.333333333,
+          36.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "after": {
+        "handle": "1F2",
+        "entity_type": "AcDbRadialDimension",
+        "measurement": 10.0,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          90.083333333,
+          38.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "reopened": {
+        "handle": "1F2",
+        "entity_type": "AcDbRadialDimension",
+        "measurement": 10.0,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          90.083333333,
+          38.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "diametric": {
+      "before": {
+        "handle": "247",
+        "entity_type": "AcDbDiametricDimension",
+        "measurement": 20.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          91.25,
+          35.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "after": {
+        "handle": "247",
+        "entity_type": "AcDbDiametricDimension",
+        "measurement": 20.0,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          93.0,
+          38.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "reopened": {
+        "handle": "247",
+        "entity_type": "AcDbDiametricDimension",
+        "measurement": 20.0,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          93.0,
+          38.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "ordinate": {
+      "before": {
+        "handle": "2B4",
+        "entity_type": "AcDbOrdinateDimension",
+        "measurement": 145.00000000000009,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          147.125,
+          49.541666667,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "after": {
+        "handle": "2B4",
+        "entity_type": "AcDbOrdinateDimension",
+        "measurement": 145.0000000000007,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          148.875,
+          51.541666667,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "reopened": {
+        "handle": "2B4",
+        "entity_type": "AcDbOrdinateDimension",
+        "measurement": 145.0000000000007,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          148.875,
+          51.541666667,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "angular": {
+      "before": {
+        "handle": "318",
+        "entity_type": "AcDb2LineAngularDimension",
+        "measurement": 1.5707963267948952,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "rotation": 0.0,
+        "text_position": [
+          11.325825215,
+          81.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          20.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          0.0,
+          90.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "extension_line_1_start": [
+          0.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_start": [
+          0.0,
+          70.0,
+          0.0
+        ]
+      },
+      "after": {
+        "handle": "318",
+        "entity_type": "AcDb2LineAngularDimension",
+        "measurement": 1.5707963267948966,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "rotation": 0.0,
+        "text_position": [
+          13.075825215,
+          83.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          20.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          0.0,
+          90.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "extension_line_1_start": [
+          0.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_start": [
+          0.0,
+          70.0,
+          0.0
+        ]
+      },
+      "reopened": {
+        "handle": "318",
+        "entity_type": "AcDb2LineAngularDimension",
+        "measurement": 1.5707963267948966,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "rotation": 0.0,
+        "text_position": [
+          13.075825215,
+          83.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          20.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          0.0,
+          90.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "extension_line_1_start": [
+          0.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_start": [
+          0.0,
+          70.0,
+          0.0
+        ]
+      }
+    },
+    "3point_angular": {
+      "before": {
+        "handle": "3C8",
+        "entity_type": "AcDb3PointAngularDimension",
+        "measurement": 1.5707963267948966,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "rotation": 0.0,
+        "text_position": [
+          61.325825215,
+          81.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          70.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          50.0,
+          90.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "angle_vertex": [
+          50.0,
+          70.0,
+          0.0
+        ]
+      },
+      "after": {
+        "handle": "3C8",
+        "entity_type": "AcDb3PointAngularDimension",
+        "measurement": 1.5707963267948963,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "rotation": 0.0,
+        "text_position": [
+          63.075825215,
+          83.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          70.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          50.0,
+          90.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "angle_vertex": [
+          50.0,
+          70.0,
+          0.0
+        ]
+      },
+      "reopened": {
+        "handle": "3C8",
+        "entity_type": "AcDb3PointAngularDimension",
+        "measurement": 1.5707963267948963,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "rotation": 0.0,
+        "text_position": [
+          63.075825215,
+          83.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          70.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          50.0,
+          90.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "angle_vertex": [
+          50.0,
+          70.0,
+          0.0
+        ]
+      }
+    },
+    "arc": {
+      "before": {
+        "handle": "488",
+        "entity_type": "AcDbArcDimension",
+        "measurement": 23.56194490192345,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          116.325825215,
+          86.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          115.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          100.0,
+          85.0,
+          0.0
+        ],
+        "dimension_line_point": [
+          118.371173071,
+          80.606601718,
+          0.0
+        ],
+        "center": [
+          100.0,
+          70.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "after": {
+        "handle": "488",
+        "entity_type": "AcDbArcDimension",
+        "measurement": 23.561944901923436,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          118.075825215,
+          88.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          115.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          100.0,
+          85.0,
+          0.0
+        ],
+        "dimension_line_point": [
+          118.371173071,
+          80.606601718,
+          0.0
+        ],
+        "center": [
+          100.0,
+          70.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "reopened": {
+        "handle": "488",
+        "entity_type": "AcDbArcDimension",
+        "measurement": 23.561944901923436,
+        "text_override": "REF <>",
+        "text_movement": 2,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          118.075825215,
+          88.325825215,
+          0.0
+        ],
+        "extension_line_1_point": [
+          115.0,
+          70.0,
+          0.0
+        ],
+        "extension_line_2_point": [
+          100.0,
+          85.0,
+          0.0
+        ],
+        "dimension_line_point": [
+          118.371173071,
+          80.606601718,
+          0.0
+        ],
+        "center": [
+          100.0,
+          70.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "refusals": [
+    "no_predecessor",
+    "oversize_override",
+    "dimension_as_text",
+    "get_dimension_measurement",
+    "set_dimension_text_override",
+    "set_dimension_text_position",
+    "set_text_properties",
+    "set_text_alignment",
+    "replace_text",
+    "add_continue_dimension",
+    "qdim_datum",
+    "qdim_existing_dimension"
+  ],
+  "failures": {},
+  "version": "1.10.0",
+  "timeline": [
+    {
+      "tool": "check_runtime_environment",
+      "ms": 185.9,
+      "is_error": false
+    },
+    {
+      "tool": "list_open_documents",
+      "ms": 5.6,
+      "is_error": false
+    },
+    {
+      "tool": "create_new_drawing",
+      "ms": 1370.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 206.0,
+      "is_error": false
+    },
+    {
+      "tool": "save_drawing",
+      "ms": 214.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 208.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 13.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 174.8,
+      "is_error": false
+    },
+    {
+      "tool": "add_baseline_dimension",
+      "ms": 0.8,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 202.0,
+      "is_error": false
+    },
+    {
+      "tool": "add_linear_dimension",
+      "ms": 157.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 166.3,
+      "is_error": false
+    },
+    {
+      "tool": "add_continue_dimension",
+      "ms": 267.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 152.1,
+      "is_error": false
+    },
+    {
+      "tool": "add_baseline_dimension",
+      "ms": 210.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 97.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 95.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 91.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 134.1,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 0.4,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 152.1,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_alignment",
+      "ms": 11.8,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 87.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 155.9,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 205.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 93.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 152.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 213.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 101.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 183.1,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 212.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 100.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 148.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 234.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 97.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 152.4,
+      "is_error": false
+    },
+    {
+      "tool": "add_rotated_dimension",
+      "ms": 146.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 121.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 167.5,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 255.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 119.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 208.9,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 275.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 127.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 163.9,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 234.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 105.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.5,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 307.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 151.5,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 257.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 103.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 7.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 139.7,
+      "is_error": false
+    },
+    {
+      "tool": "add_radial_dimension",
+      "ms": 141.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 105.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 149.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 268.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 109.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 152.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 243.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 113.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 137.2,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 241.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 109.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 124.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 238.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 126.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 280.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 106.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 126.0,
+      "is_error": false
+    },
+    {
+      "tool": "add_diametric_dimension",
+      "ms": 131.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 108.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 131.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 246.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 104.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 138.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 236.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 105.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 241.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 102.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 146.8,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 235.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 140.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 251.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 116.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 144.7,
+      "is_error": false
+    },
+    {
+      "tool": "add_ordinate_dimension",
+      "ms": 136.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 106.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 271.6,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 241.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 118.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 147.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 259.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 109.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 179.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 237.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 114.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 131.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 237.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 255.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 108.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 7.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 139.2,
+      "is_error": false
+    },
+    {
+      "tool": "add_angular_dimension",
+      "ms": 140.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 106.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.6,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 247.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 114.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 129.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 241.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 111.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 234.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 112.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 139.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 239.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 132.1,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 267.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 116.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 139.2,
+      "is_error": false
+    },
+    {
+      "tool": "add_3point_angular_dimension",
+      "ms": 138.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 104.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 154.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 239.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 110.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.6,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 243.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 113.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 150.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 238.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 105.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 142.2,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 241.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 253.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 103.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.8,
+      "is_error": false
+    },
+    {
+      "tool": "add_arc_dimension",
+      "ms": 113.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 92.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 147.8,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 195.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 84.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 142.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 195.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 80.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 146.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 217.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 91.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 212.6,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 194.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 145.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 205.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 87.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 133.0,
+      "is_error": false
+    },
+    {
+      "tool": "draw_text",
+      "ms": 150.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 146.1,
+      "is_error": false
+    },
+    {
+      "tool": "draw_mtext",
+      "ms": 128.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 130.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_alignment",
+      "ms": 43.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 133.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 142.2,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_alignment",
+      "ms": 39.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.2,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 44.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 132.4,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_alignment",
+      "ms": 48.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 115.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 155.2,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 31.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 139.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 42.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 118.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 134.2,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 29.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 125.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 117.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 127.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 33.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 148.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 36.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.2,
+      "is_error": false
+    },
+    {
+      "tool": "replace_text",
+      "ms": 123.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 198.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 28.8,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 261.3,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_override",
+      "ms": 21.7,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 155.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_dimension_text_position",
+      "ms": 18.6,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 140.5,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_properties",
+      "ms": 15.9,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 170.9,
+      "is_error": false
+    },
+    {
+      "tool": "set_text_alignment",
+      "ms": 15.4,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 151.8,
+      "is_error": false
+    },
+    {
+      "tool": "replace_text",
+      "ms": 0.5,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 148.5,
+      "is_error": false
+    },
+    {
+      "tool": "add_continue_dimension",
+      "ms": 20.6,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 156.2,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 64.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 150.4,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 57.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 154.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 150.6,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 458.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 136.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 108.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 110.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 173.2,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 122.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.8,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 64.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 143.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 181.9,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 386.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 154.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 112.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 7.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 134.7,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 129.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 148.1,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 67.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 155.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 188.9,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 528.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 113.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 108.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 132.9,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 59.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 159.8,
+      "is_error": false
+    },
+    {
+      "tool": "draw_line",
+      "ms": 64.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 215.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 157.5,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 609.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 226.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 108.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 110.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 108.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 149.9,
+      "is_error": false
+    },
+    {
+      "tool": "draw_circle",
+      "ms": 57.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 129.9,
+      "is_error": false
+    },
+    {
+      "tool": "draw_circle",
+      "ms": 54.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 134.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 133.3,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 525.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 136.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 112.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 103.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 131.3,
+      "is_error": false
+    },
+    {
+      "tool": "draw_circle",
+      "ms": 69.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 138.6,
+      "is_error": false
+    },
+    {
+      "tool": "draw_circle",
+      "ms": 54.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 136.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 141.0,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 528.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 138.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 114.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 114.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 142.2,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 0.6,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 126.8,
+      "is_error": false
+    },
+    {
+      "tool": "add_qdim",
+      "ms": 26.0,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_variable",
+      "ms": 7.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 142.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 151.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_variable",
+      "ms": 15.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 144.5,
+      "is_error": false
+    },
+    {
+      "tool": "set_variable",
+      "ms": 14.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 136.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_styles",
+      "ms": 57.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 128.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 7.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 130.2,
+      "is_error": false
+    },
+    {
+      "tool": "copy_dimension_style",
+      "ms": 132.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 7.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 131.3,
+      "is_error": false
+    },
+    {
+      "tool": "copy_dimension_style",
+      "ms": 75.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 131.5,
+      "is_error": false
+    },
+    {
+      "tool": "copy_dimension_style",
+      "ms": 98.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_styles",
+      "ms": 96.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 135.4,
+      "is_error": false
+    },
+    {
+      "tool": "copy_dimension_style",
+      "ms": 61.5,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 137.0,
+      "is_error": false
+    },
+    {
+      "tool": "copy_dimension_style",
+      "ms": 23.0,
+      "is_error": true,
+      "expected_error": true
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 164.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 165.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 12.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 155.0,
+      "is_error": false
+    },
+    {
+      "tool": "set_current_dimension_style",
+      "ms": 53.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 143.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 10.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 161.2,
+      "is_error": false
+    },
+    {
+      "tool": "add_linear_dimension",
+      "ms": 123.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 100.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 160.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 14.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 16.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 160.1,
+      "is_error": false
+    },
+    {
+      "tool": "set_current_dimension_style",
+      "ms": 49.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 155.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 152.9,
+      "is_error": false
+    },
+    {
+      "tool": "add_linear_dimension",
+      "ms": 122.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 99.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 153.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 12.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 166.6,
+      "is_error": false
+    },
+    {
+      "tool": "set_current_dimension_style",
+      "ms": 127.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 154.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 9.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 167.8,
+      "is_error": false
+    },
+    {
+      "tool": "add_linear_dimension",
+      "ms": 108.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 94.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 145.7,
+      "is_error": false
+    },
+    {
+      "tool": "set_current_dimension_style",
+      "ms": 40.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 150.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 11.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 160.2,
+      "is_error": false
+    },
+    {
+      "tool": "add_leader",
+      "ms": 50.7,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 118.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 129.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 140.7,
+      "is_error": false
+    },
+    {
+      "tool": "add_leader",
+      "ms": 36.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 124.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_variable",
+      "ms": 8.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 136.5,
+      "is_error": false
+    },
+    {
+      "tool": "save_drawing",
+      "ms": 1656.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 143.9,
+      "is_error": false
+    },
+    {
+      "tool": "close_drawing",
+      "ms": 502.0,
+      "is_error": false
+    },
+    {
+      "tool": "open_drawing",
+      "ms": 1629.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_document_info",
+      "ms": 154.4,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 100.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 107.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 113.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 106.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 110.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 115.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 110.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 93.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 127.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 127.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 106.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 111.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 114.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 112.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 109.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 112.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 109.2,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 102.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 115.8,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 107.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 109.9,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 102.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 85.0,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 91.3,
+      "is_error": false
+    },
+    {
+      "tool": "get_dimension_measurement",
+      "ms": 85.1,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 121.5,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 113.6,
+      "is_error": false
+    },
+    {
+      "tool": "get_entity_properties",
+      "ms": 106.6,
+      "is_error": false
+    },
+    {
+      "tool": "list_open_documents",
+      "ms": 32.1,
+      "is_error": false
+    },
+    {
+      "tool": "close_drawing",
+      "ms": 529.3,
+      "is_error": false
+    }
+  ],
+  "chain": {
+    "base": "84",
+    "continued": "B8",
+    "baseline": "EA",
+    "idle_after_each": true,
+    "text_y": [
+      9.875,
+      9.875,
+      13.625
+    ],
+    "expected_offset": 3.75
+  },
+  "text": {
+    "single": "548",
+    "multi": "549"
+  },
+  "qdim": {
+    "continuous": [
+      {
+        "handle": "54C",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 16.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          13.0,
+          224.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "handle": "564",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 21.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          31.5,
+          224.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "staggered": [
+      {
+        "handle": "57E",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 16.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          13.0,
+          266.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "baseline": [
+      {
+        "handle": "598",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 16.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          13.0,
+          308.875,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "handle": "5B0",
+        "entity_type": "AcDbRotatedDimension",
+        "measurement": 37.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          23.5,
+          312.625,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "ordinate": [
+      {
+        "handle": "5CA",
+        "entity_type": "AcDbOrdinateDimension",
+        "measurement": 5.000000000000077,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          3.125,
+          350.458333333,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "handle": "5DA",
+        "entity_type": "AcDbOrdinateDimension",
+        "measurement": 21.000000000000085,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          19.125,
+          351.291666667,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "handle": "5EA",
+        "entity_type": "AcDbOrdinateDimension",
+        "measurement": 42.0000000000001,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          40.125,
+          351.708333333,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "radius": [
+      {
+        "handle": "5FC",
+        "entity_type": "AcDbRadialDimension",
+        "measurement": 4.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          13.303944653,
+          387.340936085,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "handle": "60E",
+        "entity_type": "AcDbRadialDimension",
+        "measurement": 6.0,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          32.769531636,
+          388.701838284,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ],
+    "diameter": [
+      {
+        "handle": "622",
+        "entity_type": "AcDbDiametricDimension",
+        "measurement": 7.999999999999943,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          14.579790464,
+          427.966948288,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      {
+        "handle": "638",
+        "entity_type": "AcDbDiametricDimension",
+        "measurement": 12.000000000000057,
+        "text_override": "",
+        "text_movement": 0,
+        "style_name": "ISO-25",
+        "linear_scale_factor": 1.0,
+        "rotation": 0.0,
+        "text_position": [
+          34.656038691,
+          429.89489307,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    ]
+  },
+  "styles": {
+    "source": {
+      "active_dim_style": "ISO-25",
+      "entity_count": 36,
+      "DIMLFAC": 1.0,
+      "DIMTXT": 2.5
+    },
+    "with_overrides": {
+      "active_dim_style": "ISO-25",
+      "entity_count": 36,
+      "DIMLFAC": 1.75,
+      "DIMTXT": 3.75
+    },
+    "listing": "Dimension styles (5):\n  [0] ISO-25 DIMLFAC=null (active, document values including overrides: {'DIMLFAC': 1.75, 'DIMSCALE': 1.0, 'DIMTXT': 3.75, 'DIMASZ': 2.5, 'DIMLUNIT': 2, 'DIMDSEP': '.'})\n  [1] Annotative DIMLFAC=null\n  [2] MCP_NATIVE_SCALE_2 DIMLFAC=null\n  [3] MCP_NATIVE_COPY DIMLFAC=null\n  [4] MCP_NATIVE_EDIT DIMLFAC=null\nnull means the saved value is unavailable on IAcadDimStyle.",
+    "preserved_overrides": true,
+    "handles": {
+      "6ED": {
+        "style_name": "MCP_NATIVE_SCALE_2",
+        "linear_scale_factor": 2
+      },
+      "71F": {
+        "style_name": "MCP_NATIVE_COPY",
+        "linear_scale_factor": 2
+      },
+      "7ED": {
+        "style_name": "MCP_NATIVE_EDIT",
+        "linear_scale_factor": 3
+      }
+    },
+    "restored": {
+      "active_dim_style": "ISO-25",
+      "entity_count": 39,
+      "DIMLFAC": 1.0,
+      "DIMTXT": 2.5
+    },
+    "reopened": true
+  },
+  "leaders": {
+    "820": "DETAIL A",
+    "821": null
+  },
+  "text_reopened": true,
+  "qdim_reopened": true,
+  "reopened": true,
+  "ok": true
+}

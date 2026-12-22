@@ -1,0 +1,3423 @@
+{
+  "version": "1.10.0",
+  "registered_tools": 331,
+  "tools_with_successful_reply": 326,
+  "tools_with_success_and_refusal": 72,
+  "refusal_only": [
+    "plot_preview",
+    "plot_to_device",
+    "set_drawing_password"
+  ],
+  "outside_passing_traces": [
+    "restart_mcp",
+    "select_on_screen"
+  ],
+  "attempts": [
+    {
+      "case_count": 80,
+      "failed": [
+        "links"
+      ],
+      "repeated": []
+    },
+    {
+      "case_count": 1,
+      "failed": [
+        "links"
+      ],
+      "repeated": [
+        "links"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [
+        "links"
+      ],
+      "repeated": [
+        "links"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [
+        "links"
+      ],
+      "repeated": [
+        "links"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": [
+        "links"
+      ]
+    },
+    {
+      "case_count": 19,
+      "failed": [],
+      "repeated": [
+        "arrays",
+        "boolean",
+        "data",
+        "document_status",
+        "groups",
+        "hatches",
+        "layers",
+        "links",
+        "mask",
+        "meshes",
+        "multiple_insert",
+        "primitives",
+        "rays",
+        "selection_text",
+        "solids",
+        "table",
+        "transform",
+        "understanding_ir"
+      ]
+    },
+    {
+      "case_count": 81,
+      "failed": [],
+      "repeated": [
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "explode",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "tracing",
+        "transform",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 3,
+      "failed": [
+        "multiple_insert"
+      ],
+      "repeated": [
+        "multiple_insert",
+        "table"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": []
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "files_pdf",
+        "multiple_insert"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": [
+        "multiple_insert"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": [
+        "multiple_insert"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "table",
+        "typeface"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": []
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "document_status",
+        "files_plot"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": []
+    },
+    {
+      "case_count": 86,
+      "failed": [
+        "files_view",
+        "vision_trace"
+      ],
+      "repeated": [
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 86,
+      "failed": [
+        "maintenance"
+      ],
+      "repeated": [
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "maintenance",
+        "typeface"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "files_view",
+        "vision_trace"
+      ]
+    },
+    {
+      "case_count": 86,
+      "failed": [],
+      "repeated": [
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 5,
+      "failed": [
+        "rotated_view"
+      ],
+      "repeated": []
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": []
+    },
+    {
+      "case_count": 1,
+      "failed": [
+        "rotated_mapping"
+      ],
+      "repeated": [
+        "rotated_mapping"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "rotated_mapping",
+        "rotated_view"
+      ]
+    },
+    {
+      "case_count": 3,
+      "failed": [],
+      "repeated": [
+        "rotated_mapping",
+        "rotated_view"
+      ]
+    },
+    {
+      "case_count": 93,
+      "failed": [],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 5,
+      "failed": [
+        "twisted_mapping"
+      ],
+      "repeated": [
+        "document_status",
+        "empty_view",
+        "rotated_mapping"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "bottom_mapping",
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [
+        "twisted_mapping"
+      ],
+      "repeated": [
+        "bottom_mapping",
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [
+        "twisted_mapping"
+      ],
+      "repeated": [
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [
+        "twisted_mapping"
+      ],
+      "repeated": [
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "bottom_mapping",
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "bottom_mapping",
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 95,
+      "failed": [
+        "legacy_polyline",
+        "selection_text"
+      ],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "bottom_mapping",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "twisted_mapping",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": [
+        "selection_text"
+      ]
+    },
+    {
+      "case_count": 6,
+      "failed": [],
+      "repeated": [
+        "files_view",
+        "legacy_polyline",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "target_display"
+      ]
+    },
+    {
+      "case_count": 95,
+      "failed": [],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "bottom_mapping",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "twisted_mapping",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 4,
+      "failed": [],
+      "repeated": [
+        "bottom_mapping",
+        "selection_text",
+        "twisted_mapping"
+      ]
+    },
+    {
+      "case_count": 89,
+      "failed": [
+        "foreign_text_group"
+      ],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "bottom_mapping",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "foreign_text_group",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "links",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "twisted_mapping",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "foreign_text_group",
+        "undo_groups"
+      ]
+    },
+    {
+      "case_count": 96,
+      "failed": [
+        "document_status"
+      ],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "bottom_mapping",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "foreign_text_group",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "twisted_mapping",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 2,
+      "failed": [],
+      "repeated": [
+        "document_status",
+        "foreign_text_group"
+      ]
+    },
+    {
+      "case_count": 96,
+      "failed": [],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "bottom_mapping",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "foreign_text_group",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "twisted_mapping",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    },
+    {
+      "case_count": 1,
+      "failed": [],
+      "repeated": [
+        "table"
+      ]
+    },
+    {
+      "case_count": 96,
+      "failed": [],
+      "repeated": [
+        "absolute_pdf_config",
+        "arrays",
+        "attributes",
+        "blocks",
+        "boolean",
+        "bottom_mapping",
+        "colors",
+        "data",
+        "document_dependencies",
+        "document_preferences",
+        "document_status",
+        "document_summary",
+        "document_variables",
+        "edit_align",
+        "edit_align_modes",
+        "edit_block_markers",
+        "edit_break",
+        "edit_chamfer",
+        "edit_curve_modes",
+        "edit_fillet",
+        "edit_join",
+        "edit_lengthen",
+        "edit_markers",
+        "edit_polyline",
+        "edit_refusals",
+        "edit_stretch",
+        "edit_trim_extend",
+        "empty_view",
+        "explode",
+        "fault_gradient_readback",
+        "fault_missing_setcellvalue",
+        "files_bmp",
+        "files_dwf",
+        "files_dxf",
+        "files_dxf_import",
+        "files_pdf",
+        "files_plot",
+        "files_plot_info",
+        "files_view",
+        "footprints",
+        "foreign_text_group",
+        "groups",
+        "hatch_compound",
+        "hatches",
+        "interference",
+        "journal_hatch",
+        "layers",
+        "layouts",
+        "legacy_hatch",
+        "legacy_polyline",
+        "links",
+        "maintenance",
+        "mask",
+        "materials",
+        "math_tools",
+        "meshes",
+        "minimum_heights",
+        "mleader",
+        "multiple_insert",
+        "named_plot",
+        "partial_scan",
+        "polylines",
+        "primitives",
+        "print_refusals",
+        "rays",
+        "regions",
+        "rotated_mapping",
+        "rotated_view",
+        "sampled_selection",
+        "selection_geometry",
+        "selection_query_color",
+        "selection_sets",
+        "selection_text",
+        "selection_viewport",
+        "shx",
+        "snapshots",
+        "solids",
+        "spline_tangents",
+        "split",
+        "table",
+        "target_display",
+        "tracing",
+        "transform",
+        "twisted_mapping",
+        "typeface",
+        "ucs",
+        "understanding_constraints",
+        "understanding_ir",
+        "understanding_semantics",
+        "understanding_validation",
+        "undo_groups",
+        "views",
+        "vision_review",
+        "vision_trace",
+        "workspace_metadata",
+        "xrefs"
+      ]
+    }
+  ],
+  "setup": [
+    "check_runtime_environment"
+  ],
+  "cases": {
+    "absolute_pdf_config": {
+      "passed": true,
+      "calls": 30,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_plot_devices",
+        "get_variable",
+        "list_open_documents",
+        "plot_to_file",
+        "save_drawing",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "arrays": {
+      "passed": true,
+      "calls": 28,
+      "tools": [
+        "array_polar",
+        "array_rectangular",
+        "close_drawing",
+        "create_new_drawing",
+        "delete_entities",
+        "delete_entity",
+        "draw_circle",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": [
+        "array_polar",
+        "array_rectangular"
+      ]
+    },
+    "attributes": {
+      "passed": true,
+      "calls": 45,
+      "tools": [
+        "close_drawing",
+        "create_block",
+        "create_new_drawing",
+        "draw_line",
+        "get_all_blocks",
+        "get_block_attributes",
+        "get_document_info",
+        "insert_block",
+        "insert_block_with_attributes",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_block_attribute"
+      ],
+      "refusals": [
+        "get_block_attributes",
+        "insert_block_with_attributes",
+        "set_block_attribute"
+      ]
+    },
+    "blocks": {
+      "passed": true,
+      "calls": 42,
+      "tools": [
+        "close_drawing",
+        "create_block",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_all_blocks",
+        "get_document_info",
+        "get_entity_properties",
+        "insert_block",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "create_block"
+      ]
+    },
+    "boolean": {
+      "passed": true,
+      "calls": 37,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "mirror_3d",
+        "open_drawing",
+        "rotate_3d",
+        "save_drawing",
+        "solid_boolean"
+      ],
+      "refusals": [
+        "mirror_3d"
+      ]
+    },
+    "bottom_mapping": {
+      "passed": true,
+      "calls": 64,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_ucs",
+        "draw_circle",
+        "draw_line",
+        "export_view_image_with_mapping",
+        "get_current_view",
+        "get_document_info",
+        "get_named_views",
+        "list_open_documents",
+        "open_drawing",
+        "pan",
+        "regen",
+        "restore_named_view",
+        "save_drawing",
+        "save_named_view",
+        "scan_all_entities",
+        "set_active_ucs",
+        "set_variable",
+        "zoom_center",
+        "zoom_window"
+      ],
+      "refusals": [],
+      "report_sha256": "9741f293237352bbc0dc82f9e9c7fc8215c61355fbb9f96f8525d9b08ab81a73"
+    },
+    "colors": {
+      "passed": true,
+      "calls": 48,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "highlight_entities",
+        "highlight_entity",
+        "list_open_documents",
+        "reset_entity_color",
+        "save_drawing",
+        "set_entity_properties",
+        "set_entity_transparency",
+        "set_entity_truecolor"
+      ],
+      "refusals": [
+        "set_entity_transparency"
+      ]
+    },
+    "data": {
+      "passed": true,
+      "calls": 38,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_registered_application",
+        "draw_circle",
+        "get_document_info",
+        "get_registered_applications",
+        "get_xdata",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_xdata"
+      ],
+      "refusals": []
+    },
+    "document_dependencies": {
+      "passed": true,
+      "calls": 40,
+      "tools": [
+        "attach_xref",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_raster_image",
+        "get_document_info",
+        "get_entity_properties",
+        "get_file_dependencies",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "document_preferences": {
+      "passed": true,
+      "calls": 50,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "get_document_info",
+        "get_preference",
+        "get_preferences_display",
+        "get_preferences_drafting",
+        "get_preferences_files",
+        "get_preferences_opensave",
+        "get_preferences_selection",
+        "get_preferences_system",
+        "get_preferences_user",
+        "list_open_documents",
+        "save_drawing",
+        "set_preference"
+      ],
+      "refusals": [
+        "get_preference"
+      ]
+    },
+    "document_status": {
+      "passed": true,
+      "calls": 227,
+      "tools": [
+        "close_drawing",
+        "create_layout",
+        "create_new_drawing",
+        "get_active_space_info",
+        "get_application_info",
+        "get_document_info",
+        "get_drawing_lock_status",
+        "get_variable",
+        "is_autocad_idle",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_active_layout"
+      ],
+      "refusals": [
+        "export_view_image_with_mapping"
+      ],
+      "report_sha256": "789a1a29c539f7ae735a895d3eec643deabd1583d066d05ae8c2af2ec1f093eb"
+    },
+    "document_summary": {
+      "passed": true,
+      "calls": 26,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "get_document_info",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_document_properties"
+      ],
+      "refusals": [
+        "set_document_properties",
+        "set_drawing_password"
+      ]
+    },
+    "document_variables": {
+      "passed": true,
+      "calls": 46,
+      "tools": [
+        "close_drawing",
+        "create_layer",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_variable"
+      ],
+      "refusals": [
+        "get_variable",
+        "set_variable"
+      ]
+    },
+    "edit_align": {
+      "passed": true,
+      "calls": 16,
+      "tools": [
+        "align_entities",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_align_modes": {
+      "passed": true,
+      "calls": 22,
+      "tools": [
+        "align_entities",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_block_markers": {
+      "passed": true,
+      "calls": 34,
+      "tools": [
+        "close_drawing",
+        "create_block",
+        "create_new_drawing",
+        "divide_entity",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "measure_entity",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_break": {
+      "passed": true,
+      "calls": 25,
+      "tools": [
+        "break_entity",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_chamfer": {
+      "passed": true,
+      "calls": 26,
+      "tools": [
+        "chamfer_entities",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_curve_modes": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_arc",
+        "draw_polyline",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "lengthen_entity",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_fillet": {
+      "passed": true,
+      "calls": 26,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "fillet_entities",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_join": {
+      "passed": true,
+      "calls": 21,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "join_entities",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_lengthen": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "lengthen_entity",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_markers": {
+      "passed": true,
+      "calls": 22,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "divide_entity",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "measure_entity",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_polyline": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "chamfer_polyline",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_polyline",
+        "fillet_polyline",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "edit_refusals": {
+      "passed": true,
+      "calls": 49,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": [
+        "align_entities",
+        "break_entity",
+        "chamfer_entities",
+        "chamfer_polyline",
+        "divide_entity",
+        "extend_entity",
+        "fillet_entities",
+        "fillet_polyline",
+        "join_entities",
+        "lengthen_entity",
+        "measure_entity",
+        "stretch_entities",
+        "trim_entity"
+      ]
+    },
+    "edit_stretch": {
+      "passed": true,
+      "calls": 22,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing",
+        "stretch_entities",
+        "zoom_center"
+      ],
+      "refusals": []
+    },
+    "edit_trim_extend": {
+      "passed": true,
+      "calls": 28,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "extend_entity",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing",
+        "trim_entity"
+      ],
+      "refusals": []
+    },
+    "empty_view": {
+      "passed": true,
+      "calls": 26,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_view_image_with_mapping",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "save_drawing",
+        "scan_all_entities",
+        "zoom_center",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "explode": {
+      "passed": true,
+      "calls": 47,
+      "tools": [
+        "close_drawing",
+        "create_block",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "draw_polyline",
+        "explode_block",
+        "explode_entity",
+        "get_all_blocks",
+        "get_document_info",
+        "get_entity_properties",
+        "insert_block",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "explode_block",
+        "get_entity_properties"
+      ]
+    },
+    "fault_gradient_readback": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "add_hatch",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_rectangle",
+        "get_document_info",
+        "hatch_get_properties",
+        "hatch_set_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "hatch_set_gradient"
+      ]
+    },
+    "fault_missing_setcellvalue": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "add_table",
+        "close_drawing",
+        "create_new_drawing",
+        "edit_table_cell",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "files_bmp": {
+      "passed": true,
+      "calls": 17,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_image",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "files_dwf": {
+      "passed": true,
+      "calls": 30,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_dwf",
+        "get_document_info",
+        "get_plot_devices",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "files_dxf": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_dxf",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "zoom_window"
+      ],
+      "refusals": [
+        "import_dxf"
+      ]
+    },
+    "files_dxf_import": {
+      "passed": true,
+      "calls": 39,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_dxf",
+        "get_document_info",
+        "import_dxf",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "scan_all_entities",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "files_pdf": {
+      "passed": true,
+      "calls": 38,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_pdf",
+        "get_document_info",
+        "get_plot_devices",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "files_plot": {
+      "passed": true,
+      "calls": 42,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_plot_devices",
+        "get_variable",
+        "list_open_documents",
+        "plot_to_file",
+        "save_drawing",
+        "zoom_window"
+      ],
+      "refusals": [
+        "plot_to_file"
+      ]
+    },
+    "files_plot_info": {
+      "passed": true,
+      "calls": 14,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "get_document_info",
+        "get_plot_configurations",
+        "get_plot_devices",
+        "get_plot_style_tables",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "files_view": {
+      "passed": true,
+      "calls": 416,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "export_view_image",
+        "export_view_image_with_mapping",
+        "get_document_info",
+        "list_open_documents",
+        "map_pixel_to_world",
+        "map_world_to_pixel",
+        "save_drawing",
+        "scan_all_entities",
+        "view_image",
+        "zoom_window"
+      ],
+      "refusals": [],
+      "report_sha256": "d306477a09a48c5711f2e292cbf63f342109d7106d39e72880c2e928eed4f68e"
+    },
+    "footprints": {
+      "passed": true,
+      "calls": 28,
+      "tools": [
+        "close_drawing",
+        "compute_effective_area",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_rectangle",
+        "get_current_view",
+        "get_document_info",
+        "get_effective_entities",
+        "list_open_documents",
+        "regen",
+        "save_drawing",
+        "scan_entities_in_area",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "foreign_text_group": {
+      "passed": true,
+      "calls": 40,
+      "tools": [
+        "begin_undo_group",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_text",
+        "end_undo_group",
+        "find_text",
+        "get_document_info",
+        "get_variable",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "find_text",
+        "replace_text"
+      ],
+      "report_sha256": "a4089ffd7c1914e72677f4fdf178a49dab0efcedae18a11ad53072d015fb89e5"
+    },
+    "groups": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "close_drawing",
+        "create_group",
+        "create_new_drawing",
+        "draw_circle",
+        "get_all_groups",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": [
+        "create_group"
+      ]
+    },
+    "hatch_compound": {
+      "passed": true,
+      "calls": 56,
+      "tools": [
+        "add_hatch",
+        "close_drawing",
+        "compute_effective_area",
+        "create_new_drawing",
+        "draw_line",
+        "draw_rectangle",
+        "get_document_info",
+        "hatch_add_boundary",
+        "hatch_add_inner_loop",
+        "hatch_get_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "hatch_add_inner_loop"
+      ]
+    },
+    "hatches": {
+      "passed": true,
+      "calls": 44,
+      "tools": [
+        "add_hatch",
+        "close_drawing",
+        "compute_effective_area",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_rectangle",
+        "get_document_info",
+        "hatch_add_inner_loop",
+        "hatch_get_properties",
+        "hatch_set_gradient",
+        "hatch_set_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "hatch_set_gradient",
+        "hatch_set_properties"
+      ]
+    },
+    "interference": {
+      "passed": true,
+      "calls": 29,
+      "tools": [
+        "check_interference",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "journal_hatch": {
+      "passed": true,
+      "calls": 19,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "dry_run_cad_plan",
+        "execute_cad_plan",
+        "get_cad_plan_run",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "validate_cad_plan"
+      ],
+      "refusals": [
+        "execute_cad_plan"
+      ]
+    },
+    "layers": {
+      "passed": true,
+      "calls": 66,
+      "tools": [
+        "close_drawing",
+        "create_layer",
+        "create_new_drawing",
+        "delete_layer",
+        "draw_line",
+        "freeze_layer",
+        "get_all_layers",
+        "get_document_info",
+        "get_entity_properties",
+        "get_linetypes",
+        "isolate_layer",
+        "list_open_documents",
+        "load_linetype",
+        "lock_layer",
+        "rename_layer",
+        "save_drawing",
+        "set_current_layer",
+        "thaw_layer",
+        "turn_off_layer",
+        "turn_on_layer",
+        "unisolate_layers",
+        "unlock_layer"
+      ],
+      "refusals": []
+    },
+    "layouts": {
+      "passed": true,
+      "calls": 22,
+      "tools": [
+        "add_viewport",
+        "close_drawing",
+        "create_layout",
+        "create_new_drawing",
+        "get_active_space_info",
+        "get_document_info",
+        "get_layouts",
+        "get_viewports",
+        "list_open_documents",
+        "save_drawing",
+        "set_active_layout",
+        "set_viewport_properties"
+      ],
+      "refusals": []
+    },
+    "legacy_hatch": {
+      "passed": true,
+      "calls": 17,
+      "tools": [
+        "add_hatch",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "get_document_info",
+        "hatch_add_boundary",
+        "hatch_get_properties",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "legacy_polyline": {
+      "passed": true,
+      "calls": 35,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "get_document_info",
+        "get_entity_properties",
+        "import_dxf",
+        "list_open_documents",
+        "polyline_get_point_at_param",
+        "polyline_get_width",
+        "polyline_set_bulge",
+        "polyline_set_width",
+        "save_drawing",
+        "select_all"
+      ],
+      "refusals": [
+        "polyline_add_vertex"
+      ]
+    },
+    "links": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "add_hyperlink",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "get_dictionaries",
+        "get_document_info",
+        "get_entity_properties",
+        "get_extension_dictionary",
+        "get_hyperlinks",
+        "list_open_documents",
+        "remove_hyperlink",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "maintenance": {
+      "passed": true,
+      "calls": 21,
+      "tools": [
+        "audit_drawing",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "purge_drawing",
+        "regen",
+        "save_drawing",
+        "send_command"
+      ],
+      "refusals": []
+    },
+    "mask": {
+      "passed": true,
+      "calls": 14,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_wipeout",
+        "get_document_info",
+        "get_variable",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "materials": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "close_drawing",
+        "create_material",
+        "create_new_drawing",
+        "draw_box",
+        "get_document_info",
+        "get_entity_properties",
+        "get_materials",
+        "list_open_documents",
+        "save_drawing",
+        "set_active_material",
+        "set_entity_material"
+      ],
+      "refusals": []
+    },
+    "math_tools": {
+      "passed": true,
+      "calls": 32,
+      "tools": [
+        "angle_from_xaxis",
+        "angle_to_real",
+        "angle_to_string",
+        "close_drawing",
+        "create_new_drawing",
+        "distance_to_real",
+        "draw_line",
+        "get_document_info",
+        "intersect_with",
+        "list_open_documents",
+        "measure_distance",
+        "polar_point",
+        "real_to_string",
+        "save_drawing",
+        "translate_coordinates"
+      ],
+      "refusals": []
+    },
+    "meshes": {
+      "passed": true,
+      "calls": 43,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_3d_face",
+        "draw_3d_mesh",
+        "draw_polyface_mesh",
+        "get_bounding_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "draw_3d_face"
+      ]
+    },
+    "minimum_heights": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "add_table",
+        "close_drawing",
+        "create_new_drawing",
+        "edit_table_cell",
+        "format_table",
+        "get_bounding_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "mleader": {
+      "passed": true,
+      "calls": 16,
+      "tools": [
+        "add_mleader",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_tolerance",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "multiple_insert": {
+      "passed": true,
+      "calls": 84,
+      "tools": [
+        "close_drawing",
+        "create_block",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_mtext",
+        "get_bounding_box",
+        "get_document_info",
+        "get_entity_properties",
+        "insert_block",
+        "insert_minsert_block",
+        "list_open_documents",
+        "open_drawing",
+        "regen",
+        "rotate_entity",
+        "save_drawing",
+        "scale_entity"
+      ],
+      "refusals": []
+    },
+    "named_plot": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_entity_plot_style"
+      ],
+      "refusals": []
+    },
+    "partial_scan": {
+      "passed": true,
+      "calls": 24,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_line",
+        "draw_polyline",
+        "get_document_info",
+        "get_linetypes",
+        "list_open_documents",
+        "load_linetype",
+        "polyline_get_bulge",
+        "polyline_set_bulge",
+        "save_drawing",
+        "scan_all_entities"
+      ],
+      "refusals": []
+    },
+    "polylines": {
+      "passed": true,
+      "calls": 60,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_3d_polyline",
+        "draw_polyline",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "polyline_add_vertex",
+        "polyline_constant_width",
+        "polyline_get_bulge",
+        "polyline_get_point_at_param",
+        "polyline_get_segment_type",
+        "polyline_get_width",
+        "polyline_num_vertices",
+        "polyline_set_bulge",
+        "polyline_set_width",
+        "save_drawing"
+      ],
+      "refusals": [
+        "polyline_add_vertex",
+        "polyline_constant_width",
+        "polyline_get_bulge",
+        "polyline_get_segment_type",
+        "polyline_get_width",
+        "polyline_set_bulge",
+        "polyline_set_width"
+      ]
+    },
+    "primitives": {
+      "passed": true,
+      "calls": 46,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_arc",
+        "draw_circle",
+        "draw_donut",
+        "draw_ellipse",
+        "draw_ellipse_arc",
+        "draw_point",
+        "draw_polygon",
+        "draw_spline",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "print_refusals": {
+      "passed": true,
+      "calls": 13,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": [
+        "plot_preview",
+        "plot_to_device"
+      ]
+    },
+    "rays": {
+      "passed": true,
+      "calls": 31,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_mline",
+        "draw_ray",
+        "draw_xline",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": [
+        "draw_ray",
+        "draw_xline"
+      ]
+    },
+    "regions": {
+      "passed": true,
+      "calls": 36,
+      "tools": [
+        "add_region",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "extrude_region",
+        "extrude_region_along_path",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "revolve_region",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "rotated_mapping": {
+      "passed": true,
+      "calls": 26,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_ucs",
+        "draw_circle",
+        "draw_line",
+        "export_view_image_with_mapping",
+        "get_current_view",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "scan_all_entities",
+        "set_active_ucs",
+        "zoom_center",
+        "zoom_window"
+      ],
+      "refusals": [],
+      "report_sha256": "0bd7d1edfaafaf140c798210e7d09090c92bd165a8e3137d7b00d332cd58cf63"
+    },
+    "rotated_view": {
+      "passed": true,
+      "calls": 45,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_ucs",
+        "draw_line",
+        "get_current_view",
+        "get_document_info",
+        "get_named_views",
+        "list_open_documents",
+        "open_drawing",
+        "pan",
+        "regen",
+        "restore_named_view",
+        "save_drawing",
+        "save_named_view",
+        "set_active_ucs",
+        "zoom_center"
+      ],
+      "refusals": [],
+      "report_sha256": "63acfc4874415d2dd9f165ee3db15ffaed509359d4989d1bd070bec09ffca576"
+    },
+    "sampled_selection": {
+      "passed": true,
+      "calls": 17,
+      "tools": [
+        "array_rectangular",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "select_all"
+      ],
+      "refusals": []
+    },
+    "selection_geometry": {
+      "passed": true,
+      "calls": 43,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_current_selection",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "scan_entities_in_area",
+        "select_all",
+        "select_at_point",
+        "select_by_cpolygon",
+        "select_by_crossing",
+        "select_by_fence",
+        "select_by_window",
+        "select_by_wpolygon",
+        "zoom_window"
+      ],
+      "refusals": [
+        "select_by_cpolygon",
+        "select_by_fence"
+      ]
+    },
+    "selection_query_color": {
+      "passed": true,
+      "calls": 30,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "highlight_query_results",
+        "list_open_documents",
+        "reset_entity_color",
+        "save_drawing",
+        "scan_all_entities"
+      ],
+      "refusals": [
+        "highlight_entity",
+        "highlight_query_results"
+      ]
+    },
+    "selection_sets": {
+      "passed": true,
+      "calls": 41,
+      "tools": [
+        "clear_selection_set",
+        "close_drawing",
+        "create_new_drawing",
+        "delete_selection_set",
+        "draw_circle",
+        "draw_line",
+        "erase_selection_entities",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "save_drawing",
+        "select_all",
+        "select_by_window",
+        "zoom_window"
+      ],
+      "refusals": [
+        "erase_selection_entities"
+      ]
+    },
+    "selection_text": {
+      "passed": true,
+      "calls": 391,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_mtext",
+        "draw_text",
+        "find_text",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "replace_text",
+        "save_drawing"
+      ],
+      "refusals": [
+        "find_text"
+      ],
+      "report_sha256": "143b1d334815a0bfe2d1e32be19325c7447e89653549b4daaef97aef7f95ed61"
+    },
+    "selection_viewport": {
+      "passed": true,
+      "calls": 31,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_rectangle",
+        "get_current_view",
+        "get_document_info",
+        "list_open_documents",
+        "regen",
+        "save_drawing",
+        "scan_entities_in_area",
+        "select_by_window",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "shx": {
+      "passed": true,
+      "calls": 14,
+      "tools": [
+        "add_shape",
+        "close_drawing",
+        "create_new_drawing",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "load_linetype",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "snapshots": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_snapshot",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_entity_statistics",
+        "get_snapshots",
+        "list_open_documents",
+        "save_drawing",
+        "scan_all_entities"
+      ],
+      "refusals": []
+    },
+    "solids": {
+      "passed": true,
+      "calls": 58,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_box",
+        "draw_cone",
+        "draw_cylinder",
+        "draw_elliptical_cone",
+        "draw_elliptical_cylinder",
+        "draw_sphere",
+        "draw_torus",
+        "draw_wedge",
+        "get_bounding_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "spline_tangents": {
+      "passed": true,
+      "calls": 26,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_spline",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "split": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "save_drawing",
+        "section_solid",
+        "slice_solid"
+      ],
+      "refusals": []
+    },
+    "table": {
+      "passed": true,
+      "calls": 64,
+      "tools": [
+        "add_table",
+        "close_drawing",
+        "create_new_drawing",
+        "create_text_style",
+        "edit_table_cell",
+        "export_dxf",
+        "format_table",
+        "get_document_info",
+        "get_entity_properties",
+        "get_text_styles",
+        "get_variable",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_current_text_style"
+      ],
+      "refusals": [
+        "edit_table_cell",
+        "format_table",
+        "get_entity_properties"
+      ],
+      "report_sha256": "5153212112ccc94016500a19679ed6bf57105dfd8d034a1f44c84adb5fd73d3d"
+    },
+    "target_display": {
+      "passed": true,
+      "calls": 52,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "dry_run_cad_plan",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "scan_all_entities",
+        "set_entity_truecolor",
+        "zoom_window"
+      ],
+      "refusals": [
+        "dry_run_cad_plan"
+      ]
+    },
+    "tracing": {
+      "passed": true,
+      "calls": 20,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_2d_solid",
+        "draw_trace",
+        "get_bounding_box",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "save_drawing"
+      ],
+      "refusals": []
+    },
+    "transform": {
+      "passed": true,
+      "calls": 36,
+      "tools": [
+        "close_drawing",
+        "copy_entity",
+        "create_new_drawing",
+        "draw_circle",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "mirror_entity",
+        "move_entity",
+        "offset_entity",
+        "rotate_entity",
+        "save_drawing",
+        "scale_entity",
+        "transform_entity"
+      ],
+      "refusals": []
+    },
+    "twisted_mapping": {
+      "passed": true,
+      "calls": 68,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_ucs",
+        "draw_circle",
+        "draw_line",
+        "export_view_image_with_mapping",
+        "get_current_view",
+        "get_document_info",
+        "get_named_views",
+        "list_open_documents",
+        "open_drawing",
+        "pan",
+        "regen",
+        "restore_named_view",
+        "save_drawing",
+        "save_named_view",
+        "scan_all_entities",
+        "set_active_ucs",
+        "set_variable",
+        "zoom_center",
+        "zoom_window"
+      ],
+      "refusals": [
+        "save_named_view"
+      ],
+      "report_sha256": "85653e48a5ba0b23117178513a0107aeb7d70ce92dc12ec9115d6cafefd0f637"
+    },
+    "typeface": {
+      "passed": true,
+      "calls": 132,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_text_style",
+        "draw_text",
+        "export_dxf",
+        "get_document_info",
+        "get_entity_properties",
+        "get_text_styles",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "set_current_text_style"
+      ],
+      "refusals": [],
+      "report_sha256": "f5674c7249825bddfbef084c11820a0cef9f6471450d0e5ab6689f46c97d1785"
+    },
+    "ucs": {
+      "passed": true,
+      "calls": 18,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "create_ucs",
+        "get_active_ucs",
+        "get_all_ucs",
+        "get_document_info",
+        "list_open_documents",
+        "save_drawing",
+        "set_active_ucs"
+      ],
+      "refusals": []
+    },
+    "understanding_constraints": {
+      "passed": true,
+      "calls": 39,
+      "tools": [
+        "add_linear_dimension",
+        "add_radial_dimension",
+        "bind_all_dimensions",
+        "bind_dimension_to_geometry",
+        "check_drawing_constraints",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "extract_drawing_constraints",
+        "get_dimension_measurement",
+        "get_document_info",
+        "get_drawing_constraints",
+        "get_entity_properties",
+        "list_open_documents",
+        "propose_constraint_repair_plan",
+        "save_drawing",
+        "scan_all_entities",
+        "set_dimension_text_override"
+      ],
+      "refusals": [
+        "bind_dimension_to_geometry"
+      ]
+    },
+    "understanding_ir": {
+      "passed": true,
+      "calls": 42,
+      "tools": [
+        "analyze_drawing_intent",
+        "build_drawing_ir",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "explain_entity",
+        "export_drawing_ir",
+        "find_entities_by_description",
+        "get_cad_resource",
+        "get_document_info",
+        "get_entity_topology",
+        "get_topology_summary",
+        "list_cad_resources",
+        "list_open_documents",
+        "save_drawing",
+        "scan_all_entities",
+        "summarize_drawing"
+      ],
+      "refusals": [
+        "export_drawing_ir"
+      ]
+    },
+    "understanding_semantics": {
+      "passed": true,
+      "calls": 42,
+      "tools": [
+        "clear_understanding_cache",
+        "close_drawing",
+        "compile_cad_workflow",
+        "create_new_drawing",
+        "detect_semantic_objects",
+        "draw_circle",
+        "find_semantic_objects",
+        "get_document_info",
+        "get_semantic_graph",
+        "list_open_documents",
+        "save_drawing",
+        "scan_all_entities"
+      ],
+      "refusals": []
+    },
+    "understanding_validation": {
+      "passed": true,
+      "calls": 33,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "get_document_info",
+        "get_entity_properties",
+        "get_validation_report",
+        "list_open_documents",
+        "propose_repair_plan",
+        "save_drawing",
+        "scan_all_entities",
+        "validate_geometry"
+      ],
+      "refusals": []
+    },
+    "undo_groups": {
+      "passed": true,
+      "calls": 41,
+      "tools": [
+        "begin_undo_group",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "end_undo_group",
+        "get_document_info",
+        "get_entity_properties",
+        "list_open_documents",
+        "redo",
+        "rollback_undo_group",
+        "save_drawing",
+        "undo"
+      ],
+      "refusals": [
+        "redo",
+        "undo"
+      ]
+    },
+    "views": {
+      "passed": true,
+      "calls": 42,
+      "tools": [
+        "close_drawing",
+        "create_new_drawing",
+        "delete_named_view",
+        "draw_line",
+        "get_current_view",
+        "get_document_info",
+        "get_named_views",
+        "list_open_documents",
+        "pan",
+        "restore_named_view",
+        "save_drawing",
+        "save_named_view",
+        "zoom_all",
+        "zoom_center",
+        "zoom_extents",
+        "zoom_previous",
+        "zoom_scale",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "vision_review": {
+      "passed": true,
+      "calls": 49,
+      "tools": [
+        "analyze_engineering_drawing_stages",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "evaluate_vlm_grounding",
+        "fuse_vlm_findings_into_semantic_graph",
+        "get_document_info",
+        "get_snapshot_image",
+        "get_visible_entities_in_view",
+        "get_vision_capabilities",
+        "get_vlm_findings",
+        "ground_vlm_overlay_id",
+        "ground_vlm_region",
+        "list_open_documents",
+        "map_pixel_region_to_world_bbox",
+        "map_pixel_to_world",
+        "map_world_to_pixel",
+        "promote_vlm_finding_to_validation_issue",
+        "render_drawing_view",
+        "save_drawing",
+        "scan_all_entities",
+        "submit_vlm_review",
+        "validate_vlm_review_output",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "vision_trace": {
+      "passed": true,
+      "calls": 51,
+      "tools": [
+        "close_drawing",
+        "compile_image_spec_to_cad_plan",
+        "create_new_drawing",
+        "draw_circle",
+        "dry_run_cad_plan",
+        "get_document_info",
+        "get_snapshot_image",
+        "get_trace_source_image",
+        "get_visible_entities_in_view",
+        "get_vision_capabilities",
+        "ground_vlm_overlay_id",
+        "ground_vlm_region",
+        "list_open_documents",
+        "map_pixel_region_to_world_bbox",
+        "map_pixel_to_world",
+        "map_world_to_pixel",
+        "prepare_image_trace",
+        "prepare_visual_semantic_context",
+        "render_drawing_view",
+        "save_drawing",
+        "scan_all_entities",
+        "submit_image_drawing_spec",
+        "validate_image_drawing_spec",
+        "validate_image_fidelity_contract",
+        "zoom_window"
+      ],
+      "refusals": []
+    },
+    "workspace_metadata": {
+      "passed": true,
+      "calls": 65,
+      "tools": [
+        "activate_workspace_drawing",
+        "add_spatial_annotation",
+        "clear_spatial_annotations",
+        "close_drawing",
+        "create_new_drawing",
+        "execute_query",
+        "execute_sql_query",
+        "get_all_tables",
+        "get_database_maintenance_status",
+        "get_document_info",
+        "get_legacy_database_status",
+        "get_table_schema",
+        "get_tool_help",
+        "get_workspace_context",
+        "list_open_documents",
+        "list_spatial_annotations",
+        "list_workspace_drawings",
+        "maintain_database",
+        "recommend_cad_tools",
+        "save_drawing",
+        "set_workspace_context"
+      ],
+      "refusals": [
+        "add_spatial_annotation"
+      ]
+    },
+    "xrefs": {
+      "passed": true,
+      "calls": 45,
+      "tools": [
+        "attach_xref",
+        "close_drawing",
+        "create_new_drawing",
+        "draw_circle",
+        "get_document_info",
+        "get_entity_properties",
+        "get_xrefs",
+        "list_open_documents",
+        "open_drawing",
+        "reload_xref",
+        "save_drawing",
+        "unload_xref"
+      ],
+      "refusals": [
+        "explode_block"
+      ]
+    }
+  },
+  "additional": {
+    "dimension_edits": {
+      "calls": 395,
+      "tools": [
+        "add_3point_angular_dimension",
+        "add_angular_dimension",
+        "add_arc_dimension",
+        "add_baseline_dimension",
+        "add_continue_dimension",
+        "add_diametric_dimension",
+        "add_leader",
+        "add_linear_dimension",
+        "add_ordinate_dimension",
+        "add_qdim",
+        "add_radial_dimension",
+        "add_rotated_dimension",
+        "check_runtime_environment",
+        "close_drawing",
+        "copy_dimension_style",
+        "create_new_drawing",
+        "draw_circle",
+        "draw_line",
+        "draw_mtext",
+        "draw_text",
+        "get_dimension_measurement",
+        "get_dimension_styles",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "open_drawing",
+        "replace_text",
+        "save_drawing",
+        "set_current_dimension_style",
+        "set_dimension_text_override",
+        "set_dimension_text_position",
+        "set_text_alignment",
+        "set_text_properties",
+        "set_variable"
+      ],
+      "refusals": [
+        "add_baseline_dimension",
+        "add_continue_dimension",
+        "add_qdim",
+        "copy_dimension_style",
+        "get_dimension_measurement",
+        "replace_text",
+        "set_dimension_text_override",
+        "set_dimension_text_position",
+        "set_text_alignment",
+        "set_text_properties"
+      ]
+    },
+    "design_workflow": {
+      "calls": 91,
+      "tools": [
+        "activate_workspace_drawing",
+        "check_runtime_environment",
+        "close_drawing",
+        "compile_cad_workflow",
+        "create_new_drawing",
+        "dry_run_cad_plan",
+        "execute_cad_plan",
+        "get_active_space_info",
+        "get_cad_plan_run",
+        "get_document_info",
+        "get_entity_properties",
+        "get_variable",
+        "list_open_documents",
+        "open_drawing",
+        "save_drawing",
+        "scan_all_entities",
+        "validate_cad_plan",
+        "validate_geometry",
+        "zoom_extents"
+      ],
+      "refusals": [
+        "compile_cad_workflow",
+        "dry_run_cad_plan",
+        "execute_cad_plan",
+        "get_cad_plan_run"
+      ]
+    }
+  }
+}

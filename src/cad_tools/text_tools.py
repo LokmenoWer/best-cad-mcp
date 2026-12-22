@@ -1,12 +1,17 @@
 """CAD MCP Tools — Text, MText, leaders, tables, text styles."""
+from contextlib import contextmanager as _contextmanager
+import math
+import secrets
 from typing import Optional, List, Tuple, Any
 import win32com.client
 import pythoncom
 from src.operation_result import controller_message as _controller_message
-from src.cad_controller import get_controller
+from src.cad_controller import get_controller, _original_entity_color, _release_selection_set
 from src.cad_database import get_database
+from src.document_scope import check_document as _check_document, document_scope as _document_scope
+from src.cad_utils import checked_color_index as _checked_color_index, created_handle
 from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
-from src.cad_utils import format_success, com_get as _com_get, com_set as _com_set
+from src.cad_utils import format_error, format_success, com_get as _com_get, com_set as _com_set
 
 ctrl = get_controller()
 db = get_database()
@@ -51,14 +56,49 @@ def _extract_handle_or_error(result: Any, action: str) -> Tuple[Optional[str], O
     return str(handle), None
 
 
-def _select_text_entities(ss_name: str = "MCP_TEXT_SEARCH_SS"):
-    ss = ctrl.create_selection_set(ss_name)
+def _text_members(ss):
+    """An incomplete native enumeration must not authorize a partial edit."""
+    count = int(ss.Count)
+    seen = 0
+    for entity in ss:
+        seen += 1
+        yield entity
+    if seen != count:
+        raise RuntimeError(f"Expected {count} text entities, received {seen}.")
+
+
+@_contextmanager
+def _text_selection():
+    ctrl._ensure_connected()
+    if not ctrl.has_document:
+        raise RuntimeError("无打开的文档")
+    ctrl.doc = ctrl.acad.ActiveDocument
+    _check_document(ctrl.doc)
+    if not ctrl._wait_quiescent(timeout=2.0):
+        raise RuntimeError("AutoCAD is busy. Text selection was not started.")
     filter_type = win32com.client.VARIANT(
         pythoncom.VT_ARRAY | pythoncom.VT_I2, [0])
     filter_data = win32com.client.VARIANT(
         pythoncom.VT_ARRAY | pythoncom.VT_VARIANT, ["TEXT,MTEXT,ATTDEF"])
-    ss.Select(5, None, None, filter_type, filter_data)
-    return ss
+    name = "MCP_TEXT_SEARCH_" + secrets.token_hex(6)
+    ss = ctrl.create_selection_set(name)
+    if isinstance(ss, dict):
+        raise RuntimeError(ss.get("message") or "Cannot create the text selection.")
+    problem = None
+    try:
+        ss.Select(5, None, None, filter_type, filter_data)
+        if not ctrl._wait_quiescent(timeout=2.0):
+            raise RuntimeError("AutoCAD did not finish text selection.")
+        yield _text_members(ss)
+    except Exception as exc:
+        problem = exc
+        raise
+    finally:
+        try:
+            _release_selection_set(ss, ctrl._wait_quiescent)
+        except Exception as cleanup:
+            detail = f"{problem}. " if problem is not None else ""
+            raise RuntimeError(f"{detail}Could not remove {name}: {cleanup}") from cleanup
 
 
 def create_text_style(name: str, font: str = "Arial",
@@ -92,8 +132,10 @@ def get_text_styles() -> str:
         return "无文字样式"
     lines = [f"共 {len(styles)} 个文字样式:"]
     for i, s in enumerate(styles):
-        lines.append(f"  [{i}] {s['name']:<20s} 字体:{s['font_file']:<20s} "
-                     f"高度:{s['height']} 宽度:{s['width']}")
+        font = s["font_file"] or s.get("typeface") or ""
+        face = f" 字族:{s['typeface']}" if s.get("typeface") and font != s["typeface"] else ""
+        lines.append(f"  [{i}] {s['name']:<20s} 字体:{font:<20s} "
+                     f"高度:{s['height']} 宽度:{s['width']}{face}")
     return "\n".join(lines)
 
 
@@ -170,6 +212,22 @@ def add_mleader(text: str, points: List[Any],
     )
 
 
+def _table_receipt(message: str, handle: str, result: dict, auto_row_height: Optional[bool] = None) -> str:
+    """Keep layout evidence and capability warnings visible outside the controller."""
+    info = {key: result[key] for key in (
+        "actual_row_heights", "actual_column_widths", "row_height_matches", "column_width_matches",
+        "cell_text_matches", "bbox", "width", "height", "collision_count", "collisions",
+        "layout_complete", "collision_check_complete", "actual_text_heights", "skipped_text_heights",
+    ) if key in result}
+    warnings = list(result.get("layout_warnings") or [])
+    if auto_row_height is not None:
+        info["auto_row_height_supported"] = result.get("auto_row_height_supported")
+    if warnings:
+        info["layout_warnings"] = warnings
+    return format_success(message, handle=handle, **info)
+
+
+@_document_scope()
 def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
               row_height: float = 1.0, column_width: float = 5.0,
               insert_z: float = 0.0, layer: Optional[str] = None) -> str:
@@ -185,20 +243,29 @@ def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
         insert_z:     插入点 Z 坐标
         layer:        图层名称
     """
+    if not all(type(n) is int and n > 0 for n in (rows, columns)):
+        return format_error("Table rows and columns must be positive integers.")
+    if not all(math.isfinite(v) for v in (insert_x, insert_y, insert_z, row_height, column_width)):
+        return format_error("Table coordinates and sizes must be finite.")
+    if row_height <= 0 or column_width <= 0:
+        return format_error("Table row height and column width must be positive.")
     if error := _prepare_drawing_layer(ctrl, layer):
         return error
     table = ctrl.add_table((insert_x, insert_y, insert_z), rows, columns,
                            row_height, column_width)
-    handle = str(table.Handle)
-    layout = ctrl.get_table_layout(handle, check_collisions=True)
-    if not layout.get("success"):
-        return f"ERROR: 表格已创建但布局读取失败: {layout.get('message', layout)}"
-    return format_success(
-        f"已插入 {rows}×{columns} 表格", handle=handle,
-        actual_row_heights=layout.get("actual_row_heights"),
-        bbox=layout.get("bbox"), collision_count=layout.get("collision_count"),
-        collisions=layout.get("collisions"),
-    )
+    try:
+        handle = created_handle(table)
+    except Exception as exc:
+        return format_error(f"AddTable: {exc} Inspect the drawing before retrying.")
+    try:
+        layout = ctrl.get_table_layout(handle, check_collisions=True)
+        if not layout.get("success"):
+            raise ValueError(layout.get("message", "Layout unavailable."))
+        if len(layout["actual_row_heights"]) != rows or len(layout["actual_column_widths"]) != columns:
+            raise ValueError(f"Expected a {rows}×{columns} table.")
+    except Exception as exc:
+        return format_error(f"表格 {handle} 已创建，但布局核对失败。请先检查该句柄，避免重复插入。{exc}")
+    return _table_receipt(f"已插入 {rows}×{columns} 表格", handle, layout)
 
 
 def edit_table_cell(table_handle: str, row: int, col: int,
@@ -218,13 +285,8 @@ def edit_table_cell(table_handle: str, row: int, col: int,
         minimum_row_height=minimum_row_height, check_collisions=check_collisions,
     )
     if not result.get("success"):
-        return f"ERROR: {result.get('message', '编辑表格失败')}"
-    return format_success(
-        f"已设置表格[{row},{col}] = '{text}'", handle=table_handle,
-        actual_row_heights=result.get("actual_row_heights"),
-        bbox=result.get("bbox"), collision_count=result.get("collision_count"),
-        collisions=result.get("collisions"),
-    )
+        return format_error(result.get("message") or "编辑表格失败")
+    return _table_receipt(f"已设置表格[{row},{col}] = '{text}'", table_handle, result, auto_row_height)
 
 
 def format_table(table_handle: str,
@@ -253,67 +315,79 @@ def format_table(table_handle: str,
         check_collisions=check_collisions,
     )
     if not result.get("success"):
-        return f"ERROR: {result.get('message', 'Failed to format table.')}"
-    return format_success(
-        f"Formatted table {table_handle}",
-        handle=table_handle,
-        actual_row_heights=result.get("actual_row_heights"),
-        actual_column_widths=result.get("actual_column_widths"),
-        row_height_matches=result.get("row_height_matches"),
-        bbox=result.get("bbox"), width=result.get("width"), height=result.get("height"),
-        collision_count=result.get("collision_count"), collisions=result.get("collisions"),
-    )
+        return format_error(result.get("message") or "Failed to format table.")
+    return _table_receipt(f"Formatted table {table_handle}", table_handle, result, auto_row_height)
 
 
+@_document_scope()
 def find_text(pattern: str, highlight_color: int = 1) -> str:
-    """在图纸中搜索包含指定文本模式的所有文字实体。
+    """查找前 20 个匹配的文字实体。高亮会改变实体颜色，仅读取时传入 0。
 
     Args:
         pattern:         要搜索的文本模式
-        highlight_color: 高亮颜色 (1=红, 2=黄, 3=绿)
+        highlight_color: 高亮颜色 (0=不高亮, 1=红, 2=黄, 3=绿)
     """
+    if not pattern or "\x00" in pattern:
+        return format_error("Provide a nonempty search string without embedded NULs.")
+    matches, originals, rgb = [], {}, {}
+    truncated = False
+    verified = 0
     try:
-        ctrl._ensure_connected()
-        if not ctrl.has_document:
-            return "错误: 无打开的文档"
-        ctrl.doc = ctrl.acad.ActiveDocument
-        entities = []
-        ss = None
-        try:
-            ss = _select_text_entities()
+        color = _checked_color_index(highlight_color)
+        # Read the entire preview before writing. A malformed result must not
+        # silently turn a partial search into a successful color edit.
+        with _text_selection() as ss:
             for ent in ss:
-                try:
-                    text = _com_get(ent, "TextString", None)
-                    if text and pattern in text:
-                        entities.append({
-                            "handle": _com_get(ent, "Handle", ""),
-                            "text": text,
-                            "layer": _com_get(ent, "Layer", "0"),
-                        })
-                        if highlight_color and _com_set(ent, "Color", highlight_color):
-                            ctrl._record_write()
-                        if len(entities) >= 20:
-                            break
-                except Exception:
-                    pass
-        finally:
-            if ss is not None:
-                try:
-                    ss.Delete()
-                except Exception:
-                    pass
-        if not entities:
-            return f"未找到包含 '{pattern}' 的文字"
-        lines = [f"找到 {len(entities)} 处 '{pattern}':"]
-        for e in entities[:20]:
-            lines.append(f"  {e['handle']}: '{e['text']}' (图层:{e['layer']})")
-        if len(entities) > 20:
-            lines.append(f"  ... 及其他 {len(entities)-20} 处")
-        return "\n".join(lines)
-    except Exception as e:
-        return f"搜索文字失败: {e}"
+                text = ent.TextString
+                if pattern not in text:
+                    continue
+                if len(matches) == 20:
+                    truncated = True
+                    break
+                handle = str(ent.Handle or "").strip()
+                if not handle:
+                    raise RuntimeError("AutoCAD returned a text entity without a handle.")
+                matches.append((ent, handle, text, ent.Layer))
+                if color:
+                    restore = _original_entity_color(ent)
+                    originals[handle] = restore["original_color"]
+                    if "original_rgb" in restore:
+                        rgb[handle] = restore["original_rgb"]
+        if not matches:
+            return format_success(f"未找到包含 '{pattern}' 的文字", handles=[])
+        if color:
+            # Validate the entire preview after releasing the native set.
+            # A user may have edited a later match while the display redrew.
+            _check_document(ctrl.acad.ActiveDocument)
+            ctrl._require_undo_owner()
+            for ent, handle, text, layer in matches:
+                current = _original_entity_color(ent)
+                if (ent.TextString != text or ent.Layer != layer or str(ent.Handle).strip() != handle
+                        or current["original_color"] != originals[handle]
+                        or current.get("original_rgb") != rgb.get(handle)):
+                    return format_error(f"{handle} changed since selection. No highlights applied.")
+            for ent, handle, _, _ in matches:
+                _check_document(ctrl.acad.ActiveDocument)
+                if not _com_set(ent, "Color", color):
+                    raise RuntimeError(f"{handle} Color is not writable.")
+                ctrl._record_write()
+                if _com_get(ent, "Color") != color:
+                    raise RuntimeError(f"{handle} Color readback mismatch.")
+                verified += 1
+        lines = [f"找到 {len(matches)} 处 '{pattern}'" if not truncated else f"仅显示前 20 处 '{pattern}'，还有其他匹配。"]
+        lines.extend(f"  {h}: '{text}' (图层:{layer})" for _, h, text, layer in matches)
+        fields = {"handles": [item[1] for item in matches], "truncated": truncated}
+        if color:
+            fields.update(original_colors=originals, highlighted=verified)
+        if rgb:
+            fields.update(original_rgb=rgb, restore_rgb_with="set_entity_truecolor")
+        return format_success("\n".join(lines), **fields)
+    except Exception as exc:
+        details = f" Verified {verified} highlights. original_colors={originals} original_rgb={rgb}" if originals else ""
+        return format_error(f"搜索文字失败: {exc}.{details}")
 
 
+@_document_scope()
 def replace_text(find: str, replace: str) -> str:
     """替换图纸中所有匹配的文字。
 
@@ -321,29 +395,39 @@ def replace_text(find: str, replace: str) -> str:
         find:    要查找的文本
         replace: 替换为的文本
     """
+    if not find or "\x00" in find or "\x00" in replace:
+        return format_error("Provide a nonempty search string and text without embedded NULs.")
+    changed, failures = [], []
     try:
-        ctrl._ensure_connected()
-        if not ctrl.has_document:
-            return "错误: 无打开的文档"
-        ctrl.doc = ctrl.acad.ActiveDocument
-        count = 0
-        ss = None
-        try:
-            ss = _select_text_entities()
+        # Finish the filtered read and release the temporary selection before
+        # any write can trigger a redraw. Retain only matching text objects.
+        with _text_selection() as ss:
+            targets = []
             for ent in ss:
-                try:
-                    text = _com_get(ent, "TextString", None)
-                    if text and find in text:
-                        ent.TextString = text.replace(find, replace)
-                        count += 1
-                except Exception:
-                    pass
-        finally:
-            if ss is not None:
-                try:
-                    ss.Delete()
-                except Exception:
-                    pass
-        return format_success(f"已替换 {count} 处 '{find}' → '{replace}'")
+                text = ent.TextString
+                if find in text and find != replace:
+                    targets.append((ent, text))
+        for ent, original in targets:
+            _check_document(ctrl.acad.ActiveDocument)
+            ctrl._require_undo_owner()
+            try:
+                updated = original.replace(find, replace)
+                if len(updated) > 256:
+                    raise ValueError("TextString exceeds 256 characters.")
+                if ent.TextString != original:
+                    raise ValueError("Text changed since selection.")
+                ent.TextString = updated
+                ctrl._record_write()
+                if ent.TextString != updated:
+                    raise ValueError("TextString readback mismatch.")
+                changed.append(str(ent.Handle))
+            except Exception as exc:
+                failures.append(f"{_com_get(ent, 'Handle', '?')}: {exc}")
+        if failures:
+            return format_error(
+                f"Text replacement incomplete. Verified {len(changed)} changes, {len(failures)} failures. "
+                f"Inspect before retrying. {' | '.join(failures[:5])}"
+            )
+        return format_success(f"已替换 {len(changed)} 处 '{find}' → '{replace}'", count=len(changed))
     except Exception as e:
-        return f"替换文字失败: {e}"
+        return format_error(f"替换文字失败: {e}. Verified {len(changed)} changes. Inspect before retrying.")

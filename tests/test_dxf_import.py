@@ -12,10 +12,13 @@ def controller():
     instance.doc = MagicMock()
     instance.doc.Name = "Drawing1.dwg"
     instance.doc.ModelSpace.Count = 0
-    instance.create_drawing = MagicMock(return_value={"success": True})
+    instance.doc.FullName = ""
+    instance.acad = MagicMock()
+    instance.acad.ActiveDocument = instance.doc
+    instance.create_drawing = MagicMock(return_value={"success": True, "name": instance.doc.Name})
     instance._set_file_dialog_vars = MagicMock(return_value={"FILEDIA": 1})
     instance._prepare_application_for_file_operation = MagicMock()
-    instance._restore_vars = MagicMock()
+    instance._restore_vars = MagicMock(return_value=[])
     instance._refresh_active_document = MagicMock()
     return instance
 

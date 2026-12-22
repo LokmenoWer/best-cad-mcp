@@ -1,0 +1,253 @@
+{
+  "baseline": "1b92127c8285ec9dd38046be64123ca930c5a418",
+  "versions": [
+    "1.9.1",
+    "1.10.0"
+  ],
+  "python": "3.11.15",
+  "protocols": [
+    "2026-07-28",
+    "2025-11-25"
+  ],
+  "transport": "local stdio",
+  "catalog_sdk": "2.4.0",
+  "profiles": {
+    "full": {
+      "tools_before": 328,
+      "tools_after": 331,
+      "added": [
+        "compile_cad_workflow",
+        "get_cad_plan_run",
+        "set_dimension_text_position"
+      ],
+      "removed": []
+    },
+    "core": {
+      "tools_before": 217,
+      "tools_after": 222,
+      "added": [
+        "compile_cad_workflow",
+        "get_cad_plan_run",
+        "get_dimension_measurement",
+        "set_dimension_text_override",
+        "set_dimension_text_position"
+      ],
+      "removed": []
+    },
+    "lean": {
+      "tools_before": 120,
+      "tools_after": 125,
+      "added": [
+        "compile_cad_workflow",
+        "get_cad_plan_run",
+        "get_dimension_measurement",
+        "set_dimension_text_override",
+        "set_dimension_text_position"
+      ],
+      "removed": []
+    }
+  },
+  "new_profile": {
+    "agent": 63
+  },
+  "catalog_notes": "Compared top-level names, argument keys and required fields of advertised input objects. Does not compare all validation rules or runtime behavior.",
+  "no_longer_advertised_arguments": [],
+  "newly_required_arguments": [],
+  "input_changes": {
+    "align_entities": {
+      "accepted_additional_forms": [
+        "points"
+      ]
+    },
+    "build_drawing_ir": {
+      "defaults": {
+        "entity_limit": [
+          1000,
+          50
+        ]
+      },
+      "optional_parameters_added": [
+        "bbox",
+        "entity_offset",
+        "handles",
+        "layer",
+        "primitive_offset",
+        "relation_offset",
+        "topology_limit"
+      ]
+    },
+    "export_drawing_ir": {
+      "defaults": {
+        "entity_limit": [
+          1000,
+          100000
+        ],
+        "profile": [
+          "agent",
+          "full"
+        ]
+      },
+      "optional_parameters_added": [
+        "bbox",
+        "entity_offset",
+        "expected_scan_id",
+        "handles",
+        "layer",
+        "primitive_offset",
+        "relation_offset",
+        "topology_limit"
+      ]
+    },
+    "set_entity_transparency": {
+      "accepted_additional_forms": [
+        "transparency"
+      ]
+    },
+    "add_baseline_dimension": {
+      "optional_parameters_added": [
+        "base_handle"
+      ]
+    },
+    "add_continue_dimension": {
+      "optional_parameters_added": [
+        "base_handle"
+      ]
+    },
+    "add_hatch": {
+      "optional_parameters_added": [
+        "boundary_handles"
+      ]
+    },
+    "add_qdim": {
+      "optional_parameters_added": [
+        "placement_x",
+        "placement_y"
+      ]
+    },
+    "create_block": {
+      "optional_parameters_added": [
+        "attribute_definitions"
+      ]
+    },
+    "dry_run_cad_plan": {
+      "optional_parameters_added": [
+        "target_display"
+      ]
+    },
+    "execute_cad_plan": {
+      "optional_parameters_added": [
+        "request_id"
+      ]
+    },
+    "get_application_info": {
+      "optional_parameters_added": [
+        "include_arx"
+      ]
+    },
+    "get_entity_properties": {
+      "optional_parameters_added": [
+        "table_cell_limit",
+        "table_cell_offset"
+      ]
+    },
+    "plot_to_device": {
+      "optional_parameters_added": [
+        "use_current_device"
+      ]
+    },
+    "plot_to_file": {
+      "optional_parameters_added": [
+        "layout_name"
+      ]
+    },
+    "recommend_cad_tools": {
+      "optional_parameters_added": [
+        "drawing_state"
+      ]
+    },
+    "scan_all_entities": {
+      "optional_parameters_added": [
+        "handles",
+        "offset",
+        "scan_id"
+      ]
+    },
+    "select_by_cpolygon": {
+      "optional_parameters_added": [
+        "stride"
+      ]
+    },
+    "select_by_fence": {
+      "optional_parameters_added": [
+        "stride"
+      ]
+    },
+    "select_by_wpolygon": {
+      "optional_parameters_added": [
+        "stride"
+      ]
+    },
+    "set_entity_properties": {
+      "optional_parameters_added": [
+        "closed"
+      ]
+    },
+    "set_text_properties": {
+      "optional_parameters_added": [
+        "text"
+      ]
+    }
+  },
+  "local_calls_notes": "Empty disposable workspaces. Success compared on build_drawing_ir, get_vision_capabilities and export_drawing_ir. Rejection compared on validate_cad_plan with an empty plan. Section names are measured on empty caches. Both protocols gave matching field layouts, errors and sections in each cell.",
+  "samples": [
+    {
+      "release": "1.9.1",
+      "sdk": "2.0.0",
+      "success": "structuredContent.result",
+      "rejection": "structuredContent.result",
+      "default_build_sections": 11,
+      "explicit_full_sections": 11,
+      "file_sections": 11
+    },
+    {
+      "release": "1.9.1",
+      "sdk": "2.4.0",
+      "success": "structuredContent",
+      "rejection": "structuredContent.result",
+      "default_build_sections": 11,
+      "explicit_full_sections": 11,
+      "file_sections": 11
+    },
+    {
+      "release": "1.10.0",
+      "sdk": "2.0.0",
+      "success": "structuredContent.result",
+      "rejection": "structuredContent.result",
+      "default_build_sections": 2,
+      "explicit_full_sections": 11,
+      "file_sections": 11
+    },
+    {
+      "release": "1.10.0",
+      "sdk": "2.4.0",
+      "success": "structuredContent.result",
+      "rejection": "structuredContent.result",
+      "default_build_sections": 2,
+      "explicit_full_sections": 11,
+      "file_sections": 11
+    }
+  ],
+  "full_sections": [
+    "blocks",
+    "constraints",
+    "entities",
+    "layers",
+    "overview",
+    "quality",
+    "semantics",
+    "topology",
+    "validation",
+    "views",
+    "vlm_findings"
+  ]
+}

@@ -6,7 +6,7 @@ from src.cad_understanding.plan import DANGEROUS_OPS, SAFE_PLAN_OPS
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_PROFILE_COUNTS = {"agent": 60, "lean": 122, "core": 219, "full": 330}
+EXPECTED_PROFILE_COUNTS = {"agent": 63, "lean": 125, "core": 222, "full": 331}
 
 
 def _readme_profile_counts(path: Path) -> dict:
@@ -36,7 +36,7 @@ def test_registered_tool_profiles_match_both_readmes():
     }
 
     assert counts == EXPECTED_PROFILE_COUNTS
-    assert "Registers 330 tools" in (ROOT / "src" / "server.py").read_text(encoding="utf-8")
+    assert "Registers 331 tools" in (ROOT / "src" / "server.py").read_text(encoding="utf-8")
     assert _readme_profile_counts(ROOT / "README.md") == EXPECTED_PROFILE_COUNTS
     assert _readme_profile_counts(ROOT / "README.zh-CN.md") == EXPECTED_PROFILE_COUNTS
     assert "send_command" in names

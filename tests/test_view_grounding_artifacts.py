@@ -131,6 +131,9 @@ def test_wmf_selection_export_mapping_uses_calibrated_frame_margin(
     assert snapshot["mapping_view_source"] == (
         "scanned_entity_extent_for_wmf_export"
     )
+    assert snapshot["transform_confidence"] == "low"
+    assert snapshot["confidence"] <= 0.45
+    assert "estimated_view_extent" in snapshot["limitations"]
     matrix = snapshot["world_to_pixel"]
     assert round(matrix[0][0], 6) == 1.985112
     assert round(matrix[0][2], 6) == 1.488834
@@ -157,11 +160,12 @@ def test_wmf_live_viewport_transform_takes_precedence_over_scanned_extents(tmp_p
     png_path.write_bytes(b"png")
     monkeypatch.setattr(view_grounding, "_try_convert_wmf_to_raster", lambda path: png_path)
     monkeypatch.setattr(view_grounding, "_image_size", lambda path: (400, 200))
+    center = [100, 50, 0]
     monkeypatch.setattr(
         view_grounding, "get_current_view_context",
         lambda *args, **kwargs: {
             "view": {
-                "center": [100, 50, 0], "target": [100, 50, 0],
+                "center": center, "target": [100, 50, 0],
                 "height": 100, "width": 200, "direction": [0, 0, 1],
             },
             "view_source": "current_autocad_view", "ucs": {}, "viewport": {},
@@ -176,6 +180,14 @@ def test_wmf_live_viewport_transform_takes_precedence_over_scanned_extents(tmp_p
 
     assert snapshot["mapping_view_source"] == "current_autocad_view"
     assert snapshot["entity_screen_bboxes"]["FRAME"] == [0.0, 0.0, 400.0, 200.0]
+    center[:] = [950, 950, 0]
+    blank = export_view_image_with_mapping(
+        filepath=str(wmf_path), include_overlay=False, include_entity_bboxes=True, database=db
+    )["data"]["snapshot"]
+    assert blank["mapping_view_source"] == "current_autocad_view"
+    assert blank["visible_handles"] == [] and blank["overlay_items"] == []
+    assert blank["entity_screen_bboxes"] == {}
+    assert blank["view"]["center"] == [950, 950, 0]
 
 
 def test_export_includes_som_primitive_overlay_and_tile_index(tmp_path, monkeypatch):

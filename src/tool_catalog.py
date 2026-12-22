@@ -17,6 +17,7 @@ get_validation_report propose_repair_plan validate_cad_plan dry_run_cad_plan exe
 draw_line draw_circle draw_rectangle draw_polyline draw_arc draw_text draw_mtext
 move_entity copy_entity rotate_entity mirror_entity offset_entity delete_entities set_entity_properties
 create_layer set_current_layer get_all_layers add_linear_dimension add_radial_dimension add_diametric_dimension
+get_dimension_measurement set_dimension_text_override set_dimension_text_position
 array_rectangular array_polar add_hatch insert_block create_block zoom_extents
 render_drawing_view export_view_image_with_mapping view_image undo
 """.split()
@@ -26,11 +27,14 @@ AGENT_INSTRUCTIONS = """
 Closed-loop operating contract
 Use recommend_cad_tools for a goal and the next action. Read get_tool_help("cadplan.draw_circle") for nested arguments.
 Use compile_cad_workflow to compare named features with a complete scan. A satisfied design needs no writes.
-For parameter changes reuse bindings and binding_id from the original drawing.
-Give execute_cad_plan a new request_id. After a timeout inspect get_cad_plan_run before taking further action.
+For parameter changes reuse bindings and binding_id from the original drawing. With compact=true in reconcile mode,
+pass data.plan unchanged to validation, full preview and execution. Check targets and preserved circles.
+Use a fresh request_id. After a timeout confirm the original file with get_document_info, inspect get_cad_plan_run
+and measure unconfirmed writes. A missing receipt never makes replay safe.
+For dimension labels check measurement, exact text_override and WCS text_position. Use <> for the measured value.
 Check the active document before editing. Use get_current_selection for selected handles.
 Scan existing drawings first. Continue with scan_id and offset=next_offset until complete.
-Read build_drawing_ir pages by handle, layer or bbox. Use export_drawing_ir for the full index.
+Read build_drawing_ir pages by handle, layer or bbox. Check scan coverage and page offsets on export_drawing_ir.
 Prefer named tools and native handles. Keep newly created handles separate from source handles.
 For multi-step work use validate_cad_plan, dry_run_cad_plan and only then execute_cad_plan with
 explicit write permission. Validate the result before save_drawing or export_pdf. Never repeat
@@ -133,13 +137,16 @@ TOOL_DESCRIPTIONS = {
         "instead of redrawing the component each time."
     ),
     "add_hatch": (
-        "Create hatch/fill, then call hatch_add_boundary. Use this for section "
-        "patterns and fills instead of dense manual linework."
+        "Fill a closed outline. Pass boundary_handles for a complete native hatch in one call. "
+        "Legacy two-step plans can supply the outline with hatch_add_boundary."
     ),
-    "draw_box": ("Preferred true 3D box/cuboid solid. Use this instead of drawing a wireframe box from lines."),
+    "draw_box": (
+        "Create a true 3D box/cuboid solid at its WCS bounding box center. "
+        "For a base at Z, set center_z = Z + height / 2."
+    ),
     "draw_cylinder": (
-        "Preferred true 3D cylinder solid. Use this instead of circles plus "
-        "vertical lines, and use solid_boolean for cylinder-cut holes."
+        "Create a true 3D cylinder solid at its WCS bounding box center. "
+        "For a base at Z, set center_z = Z + height / 2. Use solid_boolean for cylinder-cut holes."
     ),
     "fillet_polyline": (
         "Round all corners of a polyline in one operation. Use this instead of "
@@ -162,20 +169,13 @@ TOOL_DESCRIPTIONS = {
         "rebuild the selection with send_command, temporary AutoLISP, or files."
     ),
     "delete_selection_set": (
-        "DESTRUCTIVE compatibility alias: erases the drawing entities contained "
-        "in a selection set. It does not merely remove the selection-set container. "
-        "Prefer erase_selection_entities for clarity; use clear_selection_set to "
-        "clear a selection without deleting entities."
+        "Remove the named selection set. Every drawing entity remains in the drawing."
     ),
     "erase_selection_entities": (
-        "DESTRUCTIVE: erase/delete all drawing entities currently contained in "
-        "the named selection set. Use clear_selection_set instead when you only "
-        "want to empty the selection."
+        "Erase all drawing entities in the named selection set. Check the contents first."
     ),
     "clear_selection_set": (
-        "Clear/remove members from a selection set without deleting drawing "
-        "entities. Use erase_selection_entities/delete_selection_set only when "
-        "the selected entities should be erased from the drawing."
+        "Empty the selection and retain the named set and all drawing entities."
     ),
     "get_tool_help": (
         "Read the CAD MCP tool index. Use cadplan.draw_circle for an operation schema, a tool name for guidance, or "
@@ -258,7 +258,7 @@ _ADDITIONAL_DESCRIPTIONS = {
     "build_drawing_ir": (
         "Read CAD-IR v2 overview + 50 entities by default. Filter by native handles, layer or intersecting "
         "bbox [xmin,ymin,xmax,ymax]. Follow entity_offset. For sections=['topology'] page primitive_offset "
-        "and relation_offset independently. Use export_drawing_ir for a complete JSON file."
+        "and relation_offset independently. Use export_drawing_ir to save pages as JSON."
     ),
     "summarize_drawing": (
         "Summarize the scanned drawing from structured metadata. Use with "
@@ -303,14 +303,16 @@ _ADDITIONAL_DESCRIPTIONS = {
     ),
     "validate_cad_plan": (
         "Validate a CADPlan's schema, dependencies, operation bindings, "
-        "safety rules, and postconditions before any execution."
+        "safety rules and postconditions. Pass a short workflow plan unchanged. "
+        "Dimension checks include measurement, text_override and text_position."
     ),
     "dry_run_cad_plan": (
         "Dry-run a CADPlan to preview steps, handle bindings, and likely effects without modifying AutoCAD."
     ),
     "execute_cad_plan": (
         "Execute a validated CADPlan only with explicit allow_modify=True. "
-        "Supply a new request_id before dispatch. Check get_cad_plan_run after a timeout. "
+        "Supply a new request_id before dispatch. After a timeout confirm the original "
+        "drawing with get_document_info and check get_cad_plan_run. "
         "Inspect rollback status and rescan before continuing after failure."
     ),
     "execute_query": (
@@ -602,7 +604,7 @@ def tool_annotations(name: str, supplied: ToolAnnotations | None) -> ToolAnnotat
     read = read and name not in _MAY_WRITE
     destructive = (
         name in _DESTRUCTIVE
-        or name.startswith(("delete_", "export_", "explode_", "remove_", "set_"))
+        or (name != "delete_selection_set" and name.startswith(("delete_", "export_", "explode_", "remove_", "set_")))
         or bool(supplied and supplied.destructive_hint)
     )
     return ToolAnnotations(

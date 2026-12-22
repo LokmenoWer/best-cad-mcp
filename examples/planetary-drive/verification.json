@@ -1,0 +1,231 @@
+{
+  "entities": 525,
+  "native_checks": {
+    "table_cells": 60,
+    "hatches": 9
+  },
+  "max_hole_center_shift_mm": 0.0,
+  "counts": {
+    "AcDbAlignedDimension": 3,
+    "AcDbArc": 8,
+    "AcDbCircle": 146,
+    "AcDbDiametricDimension": 1,
+    "AcDbHatch": 9,
+    "AcDbLine": 229,
+    "AcDbPolyline": 67,
+    "AcDbTable": 1,
+    "AcDbText": 61
+  },
+  "compared_fields": [
+    "entity_type",
+    "layer",
+    "geometry",
+    "properties",
+    "color",
+    "linetype",
+    "visible"
+  ],
+  "unchanged": 517,
+  "changed": [
+    "98",
+    "99",
+    "9A",
+    "9B",
+    "9C",
+    "9D",
+    "9E",
+    "9F"
+  ],
+  "handles_added": 0,
+  "handles_removed": 0,
+  "native_readback": [
+    {
+      "feature": "bore",
+      "handle": "96",
+      "center_before_mm": [
+        339.5,
+        184.0,
+        0.0
+      ],
+      "center_after_mm": [
+        339.5,
+        184.0,
+        0.0
+      ],
+      "diameter_before_mm": 40.0,
+      "diameter_after_mm": 40.0
+    },
+    {
+      "feature": "hole_001",
+      "handle": "98",
+      "center_before_mm": [
+        378.30294036547406,
+        200.07270415933377,
+        0.0
+      ],
+      "center_after_mm": [
+        378.30294036547406,
+        200.07270415933377,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_002",
+      "handle": "99",
+      "center_before_mm": [
+        355.5727041593338,
+        222.80294036547406,
+        0.0
+      ],
+      "center_after_mm": [
+        355.5727041593338,
+        222.80294036547406,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_003",
+      "handle": "9A",
+      "center_before_mm": [
+        323.42729584066626,
+        222.80294036547406,
+        0.0
+      ],
+      "center_after_mm": [
+        323.42729584066626,
+        222.80294036547406,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_004",
+      "handle": "9B",
+      "center_before_mm": [
+        300.69705963452594,
+        200.07270415933377,
+        0.0
+      ],
+      "center_after_mm": [
+        300.69705963452594,
+        200.07270415933377,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_005",
+      "handle": "9C",
+      "center_before_mm": [
+        300.69705963452594,
+        167.92729584066623,
+        0.0
+      ],
+      "center_after_mm": [
+        300.69705963452594,
+        167.92729584066623,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_006",
+      "handle": "9D",
+      "center_before_mm": [
+        323.42729584066626,
+        145.19705963452594,
+        0.0
+      ],
+      "center_after_mm": [
+        323.42729584066626,
+        145.19705963452594,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_007",
+      "handle": "9E",
+      "center_before_mm": [
+        355.5727041593338,
+        145.19705963452597,
+        0.0
+      ],
+      "center_after_mm": [
+        355.5727041593338,
+        145.19705963452597,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hole_008",
+      "handle": "9F",
+      "center_before_mm": [
+        378.30294036547406,
+        167.92729584066623,
+        0.0
+      ],
+      "center_after_mm": [
+        378.30294036547406,
+        167.92729584066623,
+        0.0
+      ],
+      "diameter_before_mm": 9.0,
+      "diameter_after_mm": 10.0
+    },
+    {
+      "feature": "hub",
+      "handle": "97",
+      "center_before_mm": [
+        339.5,
+        184.0,
+        0.0
+      ],
+      "center_after_mm": [
+        339.5,
+        184.0,
+        0.0
+      ],
+      "diameter_before_mm": 54.0,
+      "diameter_after_mm": 54.0
+    },
+    {
+      "feature": "rim",
+      "handle": "95",
+      "center_before_mm": [
+        339.5,
+        184.0,
+        0.0
+      ],
+      "center_after_mm": [
+        339.5,
+        184.0,
+        0.0
+      ],
+      "diameter_before_mm": 116.0,
+      "diameter_after_mm": 116.0
+    }
+  ],
+  "units": "mm",
+  "plate_steps": 493,
+  "create_steps": 11,
+  "edit_steps": 8,
+  "protected": [
+    "bore",
+    "hub",
+    "rim"
+  ],
+  "reopen_steps": 0,
+  "reopen_status": "satisfied",
+  "server_version": "1.10.0"
+}

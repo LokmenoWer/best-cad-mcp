@@ -121,6 +121,18 @@ def make_drawing_id(name: str, path: str = "") -> str:
     return _stable_id("dwg", f"{identity}|{drawing_file_fingerprint(normalized)}")
 
 
+def document_identity(info: Any) -> Tuple[str, str]:
+    """Extract a live identity. AutoCAD's Path alone is a directory, even for unsaved drawings."""
+    if not isinstance(info, dict):
+        raise ValueError("No active document identity.")
+    if info.get("success", True) is not True or info.get("ok", True) is not True or info.get("error"):
+        raise ValueError(info.get("message") or info.get("error") or "No active document identity.")
+    name, path = info.get("name") or "", info.get("full_name") or ""
+    if not isinstance(name, str) or not isinstance(path, str) or not (name.strip() or path.strip()):
+        raise ValueError("No active document identity.")
+    return name.strip() or "active", path.strip()
+
+
 def _env_first(*names: str, default: str = "") -> str:
     for name in names:
         value = os.environ.get(name)
@@ -278,7 +290,8 @@ class CADDatabase:
                           thread_id: Optional[str] = None,
                           drawing_id: Optional[str] = None,
                           drawing_name: Optional[str] = None,
-                          drawing_path: Optional[str] = None) -> Dict[str, Any]:
+                          drawing_path: Optional[str] = None, *,
+                          select_drawing: bool = False) -> Dict[str, Any]:
         old = self.get_context()
         new_root = str(Path(workspace_root).resolve()) if workspace_root else old.workspace_root
         new_workspace_id = workspace_id or old.workspace_id
@@ -304,6 +317,10 @@ class CADDatabase:
         self._context_var.set(ctx)
         with self._conn() as conn:
             self._ensure_context_rows(conn, ctx)
+            # Explicitly opening/creating a drawing starts a new editing context.
+            # Merely observing a document must not authorize reusing old handles.
+            if select_drawing:
+                self._set_scan_drawing_id(conn, ctx.drawing_id if self._read_scan_state(conn) else None)
         return self.get_context_dict()
 
     def activate_drawing(self, name: str = "active",
@@ -313,6 +330,7 @@ class CADDatabase:
             drawing_id=drawing_id,
             drawing_name=name or "active",
             drawing_path=path or "",
+            select_drawing=True,
         )
 
     def list_workspace_drawings(self, limit: int = 100) -> List[Dict[str, Any]]:
@@ -349,6 +367,18 @@ class CADDatabase:
     def _migrate_workspace_schema(self, conn: sqlite3.Connection) -> None:
         ctx = self.get_context()
         self._ensure_column(conn, "cad_drawings", "scan_state", "TEXT DEFAULT '{}'")
+        if "scan_drawing_id" not in self._table_columns(conn, "cad_threads"):
+            self._ensure_column(conn, "cad_threads", "scan_drawing_id", "TEXT")
+            # Older databases only tracked the active drawing per workspace.
+            # Adopt that evidence for the upgrading thread, never for every user.
+            conn.execute("""
+                UPDATE cad_threads SET scan_drawing_id = (
+                    SELECT drawing_id FROM cad_drawings
+                    WHERE workspace_id = ? AND active = 1 AND scan_state NOT IN ('', '{}')
+                )
+                WHERE workspace_id = ? AND conversation_id = ? AND thread_id = ?
+                  AND scan_drawing_id IS NULL
+            """, (ctx.workspace_id, ctx.workspace_id, ctx.conversation_id, ctx.thread_id))
         for column, definition in {
             "workspace_id": "TEXT DEFAULT ''",
             "drawing_id": "TEXT DEFAULT ''",
@@ -597,6 +627,7 @@ class CADDatabase:
                     workspace_id TEXT NOT NULL,
                     conversation_id TEXT NOT NULL,
                     thread_id TEXT NOT NULL,
+                    scan_drawing_id TEXT,
                     title TEXT DEFAULT '',
                     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -1853,6 +1884,7 @@ class CADDatabase:
                     if count != state["saved"]:
                         raise ValueError("Overlapping pages or duplicate handles. Restart the scan.")
                 self._write_scan_state(conn, state)
+                self._set_scan_drawing_id(conn, ctx.drawing_id)
         # Publish the exact state that committed. A subsequent SELECT could see
         # a replacement scan from another client or the next continuation.
         if scan and scan_receipt is not None:
@@ -1969,6 +2001,23 @@ class CADDatabase:
         """Last published model-space scan, scoped to this workspace and drawing."""
         with self._conn() as conn:
             return self._read_scan_state(conn)
+
+    def get_scan_drawing_id(self) -> Optional[str]:
+        """Return this thread's source of native handles, independent of the visible document."""
+        ctx = self.get_context()
+        with self._conn() as conn:
+            row = conn.execute("""
+                SELECT scan_drawing_id FROM cad_threads
+                WHERE workspace_id = ? AND conversation_id = ? AND thread_id = ?
+            """, (ctx.workspace_id, ctx.conversation_id, ctx.thread_id)).fetchone()
+            return row[0] if row else None
+
+    def _set_scan_drawing_id(self, conn: sqlite3.Connection, drawing_id: Optional[str]) -> None:
+        ctx = self.get_context()
+        conn.execute("""
+            UPDATE cad_threads SET scan_drawing_id = ?
+            WHERE workspace_id = ? AND conversation_id = ? AND thread_id = ?
+        """, (drawing_id, ctx.workspace_id, ctx.conversation_id, ctx.thread_id))
 
     def _write_scan_state(self, conn: sqlite3.Connection, state: dict) -> None:
         scope, params = self._entity_scope_clause()

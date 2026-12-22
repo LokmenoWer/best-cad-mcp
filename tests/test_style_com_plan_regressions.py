@@ -21,44 +21,188 @@ def controller_for(doc):
     return controller
 
 
-def test_copy_dimension_style_explicitly_restores_and_reads_back_dimlfac():
-    source = SimpleNamespace(Name="Source", Handle="DS1", LinearScaleFactor=2.0)
-    copied = MagicMock()
-    copied.Name = "OneToTwo"
-    copied.Handle = "DS2"
-    copied.LinearScaleFactor = 1.0
+class DimStyle:
+    """The ActiveX style has CopyFrom but exposes no dimension-variable properties."""
 
-    styles = MagicMock()
-    styles.Item.side_effect = lambda name: {"Source": source, "OneToTwo": copied}[name]
-    styles.Add.side_effect = lambda _name: setattr(copied, "LinearScaleFactor", 2.0) or copied
-    doc = MagicMock()
-    doc.DimStyles = styles
+    __slots__ = ("Name", "Handle", "owner", "settings", "block_scale", "refuse_delete")
 
-    result = controller_for(doc).copy_dim_style("Source", "OneToTwo")
+    def __init__(self, owner, name, settings):
+        self.owner = owner
+        self.Name = name
+        self.Handle = f"D{len(owner.styles) + 1}"
+        self.settings = settings.copy()
+        self.block_scale = self.refuse_delete = False
 
-    assert result["success"] is True
-    assert result["style"]["linear_scale_factor"] == 2.0
-    assert copied.LinearScaleFactor == 2.0
-    doc.SetVariable.assert_called_once_with("DIMLFAC", 2.0)
-    styles.Add.assert_called_once_with("OneToTwo")
+    def CopyFrom(self, source):
+        assert isinstance(source, (DimStyle, Probe))
+        if not self.block_scale or isinstance(source, DimStyle):
+            self.settings = source.settings.copy()
+
+    def Delete(self):
+        if self.refuse_delete:
+            raise RuntimeError("Style in use")
+        self.owner.styles.remove(self)
 
 
-def test_copy_dimension_style_rejects_readback_mismatch():
-    source = SimpleNamespace(Name="Source", Handle="DS1", LinearScaleFactor=2.0)
-    copied = MagicMock()
-    copied.Name = "Broken"
-    copied.Handle = "DS2"
-    type(copied).LinearScaleFactor = property(lambda self: 1.0, lambda self, value: None)
-    styles = MagicMock()
-    styles.Item.side_effect = lambda name: source if name == "Source" else copied
-    styles.Add.return_value = copied
-    doc = MagicMock()
-    doc.DimStyles = styles
+class Probe:
+    def __init__(self, owner):
+        self.owner = owner
+        self.Handle = f"C{len(owner.created) + 1}"
+        self.StyleName = owner.active.Name
+        owner.created.append(self)
+        owner.probes.append(self)
 
-    result = controller_for(doc).copy_dim_style("Source", "Broken")
+    @property
+    def StyleName(self):
+        return self._name
 
-    assert result["success"] is False
-    assert "readback" in result["message"]
+    @StyleName.setter
+    def StyleName(self, name):
+        self._name = name
+        self.settings = self.owner.Item(name).settings.copy()
+
+    @property
+    def LinearScaleFactor(self):
+        return self.settings["DIMLFAC"]
+
+    @LinearScaleFactor.setter
+    def LinearScaleFactor(self, value):
+        self.settings["DIMLFAC"] = value
+
+    def Update(self):
+        pass
+
+    def Delete(self):
+        if self.owner.block_probe_cleanup:
+            raise RuntimeError("Locked")
+        self.owner.probes.remove(self)
+
+
+class StyleDocument:
+    def __init__(self):
+        self.probes, self.created, self.styles, self.activations = [], [], [], []
+        self.block_scale = self.block_probe_cleanup = self.refuse_delete = False
+        self.variables = {"DIMLFAC": 8.0, "DIMTXT": 2.5}
+        self.ActiveLayer = SimpleNamespace(Lock=False)
+        self.DimStyles = self
+        self.ModelSpace = SimpleNamespace(AddDimAligned=lambda *_: Probe(self))
+        self.active = self.Add("Original")
+        self.source = self.Add("Source")
+        self.source.settings.update(DIMLFAC=2.0, DIMTXT=4.0)
+        self.variables.update(DIMLFAC=1.75, DIMTXT=3.75)
+        self.SetVariable = MagicMock(side_effect=AssertionError("Do not change document overrides"))
+
+    @property
+    def ActiveDimStyle(self):
+        return self.active
+
+    @ActiveDimStyle.setter
+    def ActiveDimStyle(self, style):
+        self.activations.append(style.Name)
+        self.active = style
+        self.variables = style.settings.copy()
+
+    @property
+    def Count(self):
+        return len(self.styles)
+
+    def GetVariable(self, name):
+        return self.variables[name]
+
+    def Item(self, key):
+        if isinstance(key, int):
+            return self.styles[key]
+        return next(style for style in self.styles if style.Name == key)
+
+    def Add(self, name):
+        style = DimStyle(self, name, self.variables)
+        style.block_scale = self.block_scale
+        style.refuse_delete = self.refuse_delete
+        self.styles.append(style)
+        return style
+
+
+@pytest.fixture
+def styles(monkeypatch):
+    monkeypatch.setattr("src.cad_controller.to_variant_point", lambda *point: point)
+    doc = StyleDocument()
+    return doc, controller_for(doc)
+
+
+def test_copy_dimension_style_preserves_source_settings_and_current_overrides(styles):
+    doc, ctrl = styles
+    result = ctrl.copy_dim_style("source", "OneToTwo")
+    assert result["success"], result
+    assert result["style"]["linear_scale_factor"] is None
+    assert doc.Item("OneToTwo").settings == {"DIMLFAC": 2.0, "DIMTXT": 4.0}
+    assert doc.variables == {"DIMLFAC": 1.75, "DIMTXT": 3.75}
+    assert not doc.activations and not doc.created
+    doc.SetVariable.assert_not_called()
+
+
+def test_copy_dimension_style_rejects_readback_mismatch(styles):
+    doc, ctrl = styles
+    doc.block_scale = True
+    result = ctrl.copy_dim_style("Source", "Broken", linear_scale_factor=3)
+    assert not result["success"] and "readback mismatch" in result["message"]
+    assert len(doc.created) == 2 and not doc.probes
+    assert doc.Count == 2 and not doc.activations
+    assert doc.source.settings["DIMLFAC"] == 2.0
+
+
+def test_listing_styles_never_creates_geometry_or_conflates_saved_and_effective_values(styles):
+    doc, ctrl = styles
+    actual, source = ctrl.get_dim_styles()
+    assert actual["active"] and not source["active"]
+    assert all(item["linear_scale_factor"] is None for item in (actual, source))
+    assert "document_values_including_overrides" not in source
+    assert actual["document_values_including_overrides"]["DIMLFAC"] == 1.75
+    assert actual["document_values_including_overrides"]["DIMTXT"] == 3.75
+    with patch.object(dimension_tools, "ctrl", ctrl):
+        listing = dimension_tools.get_dimension_styles()
+    assert "DIMLFAC=null" in listing and "including overrides" in listing
+    assert not doc.activations and not doc.created and doc.Count == 2
+    doc.SetVariable.assert_not_called()
+
+
+def test_active_style_scale_change_preserves_target_text_height(styles):
+    doc, ctrl = styles
+    result = ctrl.set_current_dim_style("source", linear_scale_factor=3.0)
+    assert result["success"], result
+    assert doc.activations == ["Source"]
+    assert doc.variables == {"DIMLFAC": 3.0, "DIMTXT": 4.0}
+    assert doc.source.settings == doc.variables
+    assert doc.Item("Original").settings == {"DIMLFAC": 8.0, "DIMTXT": 2.5}
+    assert len(doc.created) == 2 and not doc.probes
+
+
+@pytest.mark.parametrize(("new_name", "scale"), [
+    ("SOURCE", 2), (" ", 2), ("Target", 0), ("Target", -1), ("Target", float("nan")), ("Target", float("inf")),
+])
+def test_copy_refuses_bad_scale_or_duplicate_before_writing(styles, new_name, scale):
+    doc, ctrl = styles
+    result = ctrl.copy_dim_style("Source", new_name, linear_scale_factor=scale)
+    assert not result["success"]
+    assert not doc.activations and not doc.created and doc.Count == 2
+    assert doc.variables == {"DIMLFAC": 1.75, "DIMTXT": 3.75}
+
+
+def test_copy_dim_style_refuses_a_locked_active_layer_and_removes_destination(styles):
+    doc, ctrl = styles
+    doc.ActiveLayer.Lock = True
+    result = ctrl.copy_dim_style("Source", "Locked", linear_scale_factor=3)
+    assert not result["success"] and "Unlock" in result["message"]
+    assert not doc.activations and not doc.created and doc.Count == 2
+
+
+def test_copy_dim_style_reports_both_cleanup_failures(styles):
+    doc, ctrl = styles
+    doc.block_probe_cleanup = doc.refuse_delete = True
+    result = ctrl.copy_dim_style("Source", "Partial", linear_scale_factor=3)
+    assert not result["success"]
+    assert "temporary dimension C1" in result["message"]
+    assert "newly created style Partial" in result["message"]
+    assert not doc.activations and len(doc.probes) == 1 and doc.Count == 3
 
 
 def test_new_dimension_returns_native_measurement_style_and_scale_readback():
@@ -225,33 +369,13 @@ def test_native_mcp_marks_failed_plan_as_protocol_error():
     assert "allow_modify" in payload["message"]
 
 
-def test_copy_style_directly_sets_scale_when_add_does_not_inherit_it():
-    source = SimpleNamespace(Name="Standard", Handle="DS1", LinearScaleFactor=2.0)
-
-    class CopiedStyle:
-        Name = "OneToTwo"
-        Handle = "DS2"
-
-        def __init__(self):
-            self.scale = 1.0
-
-        @property
-        def LinearScaleFactor(self):
-            return self.scale
-
-        @LinearScaleFactor.setter
-        def LinearScaleFactor(self, value):
-            self.scale = float(value)
-
-    copied = CopiedStyle()
-    styles = MagicMock()
-    styles.Item.side_effect = lambda name: source if name == "Standard" else copied
-    styles.Add.return_value = copied
-    doc = MagicMock()
-    doc.DimStyles = styles
-
-    result = controller_for(doc).copy_dim_style("Standard", "OneToTwo")
-
-    assert result["success"] is True, result
-    doc.SetVariable.assert_called_once_with("DIMLFAC", 2.0)
-    assert result["style"]["linear_scale_factor"] == 2.0
+def test_copy_style_sets_scale_when_add_does_not_inherit_it(styles):
+    doc, ctrl = styles
+    result = ctrl.copy_dim_style("Source", "Scaled", linear_scale_factor=3.0)
+    assert result["success"], result
+    assert result["style"]["linear_scale_factor"] == 3.0
+    assert result["style"]["linear_scale_factor_source"] == "dimension_readback"
+    assert doc.Item("Scaled").settings == {"DIMLFAC": 3.0, "DIMTXT": 4.0}
+    assert doc.variables == {"DIMLFAC": 1.75, "DIMTXT": 3.75}
+    assert len(doc.created) == 2 and not doc.probes and not doc.activations
+    doc.SetVariable.assert_not_called()

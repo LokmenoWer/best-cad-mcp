@@ -50,6 +50,7 @@ visual = [
     "Pillow>=10.0",
 ]
 dev = [
+    "ezdxf>=1.4.5,<2",
     "pyinstaller>=6.0",
     "pytest>=8.0",
     "pytest-cov>=5.0",

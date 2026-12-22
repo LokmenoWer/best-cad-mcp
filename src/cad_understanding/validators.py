@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.cad_database import (
@@ -18,7 +19,6 @@ from .common import (
     bbox_dict,
     bbox_from_row,
     bbox_intersects,
-    circle_center_radius,
     current_scope,
     decode_json,
     ensure_understanding_schema,
@@ -28,10 +28,7 @@ from .common import (
     is_closed_polyline,
     latest_validation_report,
     store_validation_report,
-    line_length,
-    line_points,
     now_iso,
-    point_distance,
     stable_id,
 )
 from .schema import CURRENT_SCAN_ID_SQL
@@ -73,41 +70,98 @@ def _enabled(checks: Optional[List[str]], name: str) -> bool:
     return not checks or name in checks
 
 
-def _line_signature(entity: Dict[str, Any], precision: int = 6) -> Optional[Tuple[float, float, float, float]]:
-    points = line_points(entity)
-    if not points:
+def _finite(value: Any) -> bool:
+    try:
+        return type(value) in (int, float) and math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _xyz(value: Any) -> tuple | None:
+    """Only native coordinates can support a deletion. A missing Z is unknown."""
+    if isinstance(value, (tuple, list)) and len(value) == 3 and all(map(_finite, value)):
+        return tuple(value)
+    return None
+
+
+def _line_signature(entity: Dict[str, Any]) -> tuple | None:
+    if entity_type(entity) not in {"line", "acdbline"}:
         return None
-    a, b = points
-    p1 = (round(a[0], precision), round(a[1], precision))
-    p2 = (round(b[0], precision), round(b[1], precision))
-    first, second = sorted([p1, p2])
-    return (first[0], first[1], second[0], second[1])
-
-
-def _entity_signature(entity: Dict[str, Any]) -> str:
-    etype = entity_type(entity)
     geom = entity_geometry(entity)
-    bbox = bbox_from_row(entity)
-    if "line" in etype:
-        sig = _line_signature(entity)
-        if sig:
-            return f"line:{sig}"
-    if "circle" in etype:
-        cr = circle_center_radius(entity)
-        if cr:
-            center, radius = cr
-            return f"circle:{round(center[0], 6)}:{round(center[1], 6)}:{round(radius, 6)}"
-    return json.dumps({
-        "type": etype,
-        "bbox": bbox,
-        "geometry": geom,
-    }, sort_keys=True, default=str)
+    start = _xyz(geom.get("start", geom.get("start_point")))
+    end = _xyz(geom.get("end", geom.get("end_point")))
+    if start is None or end is None:
+        return None
+    if "length" in geom:
+        length = geom["length"]
+        if not _finite(length) or length < 0 or (start == end and length != 0):
+            return None
+        if not math.isclose(length, math.dist(start, end), abs_tol=2e-9):
+            return None
+    return (start, end) if start <= end else (end, start)
+
+
+def _entity_signature(entity: Dict[str, Any]) -> tuple | None:
+    """Compare fully specified 3D primitives without bounding-box or XY inference."""
+    layer = entity.get("layer")
+    if not isinstance(layer, str) or not layer.strip():
+        return None
+    kind = entity_type(entity)
+    geometry = entity_geometry(entity)
+    if kind in {"line", "acdbline"}:
+        shape = _line_signature(entity)
+        if not shape or shape[0] == shape[1]:
+            return None
+    elif kind in {"circle", "acdbcircle"}:
+        center = _xyz(geometry.get("center"))
+        normal = _xyz(geometry.get("normal"))
+        radius = geometry.get("radius")
+        if not center or not normal or not math.isclose(math.hypot(*normal), 1, abs_tol=2e-9):
+            return None
+        if not _finite(radius) or radius <= 0:
+            return None
+        shape = (center, radius, normal)
+    else:
+        # Equal extents or partial properties cannot identify arbitrary entities.
+        return None
+    style = (entity.get("color"), entity.get("linetype"), entity.get("lineweight"))
+    return kind, layer.casefold(), style, shape
+
+
+def _deletion_evidence(database: CADDatabase, issues: list[dict]) -> dict[str, dict]:
+    """Recheck both members of cached duplicate reports in one scoped snapshot."""
+    handles = {
+        handle for issue in issues
+        if issue.get("issue_type") in {"duplicate_entities", "zero_length_lines"}
+        for handle in issue.get("handles", [])
+    }
+    if not handles:
+        return {}
+    scope, params = database._entity_scope_clause("e")
+    with database._conn() as conn:
+        rows = conn.execute(
+            f"""SELECT e.native_handle AS handle, e.type, e.layer, e.color, e.linetype, e.lineweight, e.geometry
+                FROM cad_entities e WHERE {scope}
+                AND e.native_handle IN (SELECT value FROM json_each(?))""",
+            (*params, json.dumps(sorted(handles))),
+        )
+        return {row["handle"]: dict(row) for row in rows}
+
+
+def _can_delete(issue_type: str, handles: list[str], evidence: dict[str, dict]) -> bool:
+    if issue_type == "zero_length_lines" and len(handles) == 1:
+        points = _line_signature(evidence.get(handles[0], {}))
+        return bool(points and points[0] == points[1])
+    if issue_type == "duplicate_entities" and len(handles) == 2:
+        first, second = (_entity_signature(evidence.get(handle, {})) for handle in handles)
+        return first is not None and first == second
+    return False
 
 
 def _tiny_gap_issues(lines: List[Dict[str, Any]], tolerance: float = 1e-3) -> List[Dict[str, Any]]:
-    endpoints: List[Tuple[str, List[float]]] = []
+    endpoints: List[Tuple[str, tuple]] = []
     for entity in lines:
-        points = line_points(entity)
+        points = _line_signature(entity)
         if points:
             endpoints.append((str(entity.get("handle")), points[0]))
             endpoints.append((str(entity.get("handle")), points[1]))
@@ -116,7 +170,7 @@ def _tiny_gap_issues(lines: List[Dict[str, Any]], tolerance: float = 1e-3) -> Li
         for h2, p2 in endpoints[i + 1:i + 80]:
             if h1 == h2:
                 continue
-            dist = point_distance(p1, p2)
+            dist = math.dist(p1, p2)
             if 0.0 < dist <= tolerance:
                 issues.append(_issue(
                     "tiny_gaps_between_endpoints",
@@ -133,10 +187,10 @@ def _tiny_gap_issues(lines: List[Dict[str, Any]], tolerance: float = 1e-3) -> Li
 
 
 def _overlapping_line_issues(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    seen: Dict[Tuple[float, float, float, float], str] = {}
+    seen: Dict[tuple, str] = {}
     issues = []
     for entity in lines:
-        sig = _line_signature(entity)
+        sig = _entity_signature(entity)
         if not sig:
             continue
         handle = str(entity.get("handle"))
@@ -146,7 +200,7 @@ def _overlapping_line_issues(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]
                 "medium",
                 "Line overlaps another line with identical endpoints.",
                 [seen[sig], handle],
-                evidence={"line_signature": sig},
+                evidence={"line_signature": sig[-1]},
                 repair_hint="Remove one duplicate line if it is unintended.",
                 suggested_tools=["propose_repair_plan", "dry_run_cad_plan"],
             ))
@@ -185,6 +239,9 @@ def _document_scope_error(database: CADDatabase,
     id_mismatch = bool(scanned_path) and ctx.drawing_id != scope["expected_drawing_id"]
     if not scanned_path and not active_path and active_document.get("name"):
         id_mismatch = str(active_document["name"]).casefold() != ctx.drawing_name.casefold()
+        if live_id := active_document.get("unsaved_drawing_id"):
+            scope["expected_drawing_id"] = live_id
+            id_mismatch = id_mismatch or live_id != ctx.drawing_id
     if path_mismatch or id_mismatch:
         return error_result(
             "Active document and scanned drawing scope differ; rescan the active document before scoring.",
@@ -217,12 +274,14 @@ def validate_geometry(checks: Optional[List[str]] = None,
     entities = all_entities(db)
     blocks = all_blocks(db)
     issues: List[Dict[str, Any]] = []
-    lines = [entity for entity in entities if "line" in entity_type(entity) and "polyline" not in entity_type(entity)]
+    warnings = []
+    lines = [entity for entity in entities if entity_type(entity) in {"line", "acdbline"}]
     polylines = [entity for entity in entities if "polyline" in entity_type(entity)]
 
     if _enabled(checks, "zero_length_lines"):
         for entity in lines:
-            length = line_length(entity)
+            points = _line_signature(entity)
+            length = math.dist(*points) if points else None
             if length is not None and length <= 1e-9:
                 issues.append(_issue(
                     "zero_length_lines",
@@ -237,9 +296,13 @@ def validate_geometry(checks: Optional[List[str]] = None,
                 ))
 
     if _enabled(checks, "duplicate_entities"):
-        seen: Dict[str, str] = {}
+        seen: Dict[tuple, str] = {}
+        skipped = 0
         for entity in entities:
             sig = _entity_signature(entity)
+            if sig is None:
+                skipped += 1
+                continue
             handle = str(entity.get("handle"))
             if sig in seen:
                 issues.append(_issue(
@@ -248,12 +311,17 @@ def validate_geometry(checks: Optional[List[str]] = None,
                     "Entity appears to duplicate another entity.",
                     [seen[sig], handle],
                     bbox=bbox_from_row(entity),
-                    evidence={"signature": sig[:300]},
+                    evidence={"signature": str(sig)[:300]},
                     repair_hint="Remove the duplicate if it is not intended.",
                     suggested_tools=["propose_repair_plan", "dry_run_cad_plan"],
                 ))
             else:
                 seen[sig] = handle
+        if skipped:
+            warnings.append(
+                f"Duplicate detection skipped {skipped} entities. It compares lines with XYZ endpoints "
+                "and circles with a 3D center, radius and unit normal on the same layer."
+            )
 
     if _enabled(checks, "tiny_gaps_between_endpoints"):
         issues.extend(_tiny_gap_issues(lines))
@@ -392,6 +460,7 @@ def validate_geometry(checks: Optional[List[str]] = None,
     return ok_result(
         f"Validation completed with {len(issues)} issues.",
         data={"validation_report": report},
+        warnings=warnings,
         handles=sorted({handle for issue in issues for handle in issue.get("handles", [])}),
         next_tools=report["recommended_next_tools"],
     )
@@ -435,6 +504,7 @@ def propose_repair_plan(issue_ids: List[str],
     alternatives: List[Dict[str, Any]] = []
     risk_levels: List[str] = []
     scheduled: set[str] = set()
+    evidence = _deletion_evidence(database, selected)
     for index, issue in enumerate(selected, start=1):
         handles = list(dict.fromkeys(str(handle) for handle in issue.get("handles", []) if handle))
         affected.extend(handles)
@@ -446,12 +516,18 @@ def propose_repair_plan(issue_ids: List[str],
         if not target or target in scheduled:
             alternatives.append({**suggestion, "option": "manual_review", "reason": rationale})
             continue
-        if issue_type == "zero_length_lines" or (issue_type == "duplicate_entities" and len(handles) > 1):
+        if _can_delete(issue_type, handles, evidence):
             op, args, step_risk = "delete_entity", {"handle": target}, "high"
             alternatives.append({
                 **suggestion, "option": "keep_geometry",
                 "reason": "Check for intentional construction geometry or stacked disciplines before deleting.",
             })
+        elif issue_type in {"zero_length_lines", "duplicate_entities"}:
+            alternatives.append({
+                **suggestion, "option": "manual_review",
+                "reason": "Current 3D geometry does not confirm the deletion. Rescan and inspect the affected entities.",
+            })
+            continue
         elif issue_type == "unclosed_polylines":
             op, args, step_risk = "set_entity_properties", {"handle": target, "closed": True}, "medium"
             postconditions = [{"type": "closed", "target": target, "value": True}]
@@ -476,6 +552,11 @@ def propose_repair_plan(issue_ids: List[str],
         })
         scheduled.add(target)
         risk_levels.append(step_risk)
+    if database.get_scan_state() != scan:
+        return error_result(
+            "The scan changed while checking repair targets. Validate the current scan before retrying.",
+            next_tools=["scan_all_entities", "validate_geometry"],
+        )
     risk = "high" if "high" in risk_levels else "medium" if "medium" in risk_levels else "low"
     if any(issue.get("severity") in {"high", "critical"} for issue in selected) and risk == "low":
         risk = "medium"

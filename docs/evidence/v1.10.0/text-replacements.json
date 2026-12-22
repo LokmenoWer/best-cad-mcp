@@ -1,0 +1,10 @@
+{
+  "pairs": 25,
+  "verified_changes": 50,
+  "protected_checks": 26,
+  "reopened": {
+    "84": "valve-40",
+    "85": "valve-41",
+    "86": "keep-42"
+  }
+}

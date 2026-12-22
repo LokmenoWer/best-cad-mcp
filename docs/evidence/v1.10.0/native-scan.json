@@ -1,0 +1,153 @@
+{
+  "version": "1.10.0",
+  "python": "3.13.7",
+  "pywin32": "312",
+  "mcp": "2.0.0",
+  "protocol": "2026-07-28",
+  "method": "In-process MCP standard scan. Only base disables PageDispatch. IR export is outside both timers.",
+  "summary": "controller_ms and mcp_ms are medians by mode excluding warm-up round 0.",
+  "index": "Ordered model-space [index, handle] pairs.",
+  "samples": 5,
+  "entities": 525,
+  "source_sha256_lf": {
+    "scripts/benchmark_autocad_scan.py": "2cfb0513ad96bcd9ece77949e36adeebc7d648b4853c1ecb5ebbb696d61ac961",
+    "examples/planetary-drive/generate_demo.py": "21b4793bd900585d0dd848a5153a4e8fbdee227a5a2f3228aadd3be429c5b52e",
+    "scripts/verify_design_workflow.py": "4cfdfb26b43e0046891174289446c6b40800ae3afd05f85a202273c536ad01e7",
+    "src/scan_dispatch.py": "46cf3bb9a50854100918717ef360b7586cc2859a4c6cbf24fdb7d7ab47777b88",
+    "src/cad_controller.py": "b8104d5ef4623cde54ead3ef8377dcae8979f67331982e18c3497cbcda41b9b0",
+    "src/cad_tools/query_tools.py": "60888a0b890ab0ad25addebbdb8559213266008f75dccdb8c110b4eabc027646",
+    "src/cad_understanding/ir_builder.py": "e0003c85bcb29a481c0aad85511c81224f390c01cdb34e65dc9f480a78b2ba2f",
+    "src/cad_understanding/ir_query.py": "0fe24c790dcaff80e143a65808219e97c447bba9f4344e4ca357df4ae256a7b7"
+  },
+  "model_sha256": "576c2000482dc0e6ddf714f3949834d9e8ac3bceb7f22dfe76a0f11dbfd82609",
+  "observations": [
+    {
+      "mode": "base",
+      "round": 0,
+      "controller_ms": 21847.92,
+      "mcp_ms": 22093.8,
+      "hits": 0,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "cache",
+      "round": 0,
+      "controller_ms": 10653.65,
+      "mcp_ms": 10901.2,
+      "hits": 506,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "cache",
+      "round": 1,
+      "controller_ms": 10648.18,
+      "mcp_ms": 10917.3,
+      "hits": 506,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "base",
+      "round": 1,
+      "controller_ms": 21399.53,
+      "mcp_ms": 21634.9,
+      "hits": 0,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "base",
+      "round": 2,
+      "controller_ms": 21335.86,
+      "mcp_ms": 21565.1,
+      "hits": 0,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "cache",
+      "round": 2,
+      "controller_ms": 10513.57,
+      "mcp_ms": 10761.6,
+      "hits": 506,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "cache",
+      "round": 3,
+      "controller_ms": 10471.93,
+      "mcp_ms": 10797.1,
+      "hits": 506,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "base",
+      "round": 3,
+      "controller_ms": 21542.37,
+      "mcp_ms": 21768.8,
+      "hits": 0,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "base",
+      "round": 4,
+      "controller_ms": 21581.36,
+      "mcp_ms": 21874.6,
+      "hits": 0,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "cache",
+      "round": 4,
+      "controller_ms": 12070.32,
+      "mcp_ms": 12347.6,
+      "hits": 506,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "cache",
+      "round": 5,
+      "controller_ms": 11525.5,
+      "mcp_ms": 11785.2,
+      "hits": 506,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    },
+    {
+      "mode": "base",
+      "round": 5,
+      "controller_ms": 21784.47,
+      "mcp_ms": 22086.2,
+      "hits": 0,
+      "index_sha256": "bf0effeb76265168bc301ffecd3ecd8dd49f7afe3ef818bf34301a5a51d74cf6",
+      "raw_sha256": "386add3a533a93d1406cdb5579cfa94938608fea9e792e82e432420142b51547",
+      "ir_sha256": "9cab53431b04339471582b349186b1adfb76734cdc2014d82c5996246d9dee7b"
+    }
+  ],
+  "controller_ms": {
+    "base": 21542.37,
+    "cache": 10648.18
+  },
+  "mcp_ms": {
+    "base": 21768.8,
+    "cache": 10917.3
+  }
+}

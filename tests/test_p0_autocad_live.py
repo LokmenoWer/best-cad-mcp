@@ -16,6 +16,7 @@ from src.cad_understanding.dimension_binding import (
     extract_dimension_geometry,
 )
 from src.cad_understanding.validators import validate_geometry
+from src.document_scope import document_scope
 
 
 pytestmark = pytest.mark.autocad_com
@@ -27,6 +28,7 @@ def _created_handle(result: str) -> str:
     return match.group(1)
 
 
+@document_scope()
 def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path):
     if os.environ.get("CAD_MCP_RUN_LIVE") != "1":
         pytest.skip("Set CAD_MCP_RUN_LIVE=1 to run this isolated AutoCAD integration test")
@@ -34,17 +36,17 @@ def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path)
     dimension_tools.ctrl = controller
     if not controller.connect():
         pytest.skip("AutoCAD COM is not running in /Automation mode")
-    created = False
+    assert controller.list_open_documents().get("count") == 0, "Use an empty AutoCAD session."
     drawing_path = tmp_path / "native-回归.dwg"
     try:
         created_result = controller.create_drawing()
         assert created_result.get("success"), created_result
-        created = True
 
         # AutoCAD 2020 reports an unsaved document Path as its startup folder.
         # That directory must not become the shared drawing identity.
         unsaved_info = controller.get_document_info()
         assert unsaved_info["full_name"] == ""
+        assert unsaved_info["unsaved_drawing_id"] == created_result["unsaved_drawing_id"]
         unsaved_db = CADDatabase(str(tmp_path / "unsaved.db"))
         unsaved_db.configure_context(
             workspace_root=str(tmp_path), conversation_id="live", thread_id="unsaved",
@@ -58,6 +60,8 @@ def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path)
             )
             assert unsaved_validation["ok"] is True, unsaved_validation
 
+        saved = controller.save_drawing(str(drawing_path))
+        assert saved["success"], saved
         source_style = controller.get_document_info()["active_dim_style"]
         style = controller.copy_dim_style(source_style, "MCP_TEST_1TO2", linear_scale_factor=2.0)
         assert style["success"], style
@@ -125,6 +129,9 @@ def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path)
         )
         assert formatted["success"], formatted
         assert formatted["actual_row_heights"] == pytest.approx([6, 6])
+        assert formatted["actual_text_heights"] == pytest.approx({"title": 2.5, "header": 2.5})
+        assert formatted["skipped_text_heights"] == ["data"]
+        assert any("absent row types: data" in warning for warning in formatted["layout_warnings"])
         assert formatted["bbox"] is not None
         assert "technical_requirements" in {item["role"] for item in formatted["collisions"]}
 
@@ -138,7 +145,7 @@ def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path)
         leader_bbox = controller.get_bounding_box(str(leader.Handle))
         assert leader_bbox["success"], leader_bbox
 
-        saved = controller.save_drawing(str(drawing_path))
+        saved = controller.save_drawing()
         assert saved["success"], saved
         listed = controller.list_open_documents()
         matching = [item for item in listed["documents"] if item["full_name"] == str(drawing_path).lower()]
@@ -256,9 +263,6 @@ def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path)
             assert snapshot["visual_evidence_generated"] is False
             assert snapshot["vlm_ready"] is False
     finally:
-        if created:
-            closed = controller.close_drawing(
-                save=False,
-                filepath=str(drawing_path) if drawing_path.exists() else None,
-            )
-            assert closed["success"], closed
+        if drawing_path.exists():
+            closed = controller.close_drawing(save=False, filepath=str(drawing_path))
+            assert closed["success"] and closed["close_verified"], closed

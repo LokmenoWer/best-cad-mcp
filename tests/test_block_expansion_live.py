@@ -1,12 +1,12 @@
 """Opt-in live AutoCAD verification for the block-aware quantity workflow.
 
-Run with: py -3.13 -m pytest -q -m autocad_com tests/test_block_expansion_live.py
-The fixture creates a separate unsaved drawing and closes it without saving.
+Set CAD_MCP_RUN_LIVE=1 and run pytest -m autocad_com tests/test_block_expansion_live.py.
+Use the same opt-in as the other desktop tests. Only close our temporary file by path.
 """
 from __future__ import annotations
 
+import os
 import uuid
-import time
 
 import pytest
 from unittest.mock import patch
@@ -37,22 +37,29 @@ def _rectangle(space, x=0.0, y=0.0, width=10.0, height=10.0):
 
 
 @pytest.fixture
-def live_drawing():
-    import pythoncom
-    import win32com.client
+def live_drawing(tmp_path):
+    if os.environ.get("CAD_MCP_RUN_LIVE") != "1":
+        pytest.skip("Set CAD_MCP_RUN_LIVE=1 to run the isolated AutoCAD integration tests")
+    from src.cad_controller import get_controller
+    from src.document_scope import document_scope
 
-    pythoncom.CoInitialize()
-    app = win32com.client.GetActiveObject("AutoCAD.Application")
-    app.Visible = True
-    app.Documents.Add()
-    time.sleep(2.0)
-    doc = app.ActiveDocument
-    try:
-        yield doc
-        time.sleep(0.5)
-        doc.Close(False)
-    finally:
-        pythoncom.CoUninitialize()
+    controller = get_controller()
+    assert controller.connect(), controller.last_com_error
+    assert controller.list_open_documents().get("count") == 0, "Use an empty AutoCAD session."
+    path = tmp_path / "block-expansion.dwg"
+    created = controller.create_drawing()
+    assert created.get("success"), created
+    with document_scope() as scope:
+        scope.check(controller.doc)
+        info = controller.get_document_info()
+        assert info["unsaved_drawing_id"] == created["unsaved_drawing_id"] and info["entity_count"] == 0
+        saved = controller.save_drawing(str(path))
+        assert saved.get("success"), saved
+        try:
+            yield controller.doc
+        finally:
+            closed = controller.close_drawing(save=False, filepath=str(path))
+            assert closed.get("success") and closed.get("close_verified"), closed
 
 
 @pytest.fixture

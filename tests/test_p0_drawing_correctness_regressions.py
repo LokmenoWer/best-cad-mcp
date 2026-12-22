@@ -323,23 +323,44 @@ def test_pdf_validation_failure_is_not_reported_as_export_success(tmp_path):
 
     doc = MagicMock()
     doc.ActiveLayout = MagicMock()
-    doc.Plot.PlotToFile.return_value = True
+    doc.GetVariable.return_value = 0
+
+    def plot(path, *_args):
+        _write_pdf(Path(path), 842, 595, "-5 -5 m 847 600 l S")
+        return True
+
+    doc.Plot.PlotToFile.side_effect = plot
     controller = object.__new__(CADController)
     controller.doc = doc
     controller.acad = SimpleNamespace(
         Documents=SimpleNamespace(Count=1), ActiveDocument=doc
     )
     controller._ensure_connected = lambda: None
-
-    with patch("src.cad_controller.os.path.exists", return_value=True), \
-         patch("src.cad_controller.os.path.getsize", return_value=1), \
-         patch(
-             "src.cad_controller.validate_pdf_export",
-             return_value={"ok": False, "errors": ["content_clipped"]},
-         ):
-        result = controller.export_drawing(str(tmp_path / "out.pdf"), "PDF")
+    controller._wait_quiescent = lambda **_kwargs: True
+    target = tmp_path / "out.pdf"
+    target.write_bytes(b"previous PDF")
+    result = controller.export_drawing(str(target), "PDF")
 
     assert result["success"] is False
     assert "content_clipped" in result["message"]
     assert result["validation"]["ok"] is False
     assert doc.Plot.PlotToFile.call_count == 1
+    assert target.read_bytes() == b"previous PDF"
+
+
+def test_extension_points_refuse_longer_centerline_without_native_association(tmp_path):
+    """The Ø116 cover spans two points of the rim, with a 122 mm centreline through it."""
+    db = make_db(tmp_path)
+    add_line(db, "AXIS", 122.0)
+    db.upsert_entity(
+        "SPAN", "AlignedDimension", "AcDbAlignedDimension",
+        geometry={"measurement": 116, "extension_line_1_point": [3, 0, 0], "extension_line_2_point": [119, 0, 0]},
+        bbox=(3, -67, 119, 0),
+    )
+    binding = bind_dimension_to_geometry_data("SPAN", database=db)
+    assert binding["status"] == "ambiguous"
+    assert binding["best_target"]["handle"] == "AXIS"
+    assert "extension points" in binding["warnings"][0]
+    constraint = extract_dimension_constraints(database=db)["data"]["constraints"][0]
+    assert constraint["status"] == "unknown"
+    assert constraint["actual"] is None

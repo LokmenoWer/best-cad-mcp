@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 420" role="img" aria-labelledby="title desc">
+  <title id="title">P-018 · Dimension 1B7 and axis 176</title>
+  <desc id="desc">At eight pixels per millimetre, the 116 mm span on circle 95 ends 3 mm short of each end of the 122 mm centerline. This is a diagram of the measured coordinates.</desc>
+  <defs>
+    <marker id="teal" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto-start-reverse">
+      <path fill="#006b70" d="M0 0 7 3.5 0 7Z"/>
+    </marker>
+    <marker id="orange" markerWidth="7" markerHeight="7" refX="7" refY="3.5" orient="auto-start-reverse">
+      <path fill="#b94713" d="M0 0 7 3.5 0 7Z"/>
+    </marker>
+    <clipPath id="view"><rect x="100" y="117" width="1040" height="186" rx="14"/></clipPath>
+    <style>
+      text{font-family:Consolas,'Liberation Mono',monospace;font-size:26px;fill:#16363f;text-anchor:middle}
+      .big{font:bold 34px 'Segoe UI',sans-serif}
+      .gap{font-weight:bold;fill:#9c3409}
+    </style>
+  </defs>
+  <rect width="1240" height="420" fill="#f5f5ef" rx="14"/>
+  <g clip-path="url(#view)" fill="none" stroke="#a2b5b6">
+    <circle cx="620" cy="210" r="464" fill="#e7efeb" stroke="#006b70" stroke-width="4"/>
+    <circle cx="620" cy="210" r="216" stroke-width="2"/>
+    <circle cx="620" cy="210" r="160" fill="#f5f5ef" stroke-width="2"/>
+    <path d="M620 126V155 M620 198V294" stroke-dasharray="26 5 5 5" stroke-width="2"/>
+  </g>
+  <g fill="none" stroke-width="2">
+    <path d="M156 48V220 M1084 48V220" stroke="#006b70" stroke-dasharray="7 6"/>
+    <path d="M132 198V372 M1108 198V372" stroke="#b94713" stroke-dasharray="7 6"/>
+    <path d="M156 68H476M764 68H1084" stroke="#006b70" stroke-width="3"
+      marker-start="url(#teal)" marker-end="url(#teal)"/>
+    <path d="M132 352H476M764 352H1108" stroke="#b94713" stroke-width="3"
+      marker-start="url(#orange)" marker-end="url(#orange)"/>
+    <path d="M132 210H1108" stroke="#b94713" stroke-width="3" stroke-dasharray="32 6 5 6"/>
+    <path d="M132 210H156 M1084 210H1108" stroke="#f68736" stroke-width="12"/>
+    <path d="M90 158H101L144 202 M1150 158H1139L1096 202" stroke="#b94713"/>
+    <path d="M166 198L218 146H265" stroke="#006b70"/>
+  </g>
+  <g fill="#006b70"><circle cx="156" cy="210" r="7"/><circle cx="1084" cy="210" r="7"/></g>
+  <g fill="#b94713"><rect x="126" y="204" width="12" height="12"/><rect x="1102" y="204" width="12" height="12"/></g>
+  <text x="620" y="79" class="big" style="fill:#006b70">1B7 · 116 mm</text>
+  <text x="620" y="363" class="big" style="fill:#b94713">176 · 122 mm</text>
+  <text x="52" y="166" class="gap">3 mm</text>
+  <text x="1188" y="166" class="gap">3 mm</text>
+  <text x="291" y="154" style="fill:#006b70">95</text>
+  <text x="620" y="190">x 339.5</text>
+  <text x="221" y="261">281.5</text><text x="1019" y="261">397.5</text>
+  <text x="70" y="261">278.5</text><text x="1170" y="261">400.5</text>
+</svg>

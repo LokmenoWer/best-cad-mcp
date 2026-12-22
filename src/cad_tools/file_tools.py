@@ -4,23 +4,25 @@ import math
 from pathlib import Path
 from typing import Optional, List
 from src.operation_result import controller_message as _controller_message
+from src.operation_result import failure_message as _failure_message
 from src.cad_controller import get_controller
-from src.cad_database import get_database
+from src.cad_database import document_identity, get_database
 from src.cad_utils import format_success
 
 ctrl = get_controller()
 db = get_database()
 
 
-def _sync_db_drawing_from_info(info) -> None:
+def _sync_db_drawing_from_info(info, *, imported: bool = False) -> bool:
     try:
-        if isinstance(info, dict) and "error" not in info:
-            db.activate_drawing(
-                name=info.get("name", "active"),
-                path=info.get("full_name") or "",
-            )
+        name, path = document_identity(info)
+        db.configure_context(
+            drawing_name=name, drawing_path=path, select_drawing=imported,
+            drawing_id=None if path else info.get("unsaved_drawing_id"),
+        )
     except Exception:
-        pass
+        return False
+    return True
 
 
 def get_document_info() -> str:
@@ -61,7 +63,7 @@ def import_dxf(filepath: str, allow_modify: bool = False) -> dict:
     """Import an existing DXF into a separate unsaved drawing, using native Import."""
     result = ctrl.import_dxf(filepath, allow_modify=allow_modify)
     if result.get("success"):
-        _sync_db_drawing_from_info(ctrl.get_document_info())
+        _sync_db_drawing_from_info(ctrl.get_document_info(), imported=True)
     return {"ok": bool(result.get("success")), "message": result.get("message", ""), "data": result}
 
 
@@ -91,7 +93,10 @@ def export_image(filepath: str) -> str:
     Args:
         filepath: 图片保存路径（.bmp 或 .wmf）
     """
-    ext = filepath.split(".")[-1].upper() if "." in filepath else "BMP"
+    ext = Path(filepath).suffix.lower()
+    if ext not in {"", ".bmp", ".wmf"}:
+        return "ERROR: export_image requires a .bmp or .wmf filename."
+    ext = ext.lstrip(".").upper() or "BMP"
     r = ctrl.export_drawing(filepath, ext)
     return _controller_message(r)
 
@@ -114,19 +119,24 @@ def export_view_image(filepath: Optional[str] = None,
     if suffix not in {".wmf", ".bmp"}:
         return (
             "ERROR: AutoCAD COM image export in this MCP supports WMF reliably "
-            "and BMP is disabled because it can block in this environment. "
+            "and BMP via Windows GDI+. "
             "Use a .wmf filepath, or export_pdf and render the PDF externally "
             "if a raster PNG/JPG is required."
         )
 
     if zoom_extents_first:
         try:
-            ctrl.zoom_extents()
-            ctrl.regen("all")
-        except Exception:
-            pass
+            # The WMF/BMP export already regenerates all viewports and waits
+            # for the graphics update before collecting model-space entities.
+            error = _failure_message(ctrl.zoom_extents())
+            if error:
+                return f"ERROR: Could not prepare the view: {error}"
+        except Exception as exc:
+            return f"ERROR: Could not prepare the view: {exc}"
 
     message = export_image(filepath)
+    if _failure_message(message):
+        return message
     return (
         f"{message}\n"
         f"Visual verification artifact: {filepath}\n"
@@ -225,15 +235,8 @@ def set_variable(variable_name: str, value: str) -> str:
         variable_name: 系统变量名称（如 LTSCALE, DIMSCALE, FILLETRAD）
         value:         要设置的值（支持数字和字符串）
     """
-    # Try to convert value to number if possible
-    try:
-        numeric = float(value)
-        if numeric == int(numeric):
-            numeric = int(numeric)
-        r = ctrl.set_variable(variable_name, numeric)
-    except ValueError:
-        r = ctrl.set_variable(variable_name, value)
-    return _controller_message(r)
+    # Only GetVariable can distinguish a layer named "01" from a numeric value.
+    return _controller_message(ctrl.set_variable(variable_name, value))
 
 
 def measure_distance(x1: float, y1: float, x2: float, y2: float,
@@ -258,9 +261,9 @@ def create_snapshot(name: str = "") -> str:
         name: 快照名称（可选，默认使用图纸名）
     """
     info = ctrl.get_document_info()
-    if "error" in info:
-        return f"创建快照失败: {info['error']}"
-    _sync_db_drawing_from_info(info)
+    if not _sync_db_drawing_from_info(info):
+        reason = info.get("error") or info.get("message") if isinstance(info, dict) else None
+        return f"创建快照失败: {reason or '无法确定当前图纸'}"
 
     # Scan current state
     scan = ctrl.scan_model_space(500)

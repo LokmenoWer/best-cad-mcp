@@ -12,7 +12,7 @@ from src.cad_controller import CADController
 from src.cad_tools import drawing_tools, edit_tools, file_tools, hatch_tools, query_tools
 from src.cad_understanding import plan
 from src.cad_utils import format_success
-from src.document_scope import DocumentChangedError, same_document
+from src.document_scope import DocumentChangedError, UndoGroup, UnsavedDrawings, document_scope, same_document
 from src.operation_result import failure_message
 
 
@@ -102,6 +102,9 @@ def test_busy_after_add_must_not_create_second_circle(cad):
 
 def test_save_retry_never_writes_another_document(cad, tmp_path):
     first = cad.doc
+    values = {"FILEDIA": 1, "CMDDIA": 1}
+    first.GetVariable.side_effect = values.__getitem__
+    first.SetVariable.side_effect = values.__setitem__
     second = MagicMock(Name="B.dwg", FullName="B.dwg")
 
     def switch_document(_):
@@ -115,6 +118,61 @@ def test_save_retry_never_writes_another_document(cad, tmp_path):
     second.SaveAs.assert_not_called()
     second.SetVariable.assert_not_called()
     assert first.SetVariable.call_count == 4
+    assert values == {"FILEDIA": 1, "CMDDIA": 1}
+
+
+def test_unsaved_drawing_ids_keep_wrappers_but_never_recycle_a_name():
+    ids = UnsavedDrawings()
+    first = SimpleNamespace(Name="Drawing1.dwg", _oleobj_=object())
+    alias = SimpleNamespace(Name=first.Name, _oleobj_=first._oleobj_)
+    other = SimpleNamespace(Name=first.Name, _oleobj_=object())
+    key = ids.identify(first)
+    assert ids.identify(other) != key
+    assert ids.identify(alias) == key
+    assert UnsavedDrawings().identify(first) != key
+    ids.discard(alias)
+    assert ids.identify(first) != key
+    assert not same_document(SimpleNamespace(_oleobj_=None), SimpleNamespace(_oleobj_=None))
+    with pytest.raises(DocumentChangedError):
+        ids.identify(None)
+    for _ in range(17):
+        ids.identify(object())
+    assert len(ids._recent) == 16
+
+
+def test_same_name_untitled_document_cannot_inherit_a_scan_or_request(cad, tmp_path, monkeypatch):
+    from src.cad_database import CADDatabase
+    from src.cad_understanding.run_history import PlanRun, get_cad_plan_run
+    from src.cad_understanding.validators import validate_geometry
+
+    database = CADDatabase(str(tmp_path / "untitled.db"))
+    for module in (file_tools, query_tools, drawing_tools):
+        monkeypatch.setattr(module, "db", database)
+    first = cad.doc
+    second = MagicMock()
+    first.Name = second.Name = "Drawing1.dwg"
+    first.FullName = second.FullName = ""
+    # Recycle the AutoCAD name and startup directory, but use two native documents.
+    first.Path = second.Path = str(tmp_path)
+    a = cad.get_document_info()
+    drawing_tools._activate_db_drawing(a["name"], unsaved_drawing_id=a["unsaved_drawing_id"])
+    key = database.get_context().drawing_id
+    query_tools._sync_db_active_drawing(expected_drawing_id=key)
+    run = PlanRun.start(database, {"plan_id": "a", "steps": [{"op": "draw_circle"}]}, "req-untitled")
+    run.finish({"ok": False, "data": {}})
+
+    cad.acad.ActiveDocument = second
+    b = cad.get_document_info()
+    assert b["unsaved_drawing_id"] != key
+    assert not validate_geometry(checks=["duplicate_entities"], database=database, active_document=b)["ok"]
+    with pytest.raises(DocumentChangedError):
+        query_tools._sync_db_active_drawing(expected_drawing_id=key)
+    assert database.get_context().drawing_id == key
+    assert file_tools._sync_db_drawing_from_info(b)
+    assert not get_cad_plan_run(database=database, request_id="req-untitled")["ok"]
+    cad.acad.ActiveDocument = first
+    query_tools._sync_db_active_drawing(expected_drawing_id=key)
+    assert get_cad_plan_run(database=database, request_id="req-untitled")["ok"]
 
 
 def test_begin_failure_does_not_execute_or_undo(cad):
@@ -251,7 +309,7 @@ def test_missing_or_source_only_offset_is_a_failure(cad, invalid_output):
 
 @pytest.mark.parametrize("collection", ["tuple", "com"])
 def test_array_receipt_reads_native_handles_once_and_excludes_source(cad, collection):
-    outputs = tuple(SimpleNamespace(Handle=h) for h in ("A1", "A2", "A3", "a2"))
+    outputs = tuple(SimpleNamespace(Handle=h) for h in ("A1", "A2", "A3"))
     if collection == "com":
         outputs = SimpleNamespace(Count=len(outputs), Item=outputs.__getitem__)
     entity = cad.doc.HandleToObject.return_value
@@ -259,6 +317,56 @@ def test_array_receipt_reads_native_handles_once_and_excludes_source(cad, collec
     result = edit_tools.array_polar("A1", 3, 360, 0, 0)
     assert plan.parse_tool_result_handles(result) == ["A2", "A3"]
     entity.ArrayPolar.assert_called_once()
+
+
+@pytest.mark.parametrize("polar", [False, True])
+@pytest.mark.parametrize(
+    ("returned", "confirmed"),
+    [
+        (["A2"], ["A2"]),
+        (["A2", "a2", "A3"], ["A2", "A3"]),
+        (["A2", "A3", "A4"], ["A2", "A3", "A4"]),
+        (["A2", "", "A3"], ["A2", "A3"]),
+        (["A1"], []),
+        ([], []),
+    ],
+)
+def test_array_failure_keeps_partial_handles_without_binding_them(cad, polar, returned, confirmed):
+    entity = cad.doc.HandleToObject.return_value
+    method = entity.ArrayPolar if polar else entity.ArrayRectangular
+    method.return_value = tuple(SimpleNamespace(Handle=h) for h in returned)
+    stale = MagicMock()
+    cad._undo_group = UndoGroup("copies", cad.doc)
+    with document_scope(invalidate=stale):
+        result = (
+            edit_tools.array_polar("A1", 3, 360, 0, 0) if polar else edit_tools.array_rectangular("A1", 1, 3, 10, 20)
+        )
+    assert failure_message(result) and failure_message(str(result))
+    assert result.fields["new_handles"] == confirmed and result.fields["source_handle"] == "A1"
+    assert str(confirmed) in result
+    assert not plan.parse_tool_result_handles(result) and not plan.parse_tool_result_handles(str(result))
+    assert cad._undo_group.wrote is bool(confirmed)
+    stale.assert_called_once()
+    method.assert_called_once()
+
+
+def test_array_com_collection_failure_retains_every_confirmed_handle(cad):
+    entity = cad.doc.HandleToObject.return_value
+    item = MagicMock(side_effect=[SimpleNamespace(Handle="A2"), RuntimeError("item unavailable")])
+    entity.ArrayRectangular.return_value = SimpleNamespace(Count=5, Item=item)
+    result = cad.array_rectangular("A1", 2, 3, 10, 20)
+    assert not result["success"] and result["expected_new_count"] == 5
+    assert result["new_handles"] == ["A2"] and "item unavailable" in result["message"]
+    entity.ArrayRectangular.assert_called_once()
+    assert item.call_count == 2
+
+
+def test_one_item_array_fails_before_activex(cad):
+    entity = cad.doc.HandleToObject.return_value
+    assert failure_message(edit_tools.array_polar("A1", 1, 360, 0, 0))
+    assert failure_message(edit_tools.array_rectangular("A1", 1, 1, 10, 20))
+    entity.ArrayPolar.assert_not_called()
+    entity.ArrayRectangular.assert_not_called()
 
 
 @pytest.mark.parametrize("action", ["copy", "polar", "donut", "closed"])
@@ -321,7 +429,7 @@ def test_open_waits_for_active_path_instead_of_repeating_the_open(cad, tmp_path)
     cad._ensure_connected = MagicMock()
     cad._prepare_application_for_file_operation = MagicMock()
     cad._set_file_dialog_vars = MagicMock(return_value={})
-    cad._restore_vars = MagicMock()
+    cad._restore_vars = MagicMock(return_value=[])
     from unittest.mock import PropertyMock
 
     type(application).ActiveDocument = PropertyMock(

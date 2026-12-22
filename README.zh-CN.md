@@ -1,37 +1,36 @@
-# best-cad-mcp
+[English](README.md) · **简体中文**　|　[安装](#安装) · [下载交互演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [打开整张图纸](examples/planetary-drive/orbit-10.pdf) · [实测报告](docs/validation-v1.10.0.md) · [版本说明](docs/releases/v1.10.0.md)
 
-[![PyPI](https://img.shields.io/pypi/v/best-cad-mcp?color=3775A9)](https://pypi.org/project/best-cad-mcp/)
-[![Python](https://img.shields.io/pypi/pyversions/best-cad-mcp)](https://pypi.org/project/best-cad-mcp/)
-![Windows](https://img.shields.io/badge/platform-Windows-0078D4)
-[![MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/LokmenoWer/best-cad-mcp/blob/master/LICENSE)
+[![best-cad-mcp v1.10.0。行星减速器拆解示意，橙色引线指向端盖上要扩大的安装孔。](docs/images/orbit-hero-zh.jpg)](examples/planetary-drive/README.md)
 
-**让智能体在本机 AutoCAD 里看图、预演修改，再量一遍实际画出的结果。**
+**best-cad-mcp 让 AI 智能体直接操作 Windows 上的 AutoCAD。** 它能读取当前 DWG，列出准备修改的对象，改完再从 AutoCAD 读回尺寸和坐标。
 
-[English](README.md) · [安装](#安装) · [试画法兰](#试画法兰) · [图纸样例](#图纸样例) · [实测报告](docs/validation-v1.10.0.md) · [升级说明](docs/releases/v1.10.0.md)
+> 把端盖上的八个安装孔从 Ø9 扩到 Ø10。孔心不动，沉孔、齿形和明细表都保留。
 
-> 把 8 个安装孔从 Ø9 改成 Ø10，孔心不动。外缘、轮毂和中心孔都保留。
+我们用 AutoCAD 2020 在一张含 **525 个图元**的装配图上执行了这条要求。编译器生成八步改孔计划，每一步都绕原圆心放大一个圆。独立比对两版 DXF 的模型空间几何，只有这八个圆的半径发生了变化。
 
-我们在 AutoCAD 2020 里用这组参数做了实测。智能体客户端拿到每个孔的实体句柄后，计划里只有 **8 次绕各自圆心的缩放**。保存 DWG、关闭再打开，逐个读取圆心、半径、法向和图层，11 个句柄全部保留。再次提交同一设计，编译结果为 **0 步**。[查看实测记录](docs/evidence/v1.10.0/autocad.json)
+![端盖上需要修改的八个圆，句柄从 98 到 9F。右侧叠放了 98 号孔修改前后的实际轮廓，蓝色虚线是原孔，橙色实线是新孔。](docs/images/orbit-proof-zh.png)
 
-![AutoCAD 绘制的法兰联轴器装配图，含半剖视图、端视图、分解图和明细表](docs/images/live-flange-coupling-demo.png)
+| 要核对的事 | 实测结果 |
+| --- | --- |
+| 选对了哪几个圆？ | 句柄从 `98` 到 `9F`，没有新增或删除图元。 |
+| 孔心偏了多少？ | 八个孔的最大中心偏移为 **0 mm**。 |
+| 其他地方变了吗？ | 另外 **517 个图元**的比对字段一致，原生明细表的 60 个单元格也逐个核对过。 |
+| 再提一次同样的要求呢？ | 保存、关闭、重开并重扫后，编译器返回 `satisfied`，待执行 **0 步**。 |
 
-*上图是此前的联轴器装配案例。19 个阶段共执行了 163 步。[查看 A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf) · [查看生成记录](examples/live-flange-coupling-demo/verification-report.json)*
+[改前 DWG](examples/planetary-drive/orbit-09.dwg) · [改后 DWG](examples/planetary-drive/orbit-10.dwg) · [逐孔实测记录](examples/planetary-drive/verification.json) · [独立 DXF 比对结果](examples/planetary-drive/dxf-verification.json)
+
+**改到一半中断了怎么办？** [下载离线演示页](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html)，用浏览器打开，切到「中断恢复」。默认显示实机中断时的状态。第三个孔已经改好，进程却没收到确认。点选任意孔，就能看到剩余计划。这里回放的是从两版 DXF 取数后，[穷举 256 种完成状态得到的编译结果](docs/evidence/v1.10.0/feature-recovery.json)。也可以[下载整套图纸和演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018-drawings.zip)。
 
 ## 安装
 
-需要 Windows、Python 3.11 或更高版本、已授权且支持 COM 的桌面版 AutoCAD，以及支持 MCP 的客户端。用同一个 Windows 账户启动 AutoCAD 和 MCP 服务，等 AutoCAD 空闲后运行下列命令。
+准备一台 Windows 电脑、Python 3.11 或更高版本，以及支持 ActiveX 的正版桌面版 AutoCAD。先启动 AutoCAD，等它空闲，再用同一个 Windows 账户运行下面两条命令。模型由你使用的 MCP 客户端提供，服务通过本机标准输入输出通信。
 
 ```powershell
-python -m pip install --upgrade best-cad-mcp
+python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.0"
 cad-mcp-doctor --check-autocad
 ```
 
-需要计算包含图块的合并面积或生成位图叠加层时，可安装 `"best-cad-mcp[geometry,visual]"`。服务在本机通过标准输入输出与客户端通信。由客户端提供智能体和看图所用的视觉模型。
-
-把下面的 `C:\CAD\Demo` 换成已有且可写的项目目录。保存配置后重启客户端。
-
-<details open>
-<summary>使用 JSON 的客户端</summary>
+`geometry` 提供去重叠面积计算，`visual` 用于查看栅格图像。只做常规绘图和编辑也可以安装基础包。把下面的 `C:\CAD\Demo` 换成一个**已经存在、可写的项目目录**，保存配置后重启客户端。通过 pip 安装的用户升级时，重新执行上面两条命令并重启客户端即可。
 
 ```json
 {
@@ -47,10 +46,8 @@ cad-mcp-doctor --check-autocad
 }
 ```
 
-</details>
-
 <details>
-<summary>Codex 的 config.toml 配置</summary>
+<summary>在 Codex 中配置，或排查找不到启动程序的问题</summary>
 
 ```toml
 [mcp_servers.best-cad-mcp]
@@ -64,21 +61,32 @@ CAD_MCP_TOOL_PROFILE = "agent"
 CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 ```
 
+如果客户端找不到 `cad-mcp`，在 PowerShell 里运行 `(Get-Command cad-mcp).Source`，把输出的完整路径填入 `command`。JSON 里的反斜杠要写两次。连接失败时，先检查 AutoCAD 有没有弹窗正在等待操作，再运行诊断命令。
+
 </details>
 
-第一次接入，可以先让智能体只读检查。
+**第一次可以先试只读操作。** 在 AutoCAD 里选中一个尺寸标注，让智能体告诉你当前图纸的路径、选中对象的句柄、实际测量值和覆盖文字，先别改图。
 
-> 确认当前图纸、单位和我选中的对象。扫描模型空间，列出重复图元和没有可靠关联的尺寸。给出实体句柄和判断依据，保持图纸原样。
+## 1.10.0 怎么改一张已有的图
 
-## 试画法兰
+### 把设计要求和当前图纸对上
 
-新建一张单位为毫米的空图，切到模型空间。完成 `scan_all_entities` 全量扫描后，把下面的参数交给 `compile_cad_workflow`。第一个孔从 X 轴正向逆时针转 22.5°，其余孔均布在直径 84 毫米的分度圆上。
+`compile_cad_workflow` 会把设计参数和完整扫描结果对照。缺少的特征可以新建，参数有变化的特征可以单独修改。已经满足要求时，执行计划为空。候选对象不唯一时，先停下来核对。
+
+例如，`hole_003` 表示端盖的第三个安装孔。它和原生圆的对应关系只在**指定图纸的相应版本**里有效。我们专门把 DWG 另存了一份，保留所有相同的句柄。拿原图的计划去修改副本时，[服务拒绝了这次写入](docs/validation-v1.10.0.md)。
+
+**预演和执行可以用同一个短编号。** 设 `compact=true` 后，服务临时保存完整计划，智能体无需在每次调用时重写坐标。八孔示例的 `plan` 参数从 [5,191 字节缩到 83 字节](docs/validation-v1.10.0.md#plan-size-and-review)，预演仍会列出每一步。编号只在原服务、图纸、会话、线程和那次扫描内有效，最长保留 30 分钟，缓存满时可能提前失效。
+
+<details>
+<summary>展开复现实测的八步改孔计划</summary>
+
+打开 [orbit-09.dwg](examples/planetary-drive/orbit-09.dwg) 的工作副本，在 AutoCAD 中切到「模型」选项卡，确认单位为毫米。执行 `scan_all_entities`，传入 `detail_level="standard"`，等扫描完整，再把下面的请求交给 `compile_cad_workflow`。
 
 ```json
 {
   "spec": {
     "kind": "flange",
-    "center": [100, 80],
+    "center": [339.5, 184],
     "layer": "M-FLANGE",
     "outer_diameter": 116,
     "hub_diameter": 54,
@@ -91,65 +99,95 @@ CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 }
 ```
 
-| 步骤 | 智能体做什么 | 如何检查 |
-| --- | --- | --- |
-| 生成 | 取出 `result.data.plan`，依次调用 `validate_cad_plan` 和 `dry_run_cad_plan` | 预演应列出 11 个圆和对应的几何检查 |
-| 执行 | 在授权范围内调用 `execute_cad_plan`，传入 `allow_modify=true` 和新的 `request_id` | 一起保存返回的 `bindings`、`binding_id` |
-| 重复 | 更新扫描结果后，用原参数再次编译 | `status="satisfied"`，`plan=null` |
-| 改孔径 | 把 `hole_diameter` 改成 `10`，在 `spec` 同级传入之前保存的两个绑定字段 | 只有 8 次缩放，`changes.keep` 里保留 3 个特征 |
-| 验收 | 审阅并执行本次修改，回读原生属性，验证通过且获得保存授权后再存盘 | 8 个孔都是 Ø10，孔心仍在原分度圆上 |
+1. 确认 `status="satisfied"`，一起保留返回的 `bindings` 和 `binding_id`。
+2. 把 `spec.hole_diameter` 改为 `10`。在 `spec` 旁边加上原来的 `bindings` 和 `binding_id`，再加 `"compact": true`，重新调用 `compile_cad_workflow`。检查 `data.changes` 里有八个孔要改、三个圆要保留。
+3. 把返回的 `data.plan` 原样作为 `plan` 参数，依次调用 `validate_cad_plan` 和 `dry_run_cad_plan`。预演会展开八步 `scale_entity`，逐一核对句柄、圆心和比例。参考[示例](examples/planetary-drive/generate_demo.py)，检查编译器自动生成的 `preserve` 是否包含外圆、中心孔和轮毂。要在 AutoCAD 里核对选中了哪八个孔，再调用一次 `dry_run_cad_plan`，在 `plan` 旁加上 `"target_display": "show"`。改为 `"clear"` 可取消临时高亮。两次调用都保留实体原色。
+4. 确认计划后，用 `execute_cad_plan` 执行，传入 `allow_modify=true` 和新的 `request_id`。读回各个图元并另存为新 DWG。使用 `agent` 配置时，在 AutoCAD 里手动关闭并重开新文件。重新扫描后，只传更新为 Ø10 的 `spec` 进行编译。新文件有自己的绑定，预期返回 `satisfied`，待执行零步。
+5. 如果调用超时，重连时沿用同一工作区、会话和线程。先调用 `get_document_info` 确认仍在原图，再用原请求编号查询 `get_cad_plan_run`。确认执行已停止后，复量各孔、检查撤销结果，重新扫描。带上原来的绑定信息和 Ø10 目标重新编译。只对确认过的剩余步骤使用新请求编号。
 
-编译器目前支持世界坐标系 XY 平面、零标高的圆环 `ring`、圆周孔系 `bolt_circle`、矩形孔阵列 `hole_grid` 和法兰 `flange`。结果由可单独编辑的圆组成。扫描不完整、匹配有歧义、目标位置被占用或图纸版本变化时，先核对图纸再重新编译。保存操作可能改变图纸版本。保存或重开后先重新扫描，再用上次确认的设计参数编译一次，更新两个绑定字段后再改图。`mode="create"` 跳过匹配，只适合确认空白的区域。
-
-其他几何可以用 CADPlan 组合操作，声明输出变量、依赖和需要回读的属性。用 `get_tool_help(tool_name="cadplan.draw_circle")` 查看操作参数。[智能体架构说明](docs/agent-architecture.md) 解释了如何选择下一步、比较设计与现状，以及执行中断后如何确定剩余工作。
-
-## 图纸样例
-
-这些图纸由确定性 MCP 客户端驱动桌面版 AutoCAD 生成，用来展示绘制和验收流程。投入生产前仍需工程审核。
-
-| 图纸 | 建议查看 | 文件 |
-| --- | --- | --- |
-| 法兰联轴器装配图 | 半剖、端视、分解、八项明细表和引出标注 | [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf) · [DXF](examples/live-flange-coupling-demo/flange-coupling-assembly-final.DXF) · [复现步骤](examples/live-flange-coupling-demo/README.md) |
-| 轴承座三视图 | 90 步生成轮廓、原生尺寸、剖面线和虚线 | [预览](docs/images/readme-cad-real.png) · [DWG](docs/artifacts/readme-real-cad/bearing-housing-three-view.dwg) · [CADPlan](docs/artifacts/readme-real-cad/cadplan.json) |
-| 带法兰轮毂零件图 | 横向 A4 出图，PDF 实测 297.039 × 209.903 毫米 | [预览](docs/images/a4-flanged-hub-detail.png) · [PDF](examples/a4-mechanical-detail/a4-flanged-hub-detail-showcase.pdf) · [复现步骤](examples/a4-mechanical-detail/README.md) |
-
-轮毂图的视觉审阅提出了 5 项观察，其中 4 项能对应到真实句柄。剩下的四孔阵列与几何证据冲突，系统保留了歧义。可以对照[编号叠加图](docs/images/a4-flanged-hub-detail-vlm-overlay.png)、[视觉模型原始观察](examples/a4-mechanical-detail/vlm-review-observed.json)和[匹配报告](examples/a4-mechanical-detail/vlm-verification.json)。
-
-## 选择工具档位
-
-启动前设置 `CAD_MCP_TOOL_PROFILE`，上面的示例配置使用 `agent`。
-
-| 档位 | 工具数 | 适用场景 |
-| --- | ---: | --- |
-| `agent` | 60 | 让智能体用更短的工具列表完成查图、制图、规划和验收 |
-| `lean` | 122 | 日常绘图和审阅 |
-| `core` | 219 | 未设置环境变量时的默认档位 |
-| `full` | 330 | 专项功能和兼容旧工作流的操作 |
-
-`recommend_cad_tools` 支持中英文意图，`structuredContent.route` 给出下一步建议。可用 `CAD_MCP_TOOLS_INCLUDE`、`CAD_MCP_TOOLS_EXCLUDE` 调整工具列表。显式排除的操作在 CADPlan 内也会被拦截。档位控制工具发现范围，请只给可信客户端写权限。
-
-## 用在真实项目里
-
-- **保留原图副本。** 核对活动文档路径、空间和单位，删除前仔细检查句柄。预演能检查参数和依赖，实际结果仍需 AutoCAD 回读。
-- **按验收条件检查。** 先看 MCP 的 `isError`。计划可以声明前置条件、最终条件，以及 `preserve` 中要保护的属性。默认校验会找出相对原图新增的高危和严重问题，其他级别仍需审阅。
-- **超时后先查执行记录。** 在原图和原会话线程中，用原请求编号调用 `get_cad_plan_run`。核对未确认的步骤，重新检查图纸。撤销依赖 AutoCAD 的撤销组，请确认几何确实恢复后再继续。不要盲目重发写入。
-- **大图按页读。** 传回 `scan_id` 和 `offset=next_offset`，直到本次扫描完整结束。`build_drawing_ir` 默认返回概览和至多 50 个实体，可按图层、句柄或范围过滤。需要 JSON 文件时用 `export_drawing_ir`，并核对导出清单。计划默认验收扫描上限为 10 万个实体。
-- **外部改图后重新扫描。** 以 AutoCAD 当前图形为准。`<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/workspace.db` 保存本地索引、执行记录和审阅状态。请妥善保管缓存、日志和导出物，升级前备份旧缓存。
-
-<details>
-<summary>常见问题</summary>
-
-| 现象 | 优先检查 |
-| --- | --- |
-| AutoCAD 已启动但连接失败 | 运行 `cad-mcp-doctor --check-autocad --json`，关闭弹窗并核对 Windows 账户。AutoCAD 2020 可用 `acad.exe /Automation` 启动。 |
-| 句柄或标注对应不上 | 确认完整图纸路径，重新全量扫描，逐项检查未绑定或有歧义的尺寸。 |
-| PDF 被裁切或提取不到文字 | 标注修改后重新生成图形，检查打印窗口、纸张和方向。需要提取文字时使用 TrueType 字体。 |
-| 视图只导出 SVG | 检查 `data.stages` 和 `visual_evidence_generated`，按需安装 visual 扩展。俯视图的像素映射最可靠。 |
-| 升级时程序被占用 | 先停掉占用它的客户端。可参考 [Windows 升级脚本](scripts/upgrade_cad_mcp.ps1) 的备份和重启步骤。 |
+内置的 `flange`、`ring`、`bolt_circle` 和 `hole_grid` 四类设计会在世界坐标的 XY 平面、标高 0 处创建可编辑的圆。齿轮、剖面等其他几何可以用 CADPlan 组合，给中间结果命名，再声明依赖和验收条件。[P-018 示例](examples/planetary-drive/README.md) 展示了两种方式如何配合。
 
 </details>
 
-## 开发与复现
+### 第三步没收到成功回执，该从哪一步继续？
+
+我们在测试副本上关闭自动回滚，故意让第三步校验失败，再换一个 MCP 进程接手。`get_cad_plan_run` 只确认了两步，但重新测量发现，第三个孔 `9A` 也已经是 Ø10。如果跳过检查，单独重做第三步的缩放，就会再次放大这个孔。
+
+![第三个孔已改但没有成功回执。重扫测得三个直径 10 的孔，后续计划仅修改剩余五孔。](docs/images/orbit-recovery-zh.png)
+
+[这次实机续做](docs/evidence/v1.10.0/continuation.json) 拒绝了重复请求和过期扫描。重新扫描并带上原来的特征绑定后，新计划只改 `9B` 到 `9F`，还会核对前三孔、外圆、轮毂和中心孔。另做的 [256 种中断状态对照](docs/validation-v1.10.0.md#what-happens-after-an-interruption) 覆盖了八个孔所有完成或未完成的组合。
+
+### 改标注文字时，保留真实测量值
+
+端盖中心孔的实测直径是 **40 mm**。在副本上把标注写成 `42 ±0.1`，默认计划检查发现文字和孔径不符，执行了撤销。随后重新读取圆和标注，确认孔径、自动文字和原位置都已恢复。[查看这次拦截和回读](docs/evidence/v1.10.0/cover-label.json)。
+
+下面是同一份 DWG 三次改字后，保存、关闭、重开，再由 AutoCAD 出图的结果。中间的 `<>` 会跟随标注的实际测量值，左边手动填写的数字不会。
+
+![同一中心孔的三次原生出图。写入 40 ±0.1，移动并加 REF 前缀，清除覆盖后自动显示直径 40。](docs/images/orbit-label-zh.png)
+
+打开[离线演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html)的「标注核验」，切换同一位置的三次出图，对照保存在图里的显示文字。[图纸包](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018-drawings.zip) 的 `labels/` 文件夹里有这三个状态的 DWG 和 PDF。解压后打开 `Checks-ZH.html`，搜 `1EA` 可对照标注读数，搜 `set_dimension_text_override` 可查到测试这个工具的场景。
+
+修改自己的图纸时，先选中尺寸标注，改前改后各调用一次 `get_dimension_measurement`。
+
+| 操作 | 调用方式 |
+| --- | --- |
+| 给实测值加前缀，让数值继续跟随几何 | `set_dimension_text_override`，传 `text="REF <>"` |
+| 去掉文字覆盖，恢复自动显示 | `set_dimension_text_override`，传 `text=""` |
+| 移动标注文字，保留已有引线 | `set_dimension_text_position`，传句柄和目标世界坐标 |
+| [添加或移除引线](docs/evidence/v1.10.0/dimension-leaders.json) | 同一工具传 `with_leader=true` 或 `false`。只改引线时传原坐标 |
+| 单独改一条普通文字或多行文字 | 在 `full` 配置下用 `set_text_properties`，传 `handle` 和 `text` |
+
+[实测的八种标注](scripts/verify_dimension_edits.py) 在保存重开后都保留了原测量值。再[独立读取 DWG 的显示文字](docs/evidence/v1.10.0/native-dwg.json)，直径 20 mm 的标注显示 `REF ∅20`，半径 10 mm 的标注显示 `REF R10`，清除覆盖的标注恢复显示 `40`。
+
+[标注逐项读数](docs/evidence/v1.10.0/dimension-edits.json) · [按方法名和代码行查 COM 实测](docs/evidence/v1.10.0/dispatch-counts.md) · [核查范围与需人工操作的项目](docs/autocad-compatibility.md)
+
+## 打开整张装配图
+
+[![AutoCAD 原生导出的 P-018 A1 图纸，含三行星齿轮组、通过行星销的轴向剖面、端盖、啮合放大图和八项明细表。](docs/images/orbit-sheet.png)](examples/planetary-drive/orbit-10.pdf)
+
+**P-018 行星减速器**采用 18 齿太阳轮、三个 21 齿行星轮和固定的 60 齿内齿圈。[齿形测试](tests/test_planetary_profiles.py) 检查了一个啮合周期内的轮廓间隙。上面这张图由 AutoCAD 出图，页首的三维拆解示意另用导出的轮廓制作。图纸用于概念验证，未给出制造公差和载荷校核。
+
+[放大查看 A1 PDF](examples/planetary-drive/orbit-10.pdf) · [改前 DXF](examples/planetary-drive/orbit-09.DXF) · [改后 DXF](examples/planetary-drive/orbit-10.DXF) · [生成与核验步骤](examples/planetary-drive/README.md)
+
+<details>
+<summary>以前的 AutoCAD 案例</summary>
+
+- [图纸与视图坐标映射](docs/images/readme-cad-real.png)
+- [联轴器装配图](docs/images/live-flange-coupling-demo.png)，分 19 个阶段，共 163 步 · [A3 PDF](examples/live-flange-coupling-demo/flange-coupling-assembly-readme-demo.pdf)
+- [法兰轮毂详图](docs/images/a4-flanged-hub-detail.png)，纸面尺寸 297.039 × 209.903 mm · [A4 PDF](examples/a4-mechanical-detail/a4-flanged-hub-detail-showcase.pdf) · [编号叠图](docs/images/a4-flanged-hub-detail-vlm-overlay.png) · [看图记录](examples/a4-mechanical-detail/vlm-review-observed.json) · [核验结果](examples/a4-mechanical-detail/vlm-verification.json)
+
+</details>
+
+## 选择客户端能看到的工具
+
+| `CAD_MCP_TOOL_PROFILE` | 工具数 | 适合的工作 |
+| --- | ---: | --- |
+| `agent` | 63 | 初次使用、规划、看图、修改和复核 |
+| `lean` | 125 | 常规制图 |
+| `core` | 222 | 不设环境变量时的默认配置 |
+| `full` | 331 | 专项操作，包含交互工具 |
+
+`recommend_cad_tools` 接受中英文请求。用 `get_tool_help` 可以查看 `cadplan.draw_circle` 这类计划步骤的参数。配置档决定工具是否展示，`CAD_MCP_TOOLS_EXCLUDE` 显式排除的操作在计划里也会被拦截。只接入可信客户端。
+
+- **动手前**，先核对活动文件和单位，在副本上操作。框选可能漏掉视口之外的对象，先缩放到目标区域，再核对句柄。
+- **外部改图后**，重新扫描并刷新特征绑定。大图用 `scan_id` 和 `offset=next_offset` 续读，用 `build_drawing_ir` 分页筛选。
+- **导出大图索引时**，给 `export_drawing_ir` 传入 `expected_scan_id`，每页另存一个文件。根据回执里的 `pages.entities.next_offset` 续读。[每页最多 10 万个图元](docs/releases/v1.10.0.md#read-a-large-drawing)。整图计划验收仍要求一次完整扫描，图元总数不能超过 10 万。
+- **自研客户端从 1.9.1 升级时**，先检查 `isError`，再从 `structuredContent.result` 读取对象。若要沿用原来每页 1,000 个图元和全部 11 个数据部分，给 `build_drawing_ir` 传 `profile="full"` 和 `entity_limit=1000`。[兼容旧版的读取示例](docs/releases/v1.10.0.md#existing-clients)
+- **使用 `full` 配置从旧版升级时**，注意 `delete_selection_set` 会移除选择集并保留图元，`clear_selection_set` 会清空选集。要删除集内图元需显式调用 `erase_selection_entities`。只读搜文字时传 `find_text(pattern="REF", highlight_color=0)`。
+- **保护项目数据**。图纸索引、私有批注和执行记录放在 `<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/` 下。哪些内容会发给外部模型取决于客户端设置。同一工作区可以共享图纸缓存。如果客户端没有提供会话和线程编号，各聊天还会共用默认执行记录。需要分开记录时，分别设置 `CAD_MCP_CONVERSATION_ID` 和 `CAD_MCP_THREAD_ID`。中断重连时沿用原值。
+
+## 开发与验证
+
+[第三个孔没收到回执，从哪一步继续？](docs/agent-architecture.zh-CN.md) 结合实测和论文，解释特征绑定、计划预演和中断恢复，也对比了直接写脚本能做到什么。[实测报告](docs/validation-v1.10.0.md) 将本地数据库耗时和 AutoCAD 实机操作分开统计。在 AutoCAD 2020 上，[交替扫描这张 525 图元的装配图](docs/validation-v1.10.0.md#standard-scan-in-autocad)，启用页内接口缓存后，中位数从 21.77 秒降到 10.92 秒。
+
+在两版 P-018 的本地数据库里，[单独匹配直径标注 `1EA`](docs/validation-v1.10.0.md#binding-a-real-dimension) 都从 154 个候选中找到了圆 `96`，用时比 1.9.1 缩短到原来的 **1/106 至 1/93**。批量匹配四条标注时，有一条结论发生了变化。[看图了解为什么 116 mm 的跨距不该绑到 122 mm 的中心线上](docs/agent-architecture.zh-CN.md)。
+
+<details>
+<summary>展开查看合成样本的提速和适用范围</summary>
+
+用 24 个标注匹配 250 个圆，三种场景的中位提速为 **1,300–4,160 倍**。缩到 3 个标注和 16 个圆，提速为 **19–73 倍**。单独对比叠图模块，从 4,000 条线生成 15 个图元片段时，中位提速为 **2,747 倍**。完整区域查询提升 **18–28 倍**，单条多段线同时生成实体和片段叠图时为 **0.99 倍**。AutoCAD 启动、绘图和出图的时间另计。
+
+</details>
 
 ```powershell
 git clone https://github.com/LokmenoWer/best-cad-mcp.git
@@ -163,19 +201,6 @@ python scripts/verify_mcp_v2_stdio.py --profile agent
 python scripts/benchmark_mcp.py --verify
 ```
 
-做实机验证时，准备好空闲的 AutoCAD 和毫米制模板。第一条命令要求一个尚不存在的输出目录，会保留两份测试 DWG 和 JSON 报告。脚本专门在新建的测试图上触发一次保护失败并验证撤销。
+[实机验收](docs/autocad-compatibility.md) · [智能体评测](docs/agent-benchmark.md) · [仅限独立 EXE 的升级脚本](scripts/upgrade_cad_mcp.ps1) · [MIT 许可](LICENSE)
 
-```powershell
-python scripts/verify_design_workflow.py --output-dir .\build\flange-check
-$env:CAD_MCP_RUN_LIVE = "1"
-python -m pytest -q -m autocad_com tests/test_p0_autocad_live.py tests/test_block_expansion_live.py
-Remove-Item Env:CAD_MCP_RUN_LIVE
-```
-
-[实测报告](docs/validation-v1.10.0.md)列出了对照方法、数字和局限。比较智能体完整会话时，可参考[智能体实验指南](docs/agent-benchmark.md)。
-
-## 致谢与许可
-
-私有标注和基于指针的图纸上下文设计参考了 [Pointer-CAD](https://github.com/Snitro/Pointer-CAD)，本项目没有复制其源代码。
-
-[MIT 许可证](LICENSE)。
+私有批注和基于指针的图纸上下文设计参考了 [Pointer-CAD](https://github.com/Snitro/Pointer-CAD)。

@@ -7,10 +7,7 @@ These lock in the usability fixes:
 - structured, actionable error guidance.
 """
 
-import sys
-import types
-from unittest.mock import MagicMock
-
+from src import server
 from src.cad_database import CADDatabase
 from src.cad_understanding.image_trace import validate_image_drawing_spec
 from src.cad_understanding.vlm import validate_vlm_review_output
@@ -167,25 +164,7 @@ def test_vlm_review_still_requires_some_localization(tmp_path):
 # ── Tool profile gating (logic only; no re-import needed) ─────────────
 
 
-def _import_server():
-    for name in ("win32com", "win32com.client", "pythoncom", "pyautocad"):
-        sys.modules.setdefault(name, types.ModuleType(name))
-    sys.modules["win32com"].client = sys.modules["win32com.client"]
-    sys.modules["win32com.client"].Dispatch = MagicMock(return_value=MagicMock())
-    sys.modules["win32com.client"].VARIANT = MagicMock()
-    for key, val in {
-        "VT_ARRAY": 0x2000, "VT_R8": 5, "VT_I2": 2, "VT_I4": 3,
-        "VT_VARIANT": 12, "VT_DISPATCH": 9,
-    }.items():
-        setattr(sys.modules["pythoncom"], key, val)
-    for attr in ("Autocad", "APoint", "aDouble", "aInt"):
-        setattr(sys.modules["pyautocad"], attr, MagicMock())
-    from src import server
-    return server
-
-
 def test_tool_profile_core_hides_long_tail_keeps_workflow(monkeypatch):
-    server = _import_server()
     monkeypatch.setenv("CAD_MCP_TOOL_PROFILE", "core")
     monkeypatch.delenv("CAD_MCP_TOOLS_INCLUDE", raising=False)
     monkeypatch.delenv("CAD_MCP_TOOLS_EXCLUDE", raising=False)
@@ -205,7 +184,6 @@ def test_tool_profile_core_hides_long_tail_keeps_workflow(monkeypatch):
 
 
 def test_tool_profile_full_exposes_everything(monkeypatch):
-    server = _import_server()
     monkeypatch.setenv("CAD_MCP_TOOL_PROFILE", "full")
     monkeypatch.delenv("CAD_MCP_TOOLS_INCLUDE", raising=False)
     monkeypatch.delenv("CAD_MCP_TOOLS_EXCLUDE", raising=False)
@@ -214,7 +192,6 @@ def test_tool_profile_full_exposes_everything(monkeypatch):
 
 
 def test_tool_profile_include_exclude_overrides(monkeypatch):
-    server = _import_server()
     monkeypatch.setenv("CAD_MCP_TOOL_PROFILE", "lean")
     monkeypatch.setenv("CAD_MCP_TOOLS_INCLUDE", "draw_torus")
     monkeypatch.setenv("CAD_MCP_TOOLS_EXCLUDE", "send_command")
@@ -223,7 +200,6 @@ def test_tool_profile_include_exclude_overrides(monkeypatch):
 
 
 def test_lean_is_subset_of_core(monkeypatch):
-    server = _import_server()
     hidden_in_core = server._CORE_HIDDEN_TOOLS
     hidden_in_lean = server._CORE_HIDDEN_TOOLS | server._LEAN_EXTRA_HIDDEN_TOOLS
     assert hidden_in_core <= hidden_in_lean
@@ -236,12 +212,10 @@ def test_lean_is_subset_of_core(monkeypatch):
 
 
 def test_error_hint_detects_autocad_problems():
-    server = _import_server()
     hint = server._error_recovery_hint(RuntimeError("No open document"))
     assert "check_runtime_environment" in hint
 
 
 def test_error_hint_generic_points_to_router():
-    server = _import_server()
     hint = server._error_recovery_hint(ValueError("bad argument shape"))
     assert "recommend_cad_tools" in hint or "get_tool_help" in hint
