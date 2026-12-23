@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import json
 import math
 from typing import Any, Dict, List, Optional
@@ -25,7 +26,7 @@ from .common import (
     point3,
     stable_id,
 )
-from .dimension_binding import bind_dimensions_data, expected_dimension_value
+from .dimension_binding import bind_dimensions_data, expected_dimension_value, target_handles
 from .schema import CURRENT_SCAN_ID_SQL
 from .result import ToolResult, error_result, ok_result
 
@@ -204,9 +205,7 @@ def extract_dimension_constraints(database: Optional[CADDatabase] = None) -> Too
             "ordinate": "ordinate",
         }
         ctype = ctype_map.get(str(binding.get("dimension_type") or ""), "dimension_value")
-        handles = [handle]
-        if best_target.get("handle"):
-            handles.append(str(best_target["handle"]))
+        handles = [handle, *target_handles(binding)]
         if binding.get("status") != "bound":
             warnings.append(
                 f"Dimension {handle} binding status is {binding.get('status')}; constraint remains unknown."
@@ -452,7 +451,27 @@ def infer_geometric_constraints(database: Optional[CADDatabase] = None, toleranc
     )
 
 
-def check_constraint_satisfaction(tolerance: float = 1e-6, database: Optional[CADDatabase] = None) -> ToolResult:
+def _constraint_result(constraints: list[dict], detail: str, warnings: list[str], *, checked: bool) -> ToolResult:
+    counts = dict(Counter(item["status"] for item in constraints))
+    visible = constraints
+    if detail == "issues":
+        visible = [item for item in constraints if item["status"] != "satisfied"]
+    elif detail == "summary":
+        visible = []
+    message = f"Checked {len(constraints)} constraints." if checked else f"Extracted {len(constraints)} total drawing constraints."
+    return ok_result(
+        message,
+        data={"constraints": visible, "status_counts": counts, "total_count": len(constraints)},
+        handles=[h for c in visible for h in c["target_handles"]],
+        warnings=warnings if detail != "summary" else [],
+        next_tools=["get_drawing_constraints" if checked else "check_drawing_constraints", "validate_geometry"],
+    )
+
+
+def check_constraint_satisfaction(tolerance: float = 1e-6, database: Optional[CADDatabase] = None,
+                                  *, detail: str = "full") -> ToolResult:
+    if detail not in ("full", "issues", "summary"):
+        return error_result("Expected detail to be full, issues or summary.")
     db = get_db(database)
     scan = db.get_scan_state()
     if scan and not scan.get("complete"):
@@ -476,16 +495,8 @@ def check_constraint_satisfaction(tolerance: float = 1e-6, database: Optional[CA
         checked.append(checked_item)
     if not _replace_constraints(db, checked, ["geometry:", "dimension:"], expected_scan=scan):
         return _scan_changed()
-    counts: Dict[str, int] = {}
-    for item in checked:
-        counts[item["status"]] = counts.get(item["status"], 0) + 1
-    return ok_result(
-        f"Checked {len(checked)} constraints.",
-        data={"constraints": checked, "status_counts": counts},
-        handles=[h for c in checked for h in c["target_handles"]],
-        warnings=["Unknown status means the scan did not provide enough binding evidence."],
-        next_tools=["get_drawing_constraints", "validate_geometry"],
-    )
+    return _constraint_result(checked, detail, ["Unknown status means the scan did not provide enough binding evidence."],
+                              checked=True)
 
 
 def get_constraints(status: Optional[str] = None, database: Optional[CADDatabase] = None) -> ToolResult:
@@ -498,7 +509,9 @@ def get_constraints(status: Optional[str] = None, database: Optional[CADDatabase
     )
 
 
-def extract_drawing_constraints(database: Optional[CADDatabase] = None) -> ToolResult:
+def extract_drawing_constraints(database: Optional[CADDatabase] = None, *, detail: str = "full") -> ToolResult:
+    if detail not in ("full", "issues", "summary"):
+        return error_result("Expected detail to be full, issues or summary.")
     db = get_db(database)
     scan = db.get_scan_state()
     if scan and not scan.get("complete"):
@@ -515,13 +528,7 @@ def extract_drawing_constraints(database: Optional[CADDatabase] = None) -> ToolR
     warnings = []
     warnings.extend(dim.get("warnings", []))
     warnings.extend(geom.get("warnings", []))
-    return ok_result(
-        f"Extracted {len(constraints)} total drawing constraints.",
-        data={"constraints": constraints},
-        handles=[h for c in constraints for h in c["target_handles"]],
-        warnings=warnings,
-        next_tools=["check_drawing_constraints", "validate_geometry"],
-    )
+    return _constraint_result(constraints, detail, warnings, checked=False)
 
 
 def propose_constraint_repair_plan(

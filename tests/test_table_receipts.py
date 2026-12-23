@@ -1,9 +1,11 @@
 """The public table tools report the controller's observed layout and limitations."""
 
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from mcp import Client
 
 from src.cad_tools import text_tools
 from src.operation_result import failure_message, output_handles
@@ -34,9 +36,29 @@ def test_creation_returns_actual_size_and_collision_scan_limitations(tables):
     tables.add_table.assert_called_once_with((12, 30, 0.0), 2, 3, 6, 25)
 
 
+def test_partial_table_reaches_mcp_as_diagnostics_only(tables, monkeypatch):
+    from src import server
+
+    monkeypatch.setattr(server.db, "mark_scan_stale", Mock())
+    partial = dict(handle="A4", phase="verify_alignment", row=1, column=2, replay_allowed=False)
+    tables.add_table.return_value = {"success": False, "message": "Ignored write", **partial}
+
+    async def exercise():
+        async with Client(server.mcp, mode="2026-07-28") as client:
+            return await client.call_tool("add_table", {
+                "insert_x": 0, "insert_y": 0, "rows": 2, "columns": 3, "unmerge_title": True, "cell_alignment": 5,
+            })
+
+    result = asyncio.run(exercise())
+    assert result.is_error and result.structured_content["partial_table"] == partial
+    assert "handles" not in result.structured_content
+    tables.add_table.assert_called_once_with((0, 0, 0.0), 2, 3, 1.0, 5.0, unmerge_title=True, cell_alignment=5)
+
+
 @pytest.mark.parametrize("args", [
     {"rows": 0}, {"columns": -1}, {"rows": True}, {"row_height": 0}, {"column_width": -1},
     {"column_width": float("nan")}, {"insert_x": float("inf")},
+    {"unmerge_title": 1}, {"cell_alignment": True}, {"cell_alignment": 10}, {"cell_alignment": 0},
 ])
 def test_bad_dimensions_have_no_layer_or_table_side_effects(tables, args):
     opts = {"rows": 2, "columns": 3, "insert_x": 0, "insert_y": 0, "layer": "Notes", **args}

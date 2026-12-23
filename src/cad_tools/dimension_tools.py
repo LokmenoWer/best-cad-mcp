@@ -1,11 +1,12 @@
 """CAD MCP Tools — Dimensioning: linear, aligned, angular, radial, diametric, ordinate."""
 import math
 from dataclasses import dataclass, field
-from typing import Any, Optional, List, Tuple
+from typing import Any, Optional, List, Tuple, Dict
 from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller, to_variant_point
 from src.cad_database import get_database
-from src.cad_understanding.plan_contract import valid_dimension_text
+from src.cad_understanding.dimension_features import projected_span
+from src.cad_understanding.plan_contract import valid_dimension_text, valid_feature_refs
 from src.document_scope import document_scope, record_document_write, same_document
 from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
 from src.cad_utils import (
@@ -27,12 +28,18 @@ class _AlignedDimensions:
     document: Any
     latest: str = ""
     anchors: dict = field(default_factory=dict)
+    features: dict = field(default_factory=dict)
 
-    def remember(self, handle, first, second, line, text):
+    def remember(self, handle, first, second, line, text, refs=None):
         self.latest = handle.upper()
         self.anchors[self.latest] = (first, second, line, text)
+        self.features.pop(self.latest, None)
+        if refs:
+            self.features[self.latest] = [dict(ref) for ref in refs]
         if len(self.anchors) > 256:
-            self.anchors.pop(next(iter(self.anchors)))
+            oldest = next(iter(self.anchors))
+            self.anchors.pop(oldest)
+            self.features.pop(oldest, None)
 
     def line_point(self, handle, info):
         anchor = self.anchors.get(handle.upper())
@@ -110,9 +117,21 @@ def _dimension_geometry_error(readback, kind, origins, center, measurement):
     return None
 
 
+def _read_feature_span(origins, refs):
+    if not valid_feature_refs(refs):
+        raise ValueError("Expected two handle/snap pairs for the dimension origins.")
+    handles = list(dict.fromkeys(ref["handle"].upper() for ref in refs))
+    result = ctrl.scan_model_space(max_entities=len(handles), handles=handles,
+                                   detail_level="standard", include_bounding_boxes=False)
+    if result.get("success") is False:
+        raise ValueError(result.get("message", "Could not read dimension features."))
+    entities = {e["handle"].upper(): e for e in result["entities"] if "error" not in e}
+    return projected_span(origins, refs, entities)
+
+
 def _dimension_readback(handle: str, action: str, message: str,
                         drawing_measurement: Optional[float] = None,
-                        apply_linear_scale: bool = True, *, kind=None, origins=None, center=None) -> str:
+                        apply_linear_scale: bool = True, *, kind=None, origins=None, center=None, feature_refs=None) -> str:
     """Verify a newly created dimension against native AutoCAD properties."""
     readback = ctrl.get_dimension_properties(handle)
     if not readback.get("success", False):
@@ -133,6 +152,17 @@ def _dimension_readback(handle: str, action: str, message: str,
     mismatch = _dimension_geometry_error(readback, kind, origins, center, numeric_measurement)
     if mismatch:
         return format_error(f"{action} readback mismatch: {mismatch}. Inspect {handle} before retrying.")
+    extra = {}
+    if feature_refs:
+        try:
+            observed = [readback.get(f"extension_line_{i}_point") for i in (1, 2)]
+            if readback.get("entity_type") != kind or any(not _matches_point(p, q) for p, q in zip(observed, origins)):
+                raise ValueError("The two ordered extension line origins could not be verified.")
+            extra["feature_span"] = _read_feature_span(observed, feature_refs)
+            if abs(extra["feature_span"]["drawing_actual"] * scale - numeric_measurement) > 1e-3:
+                raise ValueError("Scaled feature span does not match Measurement.")
+        except Exception as exc:
+            return format_error(f"{action} feature readback failed: {exc} Inspect {handle} before retrying.")
     if expected is not None and not math.isclose(
         numeric_measurement, expected, rel_tol=0.0,
         abs_tol=max(1e-6, abs(expected) * 1e-9),
@@ -150,13 +180,15 @@ def _dimension_readback(handle: str, action: str, message: str,
         text_movement=readback.get("text_movement"),
         style_name=readback.get("style_name"),
         linear_scale_factor=scale,
+        **extra,
     )
 
 
+@document_scope()
 def add_linear_dimension(x1: float, y1: float, x2: float, y2: float,
                          text_x: float, text_y: float,
                          z1: float = 0.0, z2: float = 0.0, text_z: float = 0.0,
-                         layer: Optional[str] = None) -> str:
+                         layer: Optional[str] = None, feature_refs: Optional[List[Dict[str, str]]] = None) -> str:
     """添加对齐线性标注（测量两点间距离）。
 
     Args:
@@ -166,23 +198,28 @@ def add_linear_dimension(x1: float, y1: float, x2: float, y2: float,
         z1, z2, text_z: Z坐标
         layer: 图层名称
     """
+    origins = ((x1, y1, z1), (x2, y2, z2))
+    if feature_refs is not None:
+        try:
+            _read_feature_span(origins, feature_refs)
+        except Exception as exc:
+            return format_error(f"Invalid dimension features: {exc}")
     if error := _prepare_drawing_layer(ctrl, layer):
         return error
-    origins = ((x1, y1, z1), (x2, y2, z2))
     dim = ctrl.add_dimension_linear(*origins, (text_x, text_y, text_z))
     handle, error = _extract_handle_or_error(dim, "Add linear dimension")
     if error:
         return error
     result = _dimension_readback(
         handle, "Linear dimension", "Added linear dimension", math.dist(*origins),
-        kind="AcDbAlignedDimension", origins=origins,
+        kind="AcDbAlignedDimension", origins=origins, feature_refs=feature_refs,
     )
     if result.ok:
         recent = getattr(ctrl, "_aligned_dimensions", None)
         if not isinstance(recent, _AlignedDimensions) or not same_document(recent.document, ctrl.doc):
             recent = ctrl._aligned_dimensions = _AlignedDimensions(ctrl.doc)
         recent.remember(handle, *origins, (text_x, text_y, text_z),
-                        result.fields.get("text_position"))
+                        result.fields.get("text_position"), feature_refs)
     return result
 
 
@@ -343,10 +380,10 @@ def get_dimension_styles() -> str:
     return "\n".join(lines)
 
 
-def copy_dimension_style(source_name: str, new_name: str,
-                         linear_scale_factor: Optional[float] = None) -> str:
-    """复制具名标注样式。仅在指定比例时使用临时标注写入和验证比例。"""
-    r = ctrl.copy_dim_style(source_name, new_name, linear_scale_factor=linear_scale_factor)
+def copy_dimension_style(source_name: Optional[str] = None, new_name: str = "",
+                         linear_scale_factor: Optional[float] = None, *, source: str = "style") -> str:
+    """复制具名样式或当前文档的标注覆盖值。"""
+    r = ctrl.copy_dim_style(source_name, new_name, linear_scale_factor=linear_scale_factor, source=source)
     return _controller_message(r)
 
 

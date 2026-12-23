@@ -144,9 +144,25 @@ def _outcome(result: dict) -> tuple[str, dict]:
         "failed_step_id": _label((data.get("failed_step") or {}).get("step_id")) or None,
         "scan_id": _label(scan.get("scan_id")) or None,
     }
-    if data.get("phase") in ("baseline", "preconditions"):
+    # Keep only bounded diagnostics. COM messages can contain paths, CAD text and arguments.
+    if data.get("phase") in (
+        "baseline", "preconditions", "begin_transaction", "prepare_step", "dispatch", "readback",
+        "final_checks", "verification_scan", "verification", "step_receipt", "end_transaction",
+    ):
         evidence["phase"] = data["phase"]
-    if rollback.get("ok") is True or (rollback.get("undo") or {}).get("success") is True:
+    undo_requested = rollback.get("ok") is True or (rollback.get("undo") or {}).get("success") is True
+    if result.get("ok") is not True:
+        error = data.get("com_error") or {}
+        category = error.get("category")
+        if category in ("modal_dialog", "not_running", "license", "permission", "temporarily_busy", "com_error", "step_error"):
+            evidence["category"] = category
+        code = error.get("hresult")
+        evidence["hresult"] = code if type(code) is int and -(2**31) <= code < 2**32 else None
+        attempts = data.get("attempt_count", (data.get("com_retry") or {}).get("attempt_count", 1))
+        if type(attempts) is int and 0 <= attempts <= 2:
+            evidence["attempt_count"] = attempts
+        evidence["undo_requested"] = undo_requested
+    if undo_requested:
         return "rollback_requested", evidence
     if result.get("ok") is True and (data.get("end_transaction_status") or {}).get("ok") is not False:
         return "completed", evidence

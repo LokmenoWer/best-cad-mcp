@@ -34,6 +34,9 @@ class DimStyle:
         self.block_scale = self.refuse_delete = False
 
     def CopyFrom(self, source):
+        if isinstance(source, StyleDocument):
+            self.settings = source.variables.copy()
+            return
         assert isinstance(source, (DimStyle, Probe))
         if not self.block_scale or isinstance(source, DimStyle):
             self.settings = source.settings.copy()
@@ -60,6 +63,14 @@ class Probe:
     def StyleName(self, name):
         self._name = name
         self.settings = self.owner.Item(name).settings.copy()
+
+    @property
+    def TextHeight(self):
+        return self.settings["DIMTXT"]
+
+    @property
+    def ArrowheadSize(self):
+        return self.settings["DIMASZ"]
 
     @property
     def LinearScaleFactor(self):
@@ -138,6 +149,29 @@ def test_copy_dimension_style_preserves_source_settings_and_current_overrides(st
     assert doc.variables == {"DIMLFAC": 1.75, "DIMTXT": 3.75}
     assert not doc.activations and not doc.created
     doc.SetVariable.assert_not_called()
+
+
+def test_explicit_document_source_verifies_overrides_without_reserving_style_names(styles):
+    doc, ctrl = styles
+    doc.Add("@document").settings["DIMTXT"] = 2.0
+    doc.variables.update(DIMTXT=4.5, DIMASZ=4.3)
+    assert ctrl.copy_dim_style("@document", "Named")["success"]
+    assert doc.Item("Named").settings["DIMTXT"] == 2.0
+    result = ctrl.copy_dim_style(new_name="Assembly", source="document", linear_scale_factor=2)
+    assert result["success"] and result["style"]["text_height"] == 4.5 and result["style"]["arrow_size"] == 4.3
+    assert doc.Item("Assembly").settings == {**doc.variables, "DIMLFAC": 2}
+    assert not doc.activations and not doc.probes and doc.variables["DIMLFAC"] == 1.75
+    assert not ctrl.copy_dim_style("Source", "Conflicting", source="document")["success"]
+    assert doc.Count == 5
+
+
+def test_document_style_mismatch_cleans_up_probe_and_destination(styles, monkeypatch):
+    doc, ctrl = styles
+    doc.variables["DIMASZ"] = 3.0
+    monkeypatch.setattr(Probe, "TextHeight", property(lambda _: 999))
+    result = ctrl.copy_dim_style(new_name="Broken", source="document")
+    assert not result["success"] and "DIMTXT readback mismatch" in result["message"]
+    assert not doc.probes and not doc.activations and doc.Count == 2
 
 
 def test_copy_dimension_style_rejects_readback_mismatch(styles):

@@ -27,6 +27,8 @@ from .common import (
     line_points,
     point3,
 )
+from .dimension_features import projected_span
+from .plan_contract import finite_number, valid_feature_refs
 from .result import ToolResult, error_result, ok_result
 
 
@@ -86,6 +88,8 @@ def _dimension_kind(entity: Dict[str, Any], geometry: Dict[str, Any], properties
         return "radial"
     if "diametricdimension" in native_kind:
         return "diametric"
+    if "aligneddimension" in native_kind:
+        return "aligned"
     tokens = " ".join(
         [
             entity_type(entity),
@@ -635,9 +639,13 @@ def _bind_one(dimension: dict, circles: dict, lines: dict, tolerance: float) -> 
                 warnings.append("Dimension extension points do not match the inferred line endpoints.")
         elif confidence >= 0.45:
             status = "ambiguous"
-            warnings.append("Multiple plausible geometry targets have similar scores.")
+            if confidence < 0.64:
+                warnings.append("Low confidence: the best geometry target scored below 0.64.")
+            else:
+                warnings.append("Multiple plausible geometry targets have similar scores.")
         else:
             status = "unbound"
+            warnings.append("Low confidence: the best geometry target scored below 0.45.")
     else:
         warnings.append("No plausible geometry target was found for this dimension.")
     result = {
@@ -654,6 +662,41 @@ def _bind_one(dimension: dict, circles: dict, lines: dict, tolerance: float) -> 
         },
     }
     return result
+
+
+def _bind_features(dimension: dict, refs, entities: dict, tolerance: float) -> dict:
+    """A declared span must stand on its own. Never substitute a nearby single edge."""
+    evidence = {"binding_rule": "explicit projected feature span", "tolerance": tolerance, "candidate_count": 0}
+    try:
+        if dimension["dimension_type"] != "aligned":
+            raise ValueError("Feature spans require an aligned dimension.")
+        origins = [dimension["points"].get(f"extension_line_{i}_point") for i in (1, 2)]
+        span = projected_span(origins, refs, entities, tolerance)
+        if {h.upper() for h in dimension["associated_handles"]} - set(span["handles"]):
+            raise ValueError("Native associations conflict with the declared features.")
+        scale = _first_value(dimension["raw_geometry"], dimension["raw_properties"],
+                             keys=["linear_scale_factor", "LinearScaleFactor", "dimlfac", "DIMLFAC"])
+        if not finite_number(scale) or scale <= 0 or dimension["measurement"] is None:
+            raise ValueError("Missing native Measurement or LinearScaleFactor for the span.")
+        actual = span["drawing_actual"] * scale
+        if not math.isfinite(actual) or abs(actual - dimension["measurement"]) > tolerance:
+            raise ValueError("Native Measurement differs from the scaled feature span.")
+    except ValueError as exc:
+        return {**dimension, "feature_refs": refs, "candidate_targets": [], "best_target": None,
+                "status": "unbound", "confidence": 0.0, "warnings": [str(exc)], "evidence": evidence}
+    target = {
+        "target_kind": "feature_span", "handles": span["handles"], "actual": actual,
+        "drawing_actual": span["drawing_actual"], "linear_scale_factor": scale, "score": 1.0,
+        "expected": expected_dimension_value(dimension),
+        "evidence": {"points": span["points"], "axis": span["axis"]},
+    }
+    return {**dimension, "feature_refs": refs, "candidate_targets": [target], "best_target": target,
+            "status": "bound", "confidence": 1.0, "warnings": [], "evidence": {**evidence, "candidate_count": 1}}
+
+
+def target_handles(binding: dict) -> list[str]:
+    best = binding.get("best_target") or {}
+    return [best["handle"]] if best.get("handle") else best.get("handles", [])
 
 
 def _attach_primitive_keys(
@@ -688,6 +731,7 @@ def bind_dimensions_data(
     *,
     handle: str | None = None,
     require_dimension: bool = False,
+    feature_refs: list[dict] | None = None,
 ) -> list[dict]:
     """Read geometry and the selected candidates' primitive keys in one SQLite snapshot."""
     scope, params = database._entity_scope_clause("e")
@@ -709,11 +753,37 @@ def bind_dimensions_data(
             entity["geometry"] = decode_json(entity["geometry"])
             entity["properties"] = decode_json(entity["properties"])
             dimensions.append(extract_dimension_geometry(entity))
-        circles = _load_targets(conn, scope, params, dimensions, circular=True, exclude=handle)
-        lines = _load_targets(conn, scope, params, dimensions, circular=False, exclude=handle)
-        bindings = [_bind_one(dimension, circles, lines, tolerance) for dimension in dimensions]
+        refs = {
+            d["dimension_handle"]: d["raw_geometry"]["feature_refs"]
+            for d in dimensions if "feature_refs" in d["raw_geometry"]
+        }
+        if handle and feature_refs is not None:
+            refs[handle] = feature_refs
+        inferred = [d for d in dimensions if d["dimension_handle"] not in refs] if refs else dimensions
+        circles = _load_targets(conn, scope, params, inferred, circular=True, exclude=handle)
+        lines = _load_targets(conn, scope, params, inferred, circular=False, exclude=handle)
+        bindings = [_bind_one(d, circles, lines, tolerance) for d in inferred]
         _attach_primitive_keys(conn, scope, params, bindings)
-    return bindings
+        if not refs:
+            return bindings
+
+        # Fetch only the declared handles, in the same snapshot as the dimension
+        # origins. Composite spans have no single primitive key.
+        picks = sorted({ref["handle"].upper() for pair in refs.values() if valid_feature_refs(pair) for ref in pair})
+        entities = {}
+        if picks:
+            rows = conn.execute(
+                f"""SELECT e.native_handle, e.type, e.geometry FROM cad_entities e WHERE {scope}
+                    AND e.native_handle IN (SELECT value FROM json_each(?))""",
+                (*params, json.dumps(picks)),
+            )
+            entities = {h: {**entity_geometry({"geometry": g}), "type": kind} for h, kind, g in rows}
+        by_handle = {d["dimension_handle"]: d for d in bindings}
+        return [
+            _bind_features(d, refs[d["dimension_handle"]], entities, tolerance)
+            if d["dimension_handle"] in refs else by_handle[d["dimension_handle"]]
+            for d in dimensions
+        ]
 
 
 def bind_dimension_to_geometry_data(
@@ -737,9 +807,11 @@ def bind_dimension_to_geometry_data(
 
 
 def bind_dimension_to_geometry(
-    handle: str, database: Optional[CADDatabase] = None, tolerance: float = 1e-3
+    handle: str, database: Optional[CADDatabase] = None, tolerance: float = 1e-3, *,
+    feature_refs: list[dict] | None = None,
 ) -> ToolResult:
-    rows = bind_dimensions_data(get_db(database), tolerance, handle=handle, require_dimension=True) if handle else []
+    rows = bind_dimensions_data(get_db(database), tolerance, handle=handle, require_dimension=True,
+                                feature_refs=feature_refs) if handle else []
     if not rows:
         return error_result(
             f"No scanned dimension found for handle {handle}.",
@@ -747,10 +819,7 @@ def bind_dimension_to_geometry(
             next_tools=["scan_all_entities", "bind_all_dimensions"],
         )
     result = rows[0]
-    handles = [handle]
-    best = result.get("best_target") or {}
-    if best.get("handle"):
-        handles.append(str(best["handle"]))
+    handles = [handle, *target_handles(result)]
     return ok_result(
         f"Dimension {handle} binding status: {result.get('status')}.",
         data={"binding": result},
@@ -769,11 +838,7 @@ def bind_all_dimensions(database: Optional[CADDatabase] = None, tolerance: float
         counts[status] = counts.get(status, 0) + 1
     handles = sorted(
         {str(binding.get("dimension_handle")) for binding in bindings if binding.get("dimension_handle")}
-        | {
-            str((binding.get("best_target") or {}).get("handle"))
-            for binding in bindings
-            if (binding.get("best_target") or {}).get("handle")
-        }
+        | {h for binding in bindings for h in target_handles(binding)}
     )
     return ok_result(
         f"Bound {len(bindings)} dimension annotations.",

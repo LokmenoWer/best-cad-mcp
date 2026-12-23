@@ -389,6 +389,10 @@ def _native_business_failure_result(fn, result: Any) -> Any:
     """Emit the same documented result envelope for native SDK 2.x releases."""
     if isinstance(result, CallToolResult):
         return result
+    if isinstance(result, OperationText) and not result.ok and fn.__name__ == "add_table" and result.fields.get("handle"):
+        # A failed insert can still leave a native table. Do not expose it as a successful output handle.
+        partial = {key: result.fields.get(key) for key in ("handle", "phase", "row", "column", "replay_allowed")}
+        return tool_result(str(result), error=True, fields={"partial_table": partial})
     if isinstance(result, OperationText) and result.ok:
         fields = {}
         if handles := output_handles(result):
@@ -2087,7 +2091,8 @@ def add_mleader(ctx: Context, text: str, points: PointListInput,
 def add_table(ctx: Context, insert_x: float, insert_y: float,
               rows: int, columns: int, row_height: float = 1.0,
               column_width: float = 5.0, insert_z: float = 0.0,
-              layer: Optional[str] = None) -> str:
+              layer: Optional[str] = None, unmerge_title: StrictBool = False,
+              cell_alignment: Optional[StrictInt] = None) -> str:
     """在图纸中插入表格。
 
     适合创建材料清单、零件表、标注表等。
@@ -2101,9 +2106,11 @@ def add_table(ctx: Context, insert_x: float, insert_y: float,
         column_width: 列宽（默认5.0）
         insert_z:     插入点 Z 坐标（默认0）
         layer:        图层名称
+        unmerge_title: 拆分首行合并单元格
+        cell_alignment: 全表单元格对齐方式（1–9，5 为水平和垂直居中）
     """
     return text_tools.add_table(insert_x, insert_y, rows, columns,
-                                row_height, column_width, insert_z, layer)
+                                row_height, column_width, insert_z, layer, unmerge_title, cell_alignment)
 
 
 @mcp.tool()
@@ -2208,7 +2215,8 @@ def add_linear_dimension(ctx: Context, x1: float, y1: float,
                          x2: float, y2: float, text_x: float, text_y: float,
                          z1: float = 0.0, z2: float = 0.0,
                          text_z: float = 0.0,
-                         layer: Optional[str] = None) -> str:
+                         layer: Optional[str] = None,
+                         feature_refs: Optional[List[Dict[str, str]]] = None) -> str:
     """添加对齐线性标注（自动测量两点间距离并显示）。
 
     适用于标注墙长、间距、尺寸等。
@@ -2219,9 +2227,10 @@ def add_linear_dimension(ctx: Context, x1: float, y1: float,
         text_x, text_y: 标注文字线位置（距离标注对象多远）
         z1, z2, text_z: Z坐标（二维可忽略）
         layer:   图层名称
+        feature_refs: 按两端顺序给出 handle 和 snap，直线可取 start/end，圆或圆弧可取 center/min/max
     """
     return dimension_tools.add_linear_dimension(x1, y1, x2, y2, text_x, text_y,
-                                                z1, z2, text_z, layer)
+                                                z1, z2, text_z, layer, feature_refs)
 
 
 @mcp.tool()
@@ -2353,19 +2362,20 @@ def set_current_dimension_style(ctx: Context, name: str,
 
 
 @mcp.tool()
-def copy_dimension_style(ctx: Context, source_name: str,
-                         new_name: str,
-                         linear_scale_factor: Optional[float] = None) -> str:
-    """Clone an existing dimension style under a new name with an optional measurement scale.
+def copy_dimension_style(ctx: Context, source_name: Optional[str] = None, new_name: str = "",
+                         linear_scale_factor: Optional[float] = None,
+                         source: Literal["style", "document"] = "style") -> str:
+    """Clone a named style or use source='document' without source_name to save current overrides.
 
-    复制标注样式。基于现有样式创建新的标注样式。
+    复制具名标注样式，或保存当前文档的标注覆盖值。
 
     Args:
-        source_name: 源样式名称
+        source_name: 来源为 style 时必填，来源为 document 时省略
         new_name:    新样式名称
+        source:      style 或 document
     """
     return dimension_tools.copy_dimension_style(
-        source_name, new_name, linear_scale_factor=linear_scale_factor
+        source_name, new_name, linear_scale_factor=linear_scale_factor, source=source
     )
 
 
@@ -5607,18 +5617,20 @@ def find_semantic_objects(ctx: Context,
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
 )
-def extract_drawing_constraints(ctx: Context) -> Dict[str, Any]:
-    """Extract dimension and rule-based geometric constraints into SQLite."""
-    return understanding_constraints.extract_drawing_constraints()
+def extract_drawing_constraints(ctx: Context,
+                                detail: Literal["full", "issues", "summary"] = "full") -> Dict[str, Any]:
+    """Cache all constraints. Return full evidence, issues (violated and unknown), or a count summary."""
+    return understanding_constraints.extract_drawing_constraints(detail=detail)
 
 
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
 )
 def check_drawing_constraints(ctx: Context,
-                              tolerance: float = 1e-6) -> Dict[str, Any]:
-    """Check extracted constraints without modifying the DWG."""
-    return understanding_constraints.check_constraint_satisfaction(tolerance=tolerance)
+                              tolerance: float = 1e-6,
+                              detail: Literal["full", "issues", "summary"] = "full") -> Dict[str, Any]:
+    """Check all cached constraints. Use detail='issues' for violated and unknown items or 'summary' for counts."""
+    return understanding_constraints.check_constraint_satisfaction(tolerance=tolerance, detail=detail)
 
 
 @mcp.tool(
@@ -5634,9 +5646,10 @@ def get_drawing_constraints(ctx: Context,
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
 def bind_dimension_to_geometry(ctx: Context, handle: str,
-                               tolerance: float = 1e-3) -> Dict[str, Any]:
-    """Bind one scanned dimension annotation to likely measured geometry."""
-    return understanding_dimensions.bind_dimension_to_geometry(handle, tolerance=tolerance)
+                               tolerance: float = 1e-3,
+                               feature_refs: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
+    """Check one scanned dimension. Optional feature_refs override inference for this query only."""
+    return understanding_dimensions.bind_dimension_to_geometry(handle, tolerance=tolerance, feature_refs=feature_refs)
 
 
 @mcp.tool(
@@ -5661,10 +5674,12 @@ def propose_constraint_repair_plan(ctx: Context,
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
 )
 def validate_geometry(ctx: Context,
-                      checks: Optional[List[str]] = None) -> Dict[str, Any]:
-    """Validate only when the active document path/id matches the scanned scope."""
+                      checks: Optional[List[str]] = None,
+                      annotation_boxes: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Validate current geometry. Reserve annotation_boxes with bbox [xmin,ymin,xmax,ymax] and owner handles."""
     return understanding_validators.validate_geometry(
         checks=checks,
+        annotation_boxes=annotation_boxes,
         active_document=ctrl.get_document_info(),
     )
 
@@ -5681,9 +5696,9 @@ def get_validation_report(ctx: Context) -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
 def propose_repair_plan(ctx: Context,
-                        issue_ids: List[str]) -> Dict[str, Any]:
-    """Propose a non-executing CAD repair plan for validation issues."""
-    return understanding_validators.propose_repair_plan(issue_ids=issue_ids)
+                        issue_ids: List[str], boundary_handles: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Select all issues with []. Only explicitly declared boundary_handles may be closed."""
+    return understanding_validators.propose_repair_plan(issue_ids=issue_ids, boundary_handles=boundary_handles)
 
 
 @mcp.tool(

@@ -8,7 +8,7 @@ import pytest
 from src.cad_controller import CADController
 from src.cad_database import CADDatabase
 from src.cad_tools import drawing_tools, file_tools, query_tools
-from src.cad_understanding import plan
+from src.cad_understanding import plan, plan_verification, run_history
 
 
 def line(length=5):
@@ -263,3 +263,94 @@ def test_native_circle_preservation_checks_orientation(drawing):
     assert not check_condition(condition)["ok"]
     circle.Normal = (0, 0, 1)
     assert check_condition(condition)["ok"]
+
+
+def test_plan_resolves_annotation_frame_members_before_checking(drawing):
+    _, _, events = drawing
+    box = {"bbox": [1, -1, 4, 1], "handles": ["$frame"]}
+    batch = {"annotation_boxes": [box], "steps": [{**line(), "save_as": "$frame"}, line(9)]}
+    assert plan.dry_run_cad_plan(batch)["data"]["annotation_boxes"] == [box]
+    result = plan.execute_cad_plan(batch, allow_modify=True, validate_after_each_step=True)
+    assert not result["ok"] and result["data"]["phase"] == "verification"
+    report = result["data"]["after_artifacts"]["validation"]["data"]["validation_report"]
+    assert report["issues"][0]["issue_type"] == "annotation_overlap"
+    assert report["issues"][0]["actual"]["crossing_handle"] == "2"
+    assert events == ["begin", "write", "write", "end", "U"]
+
+
+@pytest.mark.parametrize("box", [
+    {"bbox": [1, 2, 1, 4]}, {"bbox": [0, 0, 1, 1], "handles": ["$missing"]},
+    {"bbox": [0, 0, 1, float("nan")]}, {"bbox": [0, 0, 1, 1], "handle": "bad"}, 42,
+])
+def test_invalid_annotation_frame_refused_before_any_writes(box):
+    assert not plan.validate_cad_plan({"annotation_boxes": [box], "steps": [line()]})["ok"]
+
+
+@pytest.mark.parametrize("phase,writes,attempts", [
+    ("dispatch", 1, 1), ("readback", 2, 1), ("final_checks", 2, 1),
+    ("verification_scan", 2, 2), ("step_receipt", 2, 1),
+])
+def test_failure_receipt_identifies_phase_without_confirming_or_replaying(drawing, monkeypatch, phase, writes, attempts):
+    ctrl, db, events = drawing
+    batch = {"steps": [line(5), line(6)]}
+    add = ctrl.doc.ModelSpace.AddLine.side_effect
+    scan = plan_verification.fresh_scan
+    after = run_history.PlanRun.after_step
+    calls = []
+
+    def reject(*args):
+        calls.append(phase)
+        raise RuntimeError("PRIVATE_TEXT call was rejected -2147418111")
+
+    if phase == "dispatch":
+        ctrl.doc.ModelSpace.AddLine.side_effect = lambda a, b: reject() if "write" in events else add(a, b)
+    elif phase == "verification_scan":
+        monkeypatch.setattr(ctrl, "_wait_quiescent", lambda timeout: True)
+        monkeypatch.setattr(plan_verification, "fresh_scan", lambda: reject() if "write" in events else scan())
+    elif phase == "step_receipt":
+        monkeypatch.setattr(run_history.PlanRun, "after_step", lambda r, i, o: reject() if i else after(r, i, o))
+    else:
+        target = batch if phase == "final_checks" else batch["steps"][1]
+        target["postconditions"] = [{"type": "exists", "target": "2"}]
+        monkeypatch.setattr(ctrl, "read_condition_value", reject)
+    result = plan.execute_cad_plan(batch, allow_modify=True, request_id="two")
+    assert not result["ok"] and result["data"]["phase"] == phase
+    assert events == ["begin"] + ["write"] * writes + ["end", "U"]
+    assert len(calls) == attempts
+    data = run_history.get_cad_plan_run(database=db, request_id="two")["data"]
+    run = data["run"]
+    assert run["status"] == "rollback_requested" and not run["replay_allowed"] and run["needs_rescan"]
+    assert run["completed_steps"] == run["pending_step"] == 1
+    assert data["steps"][1]["status"] == "unconfirmed" and "PRIVATE_TEXT" not in str(data)
+    assert run["evidence"].items() >= dict(
+        phase=phase, failed_step_id="step_2", category="temporarily_busy", hresult=-2147418111,
+        attempt_count=attempts, undo_requested=True,
+    ).items()
+
+
+@pytest.mark.parametrize("outcome", ["complete", "switched", "partial", "busy"])
+def test_only_retry_a_busy_scan_of_the_original_drawing(drawing, monkeypatch, outcome):
+    ctrl, _, events = drawing
+    scan = plan_verification.fresh_scan
+    calls = []
+
+    def flaky_scan():
+        if "write" in events:
+            calls.append("scan")
+            if len(calls) == 1:
+                raise RuntimeError("call was rejected -2147418111")
+            if outcome == "partial":
+                return SimpleNamespace(fields={"scan": {"complete": False}})
+        return scan()
+
+    def wait(timeout):
+        if outcome == "switched":
+            ctrl.acad.ActiveDocument = MagicMock()
+        return outcome != "busy"
+
+    monkeypatch.setattr(plan_verification, "fresh_scan", flaky_scan)
+    monkeypatch.setattr(ctrl, "_wait_quiescent", wait)
+    result = plan.execute_cad_plan({"steps": [line()]}, allow_modify=True)
+    assert result["ok"] is (outcome == "complete")
+    assert len(calls) == (1 if outcome in {"switched", "busy"} else 2)
+    assert events.count("write") == 1

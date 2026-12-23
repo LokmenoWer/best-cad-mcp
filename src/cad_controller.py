@@ -2358,10 +2358,56 @@ class CADController:
     @document_write
     def add_table(self, insert_point: Tuple[float,float,float],
                   rows: int, cols: int, row_height: float = 1.0,
-                  col_width: float = 5.0) -> Any:
+                  col_width: float = 5.0, *, unmerge_title: bool = False,
+                  cell_alignment: Optional[int] = None) -> Any:
+        if type(unmerge_title) is not bool or (cell_alignment is not None and (
+            type(cell_alignment) is not int or not 1 <= cell_alignment <= 9
+        )):
+            raise ValueError("Use a boolean unmerge_title and AcCellAlignment from 1 to 9.")
         pt = to_variant_point(*insert_point)
         table = self.doc.ModelSpace.AddTable(pt, rows, cols, row_height, col_width)
-        return table
+        if not unmerge_title and cell_alignment is None:
+            return table
+        self._record_write()
+        handle = created_handle(table)
+        phase, row, col = "identify_table", None, None
+        try:
+            table, actual_rows, actual_cols = self._table_target(handle)
+            if (actual_rows, actual_cols) != (rows, cols):
+                raise RuntimeError("Unexpected table shape after AddTable.")
+            check_document(self._active_document())
+            if unmerge_title and cols > 1:
+                phase, row, col = "unmerge_title", 0, 0
+                table.UnmergeCells(0, 0, 0, cols - 1)
+            if cell_alignment is not None:
+                phase = "set_alignment"
+                for row in range(rows):
+                    check_document(self._active_document())
+                    for col in range(cols):
+                        table.SetCellAlignment(row, col, cell_alignment)
+            phase, row, col = "update", None, None
+            table.Update()
+            if unmerge_title:
+                phase, row = "verify_title", 0
+                for col in range(cols):
+                    merged = self._retry_com_call(lambda: table.IsMergedCell(0, col))
+                    # Generated wrappers return the BOOL followed by four output indices.
+                    if isinstance(merged, tuple) and len(merged) == 5:
+                        merged = merged[0]
+                    if not isinstance(merged, int) or merged != 0:
+                        raise RuntimeError("Could not confirm an unmerged title cell.")
+            if cell_alignment is not None:
+                phase = "verify_alignment"
+                for row in range(rows):
+                    for col in range(cols):
+                        actual = self._retry_com_call(lambda: table.GetCellAlignment(row, col))
+                        if type(actual) is not int or actual != cell_alignment:
+                            raise RuntimeError("Cell alignment readback mismatch.")
+            check_document(self._active_document())
+            return {"success": True, "handle": handle}
+        except Exception as exc:
+            return {"success": False, "handle": handle, "phase": phase, "row": row, "column": col,
+                    "message": str(exc), "replay_allowed": False}
 
     @staticmethod
     def _boxes_overlap(first: Optional[List[float]], second: Optional[List[float]]) -> bool:
@@ -5553,6 +5599,34 @@ class CADController:
                 return False, f"{last_error}; TrueColor fallback failed: {e}"
             return False, str(e)
 
+    def _lookup_layer(self, layers, name: str):
+        """Return None only after a complete enumeration proves absence."""
+        read = self._retry_com_call
+        try:
+            layer = read(lambda: layers.Item(name))
+        except Exception as exc:
+            if (isinstance(exc, (AttributeError, PermissionError))
+                    or classify_com_error(exc)["category"] not in {"step_error", "com_error"}):
+                raise
+            # AutoCAD's missing-key error is localized. Every drawing has layer 0.
+            count = read(lambda: layers.Count)
+            if type(count) is not int or count < 1:
+                raise RuntimeError("Cannot confirm the layer count.") from exc
+            found = {}
+            for i in range(count):
+                candidate = read(lambda: layers.Item(i))
+                key = read(lambda: candidate.Name)
+                if not isinstance(key, str) or not key.strip() or key.casefold() in found:
+                    raise RuntimeError("Incomplete layer enumeration.") from exc
+                found[key.casefold()] = candidate
+            if "0" not in found or read(lambda: layers.Count) != count:
+                raise RuntimeError("Layer collection changed or is incomplete.") from exc
+            return found.get(name.casefold())
+        actual = read(lambda: layer.Name)
+        if not isinstance(actual, str) or actual.casefold() != name.casefold():
+            raise RuntimeError("Layer lookup returned a different name.")
+        return layer
+
     @document_write
     def create_layer(self, name: str, color_idx: int = 7,
                      linetype: str = "Continuous",
@@ -5562,15 +5636,22 @@ class CADController:
                 raise ValueError("Layer ACI must be between 1 and 255.")
             if lineweight is not None:
                 lineweight = self._validated_lineweight(lineweight)
-            try:
-                layer = self.doc.Layers.Item(name)
-                existing = True
-            except Exception as exc:
-                if classify_com_error(exc)["retryable"]:
+            if not name.strip():
+                raise ValueError("Layer name cannot be blank.")
+            layers = self._retry_com_call(lambda: self.doc.Layers)
+            layer = self._lookup_layer(layers, name)
+            existing = layer is not None
+            check_document(self._active_document())
+            if not existing:
+                try:
+                    layer = layers.Add(name)
+                except Exception:
+                    # The server might have created the layer before losing the reply.
+                    record_document_write()
                     raise
-                layer = self.doc.Layers.Add(name)
                 self._record_write()
-                existing = False
+                if self._retry_com_call(lambda: layer.Name).casefold() != name.casefold():
+                    raise RuntimeError("Layer name readback mismatch after Add.")
             color_set, color_warning = True, None
             if not existing or color_idx != 7:
                 color_set, color_warning = self._set_layer_color(layer, color_idx)
@@ -5830,12 +5911,21 @@ class CADController:
     @document_write
     def set_current_layer(self, name: str) -> Dict[str, Any]:
         try:
-            current = com_get(com_get(self.doc, "ActiveLayer"), "Name")
-            if isinstance(current, str) and current.casefold() == name.casefold():
+            doc = self.doc
+            current = self._retry_com_call(lambda: doc.ActiveLayer.Name)
+            if not isinstance(current, str) or not current.strip():
+                raise RuntimeError("Could not read the active layer name.")
+            if current.casefold() == name.casefold():
                 return {"success": True, "existing": True, "message": f"当前图层: {name}"}
-            self.doc.ActiveLayer = self.doc.Layers.Item(name)
+            target = self._retry_com_call(lambda: doc.Layers.Item(name))
+            if self._retry_com_call(lambda: target.Name).casefold() != name.casefold():
+                raise RuntimeError("Layer lookup returned a different name.")
+            check_document(self._active_document())
+            doc.ActiveLayer = target
             self._record_write()
-            if str(self.doc.ActiveLayer.Name).casefold() != name.casefold():
+            actual = self._retry_com_call(lambda: doc.ActiveLayer.Name)
+            check_document(self._active_document())
+            if not isinstance(actual, str) or actual.casefold() != name.casefold():
                 raise RuntimeError("Active layer readback mismatch.")
             return {"success": True, "message": f"当前图层: {name}"}
         except Exception as e:
@@ -6097,6 +6187,29 @@ class CADController:
             raise ValueError("LinearScaleFactor must be finite and positive")
         return factor
 
+    @contextmanager
+    def _dim_style_probe(self, name):
+        """Read a saved style on a temporary dimension without activating it."""
+        if self.doc.ActiveLayer.Lock:
+            raise ValueError("Unlock the current layer before probing a dimension style.")
+        check_document(self._active_document())
+        probe = self.doc.ModelSpace.AddDimAligned(
+            to_variant_point(0, 0, 0), to_variant_point(10, 0, 0), to_variant_point(5, 5, 0),
+        )
+        try:
+            self._record_write()
+            probe.StyleName = name
+            probe.Update()
+            if str(probe.StyleName).casefold() != name.casefold():
+                raise RuntimeError("Dimension style name readback mismatch")
+            yield probe
+        finally:
+            try:
+                probe.Delete()
+            except Exception as exc:
+                handle = com_get(probe, "Handle", "unknown")
+                raise RuntimeError(f"Could not remove temporary dimension {handle}. {exc}") from exc
+
     def _set_dim_style_scale(self, style, factor: float) -> float:
         """Apply only DIMLFAC to a named style and check it on an independent dimension.
 
@@ -6104,20 +6217,9 @@ class CADController:
         An ActiveX dimension starts with the named style alone. The two probes exist
         only during this explicit write and are deleted even on readback failure.
         """
-        if self.doc.ActiveLayer.Lock:
-            raise ValueError("Unlock the current layer before setting a dimension style scale.")
         name = str(style.Name)
         for attempt in range(2):
-            check_document(self.acad.ActiveDocument)
-            probe = self.doc.ModelSpace.AddDimAligned(
-                to_variant_point(0, 0, 0), to_variant_point(10, 0, 0), to_variant_point(5, 5, 0),
-            )
-            try:
-                self._record_write()
-                probe.StyleName = name
-                probe.Update()
-                if str(probe.StyleName).casefold() != name.casefold():
-                    raise RuntimeError("Dimension style name readback mismatch")
+            with self._dim_style_probe(name) as probe:
                 actual = float(probe.LinearScaleFactor)
                 if math.isclose(actual, factor, rel_tol=1e-10, abs_tol=1e-12):
                     return actual
@@ -6128,21 +6230,24 @@ class CADController:
                 if not math.isclose(float(probe.LinearScaleFactor), factor, rel_tol=1e-10, abs_tol=1e-12):
                     raise RuntimeError("Dimension LinearScaleFactor readback mismatch")
                 style.CopyFrom(probe)
-            finally:
-                try:
-                    probe.Delete()
-                except Exception as exc:
-                    handle = com_get(probe, "Handle", "unknown")
-                    raise RuntimeError(f"Could not remove temporary dimension {handle}. {exc}") from exc
         raise RuntimeError(f"DIMLFAC readback mismatch on {name}. Requested {factor:g}, got {actual:g}.")
 
     @document_write
-    def copy_dim_style(self, source_name: str, new_name: str,
-                       linear_scale_factor: Optional[float] = None) -> Dict[str, Any]:
+    def copy_dim_style(self, source_name: Optional[str] = None, new_name: str = "",
+                       linear_scale_factor: Optional[float] = None, *, source: str = "style") -> Dict[str, Any]:
         phase = "get_source_style"
         created = None
         try:
-            src = self._get_dim_style(source_name)
+            if source == "document" and source_name is None:
+                src = self.doc
+                expected = {key: float(self._retry_com_call(lambda: src.GetVariable(key)))
+                            for key in ("DIMTXT", "DIMASZ", "DIMLFAC")}
+                if not all(math.isfinite(value) for value in expected.values()):
+                    raise ValueError("Invalid document dimension overrides.")
+            elif source == "style" and source_name and source_name.strip():
+                src = self._get_dim_style(source_name)
+            else:
+                raise ValueError("Supply source_name for source='style' or omit it for source='document'.")
             phase = "validate_destination"
             if not new_name.strip() or new_name != new_name.strip():
                 raise ValueError("A nonempty dimension style name without surrounding whitespace is required.")
@@ -6155,6 +6260,7 @@ class CADController:
             if new_name.casefold() in existing.values():
                 raise ValueError(f"Dimension style already exists: {new_name}")
             phase = "add_style"
+            check_document(self._active_document())
             added = styles.Add(new_name)
             self._record_write()
             handle = str(added.Handle).upper()
@@ -6165,15 +6271,30 @@ class CADController:
             destination = self._get_dim_style(new_name)
             if str(destination.Handle).upper() != handle:
                 raise RuntimeError("Dimension style handle readback mismatch")
-            phase = "copy_from_style"
+            phase = f"copy_from_{source}"
+            check_document(self._active_document())
             destination.CopyFrom(src)
             info = self._dim_style_info(destination)
-            message = f"已复制标注样式: {source_name} → {new_name}"
+            message = f"已复制标注样式: {source_name or '当前文档'} → {new_name}"
             if factor is not None:
                 phase = "set_and_verify_scale"
                 actual = self._set_dim_style_scale(destination, factor)
                 info.update(linear_scale_factor=actual, linear_scale_factor_source="dimension_readback")
-                message += f" DIMLFAC={actual:g}"
+                if source == "style":
+                    message += f" DIMLFAC={actual:g}"
+            if source == "document":
+                phase = "verify_document_overrides"
+                if factor is not None:
+                    expected["DIMLFAC"] = factor
+                with self._dim_style_probe(new_name) as probe:
+                    values = {"DIMTXT": float(probe.TextHeight), "DIMASZ": float(probe.ArrowheadSize),
+                              "DIMLFAC": float(probe.LinearScaleFactor)}
+                for key, value in values.items():
+                    if not math.isclose(value, expected[key], rel_tol=1e-9, abs_tol=1e-9):
+                        raise RuntimeError(f"{key} readback mismatch on {new_name}.")
+                info.update(text_height=values["DIMTXT"], arrow_size=values["DIMASZ"],
+                            linear_scale_factor=values["DIMLFAC"], linear_scale_factor_source="dimension_readback")
+                message += " " + " ".join(f"{key}={value:g}" for key, value in values.items())
             return {"success": True, "message": message, "style": info}
         except Exception as exc:
             message = f"复制标注样式失败({phase}): {exc}"
@@ -6884,6 +7005,14 @@ class CADController:
                     dimension_properties = self._scan_dimension_properties(ent)
                     info.update(dimension_properties)
                     info["properties"] = dict(dimension_properties)
+                    recent = getattr(self, "_aligned_dimensions", None)
+                    if obj_name == "AcDbAlignedDimension" and recent and same_document(document, recent.document):
+                        if refs := recent.features.get(handle.upper()):
+                            info["feature_refs"] = [dict(ref) for ref in refs]
+                        if "dimension_line_point" not in info:
+                            anchor = recent.line_point(handle, dimension_properties)
+                            if anchor is not None:
+                                info["planned_dimension_line_point"] = anchor
                 if include_bounding_boxes:
                     bbox = self._scan_bbox(ent, obj_name)
                     if bbox is not None:

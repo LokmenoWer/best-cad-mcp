@@ -378,6 +378,18 @@ def test_preflight_failure_keeps_only_safe_evidence(db):
     assert "PRIVATE_" not in json.dumps(result)
 
 
+def test_diagnostic_fields_cannot_persist_arbitrary_error_content(db):
+    run = PlanRun.start(db, plan(), "diagnostics")
+    run.finish({"ok": False, "data": {
+        "phase": "PRIVATE_PHASE", "com_error": {"category": "PRIVATE_CATEGORY", "hresult": "PRIVATE_CODE",
+                                               "message": "PRIVATE_MESSAGE"},
+        "com_retry": {"attempt_count": "PRIVATE_COUNT", "attempts": ["PRIVATE_ATTEMPT"]},
+    }})
+    result = get_cad_plan_run(database=db, request_id="diagnostics")["data"]
+    assert "PRIVATE_" not in json.dumps(result)
+    assert not result["run"]["evidence"]["undo_requested"]
+
+
 def test_non_json_requests_are_never_reserved(db):
     with pytest.raises(RunConflict) as conflict:
         PlanRun.start(db, plan(), "unused", options={"x": float("nan")})

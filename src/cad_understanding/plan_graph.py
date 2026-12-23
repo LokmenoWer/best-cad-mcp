@@ -103,6 +103,14 @@ def deleted_handle_errors(plan: dict) -> list[dict]:
         for key in args:
             if key in HANDLE_LIST_ARGS or key in ("handle", "table_handle"):
                 check(f"steps[{index}].args.{key}", args[key])
+            if key == "feature_refs" and args[key]:
+                refs = args[key]
+                if isinstance(refs, str):
+                    refs = variables[refs.strip()[1:]]
+                for ref in refs:
+                    if isinstance(ref, str):
+                        ref = variables[ref.strip()[1:]]
+                    check(f"steps[{index}].args.feature_refs", ref["handle"])
         target = _IN_PLACE_TARGET.get(step["op"])
         name = str(step.get("save_as") or "").strip()
         if target and name:
@@ -118,4 +126,6 @@ def deleted_handle_errors(plan: dict) -> list[dict]:
             check(f"{key}[{j}].target", item.get("target"))
     for name, ref in plan.get("bindings", {}).items():
         check(f"bindings.{name}", ref)
+    for index, box in enumerate(plan.get("annotation_boxes", [])):
+        check(f"annotation_boxes[{index}].handles", box.get("handles"))
     return errors

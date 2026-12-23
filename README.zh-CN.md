@@ -176,6 +176,28 @@ CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 - **使用 `full` 配置从旧版升级时**，注意 `delete_selection_set` 会移除选择集并保留图元，`clear_selection_set` 会清空选集。要删除集内图元需显式调用 `erase_selection_entities`。只读搜文字时传 `find_text(pattern="REF", highlight_color=0)`。
 - **保护项目数据**。图纸索引、私有批注和执行记录放在 `<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/` 下。哪些内容会发给外部模型取决于客户端设置。同一工作区可以共享图纸缓存。如果客户端没有提供会话和线程编号，各聊天还会共用默认执行记录。需要分开记录时，分别设置 `CAD_MCP_CONVERSATION_ID` 和 `CAD_MCP_THREAD_ID`。中断重连时沿用原值。
 
+### 复核开放轮廓和跨图元标注
+
+`propose_repair_plan(issue_ids=[])` 仍会检查全部问题。开放多段线默认进入 `manual_review`，计入 `review_count`，不扣分。确认设计意图后，在 `boundary_handles` 传入要闭合的句柄。只有至少三个顶点、同标高、无自交且面积非零的直边轮廓会生成闭合步骤。执行前会重新读取顶点、图层和开放状态，执行后检查 `Closed`。
+
+例如，键槽的直边长 94 mm，圆头半径 6 mm。要从左端面量到圆头最右端，可给 `add_linear_dimension` 的 CADPlan 步骤传入以下参数。两个句柄代表直边和圆弧，也可用先前步骤的 `$变量`。
+
+```python
+dimension_step = {
+    "op": "add_linear_dimension",
+    "args": {
+        "x1": 154, "y1": 302, "x2": 254, "y2": 302, "text_x": 204, "text_y": 330,
+        "feature_refs": [{"handle": "ECB", "snap": "start"}, {"handle": "ED1", "snap": "max"}],
+    },
+}
+```
+
+- 依次指定两个特征。直线支持 `start`、`end`，圆和圆弧支持 `center`，正 Z 法向的曲线还支持沿测量方向的 `min`、`max` 极点。工具核对两条尺寸界线、圆弧范围和缩放后的测量值。引用随同一文档最近 256 个对齐标注暂存，不写入 DWG。重开后可用 `bind_dimension_to_geometry` 的 `feature_refs` 单次复核。
+- 在 CADPlan 顶层或 `validate_geometry` 传入 `annotation_boxes=[{"bbox":[165,285,194,293],"handles":["A1","A2"]}]`。填入框自身的图元句柄。其他直线或可定位的对齐、旋转尺寸线进入框内时，`annotation_overlap` 会报告高严重性问题。只接触框边的引线放行。缺少可靠定位点时返回警告。
+- `extract_drawing_constraints` 和 `check_drawing_constraints` 默认返回全部结果。传 `detail="issues"` 只取违反和待核项，传 `detail="summary"` 只取计数。两者都保留完整缓存。
+- `add_table` 可分别设置 `unmerge_title=true` 和 `cell_alignment=5`，拆分首行并将全表居中。若创建后失败，先检查 `structuredContent.partial_table` 的句柄、阶段和从零计的行列。用 `copy_dimension_style(source="document", new_name="Assembly")` 保存当前文档覆盖值，省略 `source_name`。
+- 中断后查看 `get_cad_plan_run` 的 `run.evidence`。其中 `phase` 标明失败位置，`undo_requested` 只表示已请求撤销。核实原图并重扫后再决定剩余工作，避免重放未确认步骤。
+
 ## 开发与验证
 
 [第三个孔没收到回执，从哪一步继续？](docs/agent-architecture.zh-CN.md) 结合实测和论文，解释特征绑定、计划预演和中断恢复，也对比了直接写脚本能做到什么。[实测报告](docs/validation-v1.10.0.md) 将本地数据库耗时和 AutoCAD 实机操作分开统计。在 AutoCAD 2020 上，[交替扫描这张 525 图元的装配图](docs/validation-v1.10.0.md#standard-scan-in-autocad)，启用页内接口缓存后，中位数从 21.77 秒降到 10.92 秒。

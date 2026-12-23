@@ -118,15 +118,15 @@ TOOL_DESCRIPTIONS = {
         "set is needed. Do not fake dimension chains with lines and text."
     ),
     "add_linear_dimension": (
-        "Preferred associative dimension for linear/aligned distance. Use this "
-        "instead of drawing extension lines and writing measured text manually."
+        "Create a native aligned dimension. Optional feature_refs are two ordered {handle, snap} picks. "
+        "Use start/end for lines or center/min/max for arcs and circles along the measured direction."
     ),
     "add_mleader": (
         "Preferred callout tool for an arrow leader with text. Use this instead of separate arrow lines plus draw_text."
     ),
     "add_table": (
-        "Preferred CAD table tool for schedules, BOMs, part lists, and tabular "
-        "notes. Use this instead of many draw_line/draw_text entities."
+        "Insert a native table for schedules, BOMs or parts. Use unmerge_title to split row zero, "
+        "cell_alignment 1–9 for all cells (5 centers), or both. Inspect partial results before retrying."
     ),
     "create_block": (
         "Create a reusable block definition from existing entity handles. Use "
@@ -295,7 +295,8 @@ _ADDITIONAL_DESCRIPTIONS = {
         "semantic reconciliation."
     ),
     "propose_repair_plan": (
-        "Create a guarded CADPlan from validation or VLM issues. It proposes repairs only and does not modify the DWG."
+        "Propose repairs without modifying the DWG. Empty issue_ids selects all issues. "
+        "Only explicitly confirmed boundary_handles can receive closure steps."
     ),
     "propose_constraint_repair_plan": (
         "Create a guarded CADPlan from violated drawing constraints. It "

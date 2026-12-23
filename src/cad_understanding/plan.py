@@ -11,6 +11,7 @@ from src.operation_result import failure_message as tool_result_failure_message
 from src.operation_result import output_handles as parse_tool_result_handles
 from src.operation_result import source_handles
 
+from .annotation_boxes import valid_box
 from .plan_verification import NewHighSeverity, PlanVerification, capture_preserved, check_condition, fresh_scan
 from .plan_graph import dependency_graph, failure_impact, deleted_handle_errors
 from .result import ToolResult, error_result, ok_result
@@ -50,6 +51,7 @@ def _normalize_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
         "postconditions": list(plan.get("postconditions", [])),
         "preserve": list(plan.get("preserve", [])),
         "bindings": dict(plan.get("bindings", {})),
+        **({"annotation_boxes": plan["annotation_boxes"]} if plan.get("annotation_boxes") else {}),
         "design_snapshot": plan.get("design_snapshot"),
         "risk_level": str(plan.get("risk_level") or "medium"),
         "requires_confirmation": bool(plan.get("requires_confirmation", True)),
@@ -146,6 +148,7 @@ _PLAN_FIELDS = frozenset(
         "requires_confirmation",
         "allow_dangerous",
         "bindings",
+        "annotation_boxes",
         "preconditions",
         "postconditions",
         "preserve",
@@ -191,6 +194,7 @@ def _shape_errors(plan: Any) -> List[Dict[str, str]]:
         ("postconditions", list),
         ("preserve", list),
         ("bindings", dict),
+        ("annotation_boxes", list),
         ("requires_confirmation", bool),
         ("allow_dangerous", bool),
     ):
@@ -198,7 +202,7 @@ def _shape_errors(plan: Any) -> List[Dict[str, str]]:
             errors.append({"path": field, "message": f"Expected {kind.__name__}."})
     if errors:
         return errors
-    for key in ("preconditions", "postconditions", "preserve"):
+    for key in ("preconditions", "postconditions", "preserve", "annotation_boxes"):
         for i, item in enumerate(plan.get(key, [])):
             if not isinstance(item, dict):
                 errors.append({"path": f"{key}[{i}]", "message": "Expected an object."})
@@ -272,6 +276,11 @@ def _condition_errors(conditions: list[dict], prefix: str, state: dict) -> list[
             message = "Use only target, type, value and tolerance in a condition."
         elif missing:
             message = f"Unknown condition variable: {missing}."
+        elif kind == "open_boundary" and prefix == "preconditions":
+            if (isinstance(target, str) and target.strip() and isinstance(value, str)
+                    and re.fullmatch(r"boundary_[0-9a-f]{16}", value) and "tolerance" not in resolved):
+                continue
+            message = "Use the exact open boundary signature from the repair proposal."
         elif not isinstance(kind, str) or kind not in POSTCONDITIONS:
             message = f"Unsupported postcondition: {kind}."
         elif not (isinstance(target, str) and target.strip()) and not (
@@ -378,6 +387,11 @@ def validate_cad_plan(plan: Dict[str, Any]) -> ToolResult:
                 state[name] = ["F0"] if op in MULTI_OUTPUT_OPS else "F0"
         errors.extend(_condition_errors(step.get("postconditions", []), f"{path}.postconditions", state))
     errors.extend(_condition_errors(normalized["postconditions"], "postconditions", state))
+    for i, box in enumerate(normalized.get("annotation_boxes", [])):
+        resolved, missing = _resolve_value(box, state)
+        if missing or not valid_box(resolved):
+            errors.append({"path": f"annotation_boxes[{i}]",
+                           "message": "Expected bbox [xmin,ymin,xmax,ymax] and optional known owner handles."})
     for name, ref in normalized["bindings"].items():
         handle, missing = _resolve_value(ref, state)
         if not isinstance(name, str) or not name or missing or not isinstance(handle, str) or not handle.strip():
@@ -417,6 +431,9 @@ def _expected_entity_type(op: str) -> Optional[str]:
 
 def _handles_from_args(args: Dict[str, Any]) -> List[str]:
     handles = []
+    for ref in args.get("feature_refs") or []:
+        if isinstance(ref, dict) and isinstance(ref.get("handle"), str):
+            handles.append(ref["handle"])
     for key in ("handle", "table_handle", "target_handle", "tool_handle"):
         if args.get(key) and not isinstance(args.get(key), dict):
             handles.append(str(args[key]))
@@ -439,8 +456,14 @@ def _uses_existing_handles(plan: dict) -> bool:
 
     if any(existing(value) for value in plan["bindings"].values()):
         return True
+    if any(existing(box.get("handles", [])) for box in plan.get("annotation_boxes", [])):
+        return True
     for step in plan["steps"]:
         for name, value in step.get("args", {}).items():
+            if name == "feature_refs" and value:
+                refs, _ = _resolve_value(value, plan["variables"])
+                if any(existing(ref["handle"]) for ref in refs):
+                    return True
             if (name in HANDLE_LIST_ARGS or name in ("handle", "table_handle")) and existing(value):
                 return True
         if any(existing(c["target"]) for c in step.get("postconditions", [])):
@@ -491,6 +514,7 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
             "postconditions": normalized["postconditions"],
             "preserve": normalized["preserve"],
             "bindings": normalized["bindings"],
+            "annotation_boxes": normalized.get("annotation_boxes", []),
             "design_snapshot": normalized["design_snapshot"],
             "risk_level": normalized.get("risk_level", "medium"),
             "requires_confirmation": True,
@@ -678,6 +702,10 @@ def _invalidate_plan_cache() -> None:
     query_tools.db.mark_scan_stale()
 
 
+def _readback_error(checks: list[dict]) -> dict | None:
+    return next((c["com_error"] for c in checks if not c["ok"] and c.get("com_error")), None)
+
+
 @document_scope(invalidate=_invalidate_plan_cache)
 def execute_cad_plan(
     plan: Dict[str, Any],
@@ -794,6 +822,12 @@ def _execute_validated(
     handles: List[str] = []
     postcondition_results: List[Dict[str, Any]] = []
     verification = PlanVerification()
+
+    def current_boxes():
+        # A frame made by several steps becomes checkable when all its owners exist.
+        resolved = (_resolve_value(box, state) for box in normalized.get("annotation_boxes", []))
+        return [box for box, missing in resolved if not missing]
+
     snapshot = normalized["design_snapshot"]
     prechecks = []
     phase = "baseline"
@@ -803,7 +837,7 @@ def _execute_validated(
 
             check_design_snapshot(snapshot, fresh=False)
         if validate_after_each_step or validate_after_plan:
-            verification.capture_baseline()
+            verification.capture_baseline(current_boxes())
         elif snapshot:
             fresh_scan()
         if snapshot:
@@ -816,7 +850,8 @@ def _execute_validated(
     except Exception as exc:
         return error_result(
             f"CADPlan stopped before writing. {phase.capitalize()} validation failed: {exc}",
-            data={"plan_id": normalized["plan_id"], "completed_steps": [], "phase": phase, "preconditions": prechecks},
+            data={"plan_id": normalized["plan_id"], "completed_steps": [], "phase": phase, "preconditions": prechecks,
+                  "com_error": _readback_error(prechecks) or classify_com_error(exc)},
             next_tools=["get_document_info", "scan_all_entities", "validate_geometry"],
         )
     transaction_status = _transaction_begin(transactional)
@@ -826,6 +861,8 @@ def _execute_validated(
             data={
                 "plan_id": normalized["plan_id"],
                 "transaction_status": transaction_status,
+                "phase": "begin_transaction",
+                "com_error": classify_com_error(transaction_status.get("message")),
                 "completed_steps": [],
                 "rollback_status": None,
             },
@@ -842,6 +879,7 @@ def _execute_validated(
     rollback_status: Optional[Dict[str, Any]] = None
     try:
         for index, raw_step in enumerate(normalized["steps"]):
+            phase = "prepare_step"
             step = {**raw_step, "step_id": raw_step.get("step_id") or f"step_{index + 1}"}
             com_retry = None
             op = step["op"]
@@ -857,6 +895,7 @@ def _execute_validated(
                 raise ValueError(f"Invalid resolved arguments: {invalid}")
             if run is not None:
                 run.before_step(index, step)
+            phase = "dispatch"
             if index in attached_by:
                 # The corresponding AddHatch already appended and verified the
                 # outer loop. Preserve this step's save_as and native checks.
@@ -877,6 +916,7 @@ def _execute_validated(
                 failed_result = result
                 failed_com_error = classify_com_error(failure_message)
                 raise RuntimeError(f"{op} returned failure: {_compact_failure_message(failure_message)}")
+            phase = "readback"
             output = _save_step_outputs(step, result, state, handles)
             step_postconditions = [
                 _check_postcondition(postcondition, state) for postcondition in (step.get("postconditions", []) or [])
@@ -890,19 +930,28 @@ def _execute_validated(
                 )
             postcondition_results.extend(step_postconditions)
             if any(item["ok"] is False for item in step_postconditions):
+                failed_com_error = _readback_error(step_postconditions)
                 raise RuntimeError(f"Postcondition failed at step {step.get('step_id')}")
             last_step = index + 1 == len(normalized["steps"])
             if last_step:
+                phase = "final_checks"
                 final_checks = [_check_postcondition(c, state) for c in normalized["postconditions"]]
                 bindings, binding_id = _verify_bindings(normalized["bindings"], state, final_checks)
                 protected_checks = [check_condition(c) for c in protected]
                 if any(not c["ok"] for c in final_checks + protected_checks):
+                    failed_com_error = _readback_error(final_checks + protected_checks)
                     raise RuntimeError("Final design or preservation checks failed. Inspect the failed conditions.")
-            if validate_after_each_step or (last_step and validate_after_plan):
-                verification.check(step["step_id"])
-            elif last_step and rescan_after_plan:
-                verification.artifacts["rescan"] = fresh_scan()
+            validate = validate_after_each_step or (last_step and validate_after_plan)
+            if validate or (last_step and rescan_after_plan):
+                phase = "verification_scan"
+                scan = verification.scan()
+                if validate:
+                    phase = "verification"
+                    verification.check(step["step_id"], scan, current_boxes())
+                else:
+                    verification.artifacts["rescan"] = scan
             if run is not None:
+                phase = "step_receipt"
                 run.after_step(index, output)
             results.append(
                 {
@@ -944,6 +993,8 @@ def _execute_validated(
                 "plan_id": normalized["plan_id"],
                 "completed_steps": results,
                 "failed_step": failed_step,
+                "phase": phase,
+                "attempt_count": verification.scan_attempts if phase == "verification_scan" else 1,
                 "impact": failure_impact(dependency_graph(normalized), failed_step["step_id"]) if failed_step else {},
                 "needs_rescan": True,
                 "replay_allowed": False,
@@ -972,6 +1023,8 @@ def _execute_validated(
                 "completed_steps": results,
                 "transaction_status": transaction_status,
                 "end_transaction_status": end_status,
+                "phase": "end_transaction",
+                "com_error": classify_com_error(end_status.get("message")),
                 "needs_rescan": True,
                 "replay_allowed": False,
             },

@@ -55,6 +55,27 @@ def test_ordered_results_match_baseline(tmp_path, case, status, count, expected)
     assert _digest(result) == expected
 
 
+def test_single_low_confidence_candidate_is_not_a_tie():
+    dimension = dict(dimension_type="aligned", measurement=10.0, text_value=None, points={}, associated_handles=[])
+    target = binding._Target("A", "AcDbLine", "line", 9, None, 1, endpoints=([0, 0], [9, 0]))
+    result = binding._bind_one(dimension, {}, {"A": target}, 0.001)
+    assert result["confidence"] == 0.585 and result["status"] == "ambiguous"
+    assert result["evidence"]["candidate_count"] == 1 and "Low confidence" in result["warnings"][0]
+
+
+@pytest.mark.parametrize("scores,error,reason", [
+    ([0.6079, 0.5044], 0, "Low confidence"),
+    ([0.7502, 0.7502], 0, "Multiple plausible"),
+    ([0.75], 1, "extension points do not match"),
+])
+def test_distinguish_binding_failures(monkeypatch, scores, error, reason):
+    evidence = {"associated_handle": False, "extension_point_evidence": {"endpoint_distance_sum": error}}
+    candidates = [{"score": score, "evidence": evidence} for score in scores]
+    monkeypatch.setattr(binding, "_rank_candidates", lambda *args: (candidates, len(scores)))
+    result = binding._bind_one({}, {}, {}, 0.001)
+    assert result["status"] == "ambiguous" and reason in result["warnings"][0]
+
+
 def mixed_rows():
     return [
         {"handle": "C2", "type": "AcDbCircle", "geometry": {"center": [0, 0], "radius": 4}},

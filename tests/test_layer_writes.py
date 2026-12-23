@@ -154,3 +154,64 @@ def test_already_applied_changes_need_no_write(drawing):
         assert ctrl.rename_layer("B", "B")["success"]
         assert ctrl.set_current_text_style("standard")["success"]
     assert not layer.puts and not doc.puts
+
+
+@pytest.mark.parametrize("error", [
+    RuntimeError("call was rejected -2147418111"), RuntimeError("access denied -2147024891"),
+    AttributeError("Layers.Item"),
+])
+def test_layer_lookup_failure_never_creates(drawing, monkeypatch, error):
+    ctrl, doc, _ = drawing
+    monkeypatch.setattr("src.cad_controller.time.sleep", lambda _: None)
+    doc.Layers = Mock(Count=1)
+
+    def lookup(key):
+        if key == 0:
+            return Native(Name="0")
+        raise error
+
+    doc.Layers.Item.side_effect = lookup
+    assert not ctrl.create_layer("DIM")["success"]
+    doc.Layers.Add.assert_not_called()
+
+
+@pytest.mark.parametrize("names", [["0"], ["0", "Dim"], ["0", None], ["0", "0"], []])
+def test_create_only_when_layer_absence_is_confirmed(drawing, names):
+    ctrl, doc, _ = drawing
+    layers = doc.Layers = Mock(Count=len(names))
+    layers.Item.side_effect = [KeyError("DIM"), *(Native(Name=name) for name in names)]
+    layers.Add.return_value = Native(Name="DIM", Color=7, Linetype="Continuous")
+    result = ctrl.create_layer("DIM")
+    assert result["success"] is (names in (["0"], ["0", "Dim"]))
+    assert layers.Add.call_count == (1 if names == ["0"] else 0)
+
+
+def test_ambiguous_layer_creation_invalidates_cache_without_repeating_add(drawing):
+    ctrl, doc, _ = drawing
+    layers = doc.Layers = Mock(Count=1)
+    layers.Item.side_effect = [KeyError("DIM"), Native(Name="0")]
+    layers.Add.side_effect = RuntimeError("call was rejected -2147418111")
+    invalidate = Mock()
+    with document_scope(invalidate):
+        assert not ctrl.create_layer("DIM")["success"]
+    invalidate.assert_called_once()
+    layers.Add.assert_called_once_with("DIM")
+
+
+def test_layer_lookup_retry_and_activation_readback_do_not_repeat_writes(drawing, monkeypatch):
+    ctrl, doc, layer = drawing
+    monkeypatch.setattr("src.cad_controller.time.sleep", lambda _: None)
+    doc.values["ActiveLayer"] = Native(Name="0")
+    busy = RuntimeError("call was rejected -2147418111")
+    doc.Layers.Item = Mock(side_effect=[busy, layer])
+    get = Native.__getattr__
+
+    def read(obj, key):
+        if obj is doc and key == "ActiveLayer" and doc.puts and "busy" not in doc.values:
+            doc.values["busy"] = True
+            raise busy
+        return get(obj, key)
+
+    monkeypatch.setattr(Native, "__getattr__", read)
+    assert ctrl.set_current_layer("B")["success"]
+    assert doc.Layers.Item.call_count == 2 and doc.puts == ["ActiveLayer"]

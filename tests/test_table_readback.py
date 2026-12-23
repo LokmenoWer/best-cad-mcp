@@ -105,6 +105,55 @@ def test_rejects_other_objects_or_unreadable_shape_before_edits(cad, field, inva
     assert not cad.table.writes and not cad.ctrl._undo_group.wrote
 
 
+@pytest.fixture
+def bom(cad, monkeypatch):
+    monkeypatch.setattr("src.cad_controller.to_variant_point", lambda *args: args)
+    table = cad.table = Table(13, 6)
+    cad.doc.ModelSpace.AddTable = Mock(return_value=table)
+    cad.doc.HandleToObject.return_value = table
+    table.UnmergeCells = Mock()
+    table.IsMergedCell = Mock(return_value=(False, 0, 0, 0, 0))
+    table.SetCellAlignment = Mock()
+    table.GetCellAlignment = Mock(return_value=5)
+    return cad
+
+
+@pytest.mark.parametrize("unmerge,alignment", [(True, 5), (False, 5), (True, None)])
+def test_bill_of_materials_title_and_alignment_are_independent(bom, unmerge, alignment):
+    result = text_tools.add_table(1, 2, 13, 6, unmerge_title=unmerge, cell_alignment=alignment)
+    assert result.ok and result.fields["handle"] == "B0"
+    if unmerge:
+        bom.table.UnmergeCells.assert_called_once_with(0, 0, 0, 5)
+        assert result.fields["unmerge_title"]
+    else:
+        bom.table.UnmergeCells.assert_not_called()
+    assert bom.table.IsMergedCell.call_count == (6 if unmerge else 0)
+    assert bom.table.SetCellAlignment.call_count == bom.table.GetCellAlignment.call_count == (78 if alignment else 0)
+    assert result.fields.get("cell_alignment") == alignment
+
+
+@pytest.mark.parametrize("failure,row,col", [
+    ("unmerge_title", 0, 0), ("verify_title", 0, 1), ("set_alignment", 1, 2), ("verify_alignment", 1, 2),
+])
+def test_bom_partial_failure_includes_location_and_never_reinserts(bom, failure, row, col):
+    table = bom.table
+    if failure == "unmerge_title":
+        table.UnmergeCells.side_effect = RuntimeError("call was rejected")
+    elif failure == "verify_title":
+        table.IsMergedCell.side_effect = [False, True]
+    elif failure == "set_alignment":
+        table.SetCellAlignment.side_effect = [None] * 8 + [RuntimeError("call was rejected")]
+    else:
+        table.GetCellAlignment.side_effect = [5] * 8 + [1]
+    result = text_tools.add_table(1, 2, 13, 6, unmerge_title=True, cell_alignment=5)
+    assert not result.ok and "B0" in result and f"[{row},{col}]" in result
+    assert result.fields == dict(handle="B0", phase=failure, row=row, column=col, replay_allowed=False)
+    bom.doc.ModelSpace.AddTable.assert_called_once()
+    assert table.UnmergeCells.call_count == 1
+    if failure == "set_alignment":
+        assert table.SetCellAlignment.call_count == 9
+
+
 def test_table_collision_check_excludes_itself_case_insensitively(cad):
     result = cad.ctrl.get_table_layout("b0")
     assert result["success"] and result["collision_check_complete"]

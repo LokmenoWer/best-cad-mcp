@@ -887,6 +887,44 @@ def test_edit_rejects_unverified_origins_and_plane_even_when_measurement_matches
     drawing.ctrl._record_write.assert_called_once()
 
 
+def test_plan_dimension_feature_span_survives_a_fresh_scan(drawing, monkeypatch, tmp_path):
+    from src.cad_database import CADDatabase
+    from src.cad_tools import query_tools
+    from src.cad_understanding import constraints, dimension_binding, plan
+
+    monkeypatch.setattr(cad_controller.win32com.client, "Dispatch", lambda ent: ent)
+    drawing.doc.ModelSpace.ObjectID = 1
+    drawing.add("AcDbLine", OwnerID=1, Layer="OUT", Length=94, StartPoint=(154, 296, 0), EndPoint=(248, 296, 0))
+    arc = drawing.add("AcDbArc", OwnerID=1, Layer="OUT", Center=(248, 302, 0), Radius=6,
+                      StartAngle=1.5 * pi, EndAngle=pi / 2, Normal=(0, 0, 1))
+    refs = [{"handle": "A", "snap": "start"}, {"handle": "B", "snap": "max"}]
+    args = dict(x1=154, y1=302, x2=254, y2=302, text_x=200, text_y=320, feature_refs=refs)
+    step = {"op": "add_linear_dimension", "args": args}
+    batch = {"steps": [step]}
+    assert plan.dry_run_cad_plan(batch)["handles"] == ["A", "B"]
+    assert not plan.validate_cad_plan({"steps": [{"op": "delete_entity", "args": {"handle": "B"}}, step]})["ok"]
+    assert not dims.add_linear_dimension(**{**args, "x2": 248}).ok and len(drawing.objects) == 2
+    result = plan.execute_cad_plan(batch, allow_modify=True, transactional=False, validate_after_plan=False)
+    assert result["ok"], result
+    dim = drawing.objects[-1]
+    dim.Layer, dim.TextOverride = "DIM", "%%c100"
+    db = CADDatabase(str(tmp_path / "features.db"))
+
+    def rescan():
+        entities = drawing.ctrl.scan_model_space(detail_level="standard")["entities"]
+        assert entities[-1]["planned_dimension_line_point"] == (200, 320, 0)
+        assert entities[-1]["feature_refs"] == refs
+        db.upsert_entities_batch([query_tools._scan_entity_record(e) for e in entities])
+        return constraints.extract_dimension_constraints(db)["data"]["constraints"][0]
+
+    item = rescan()
+    assert item["target_handles"] == ["A", "B", "C"] and item["constraint_type"] == "distance"
+    assert item["status"] == "satisfied" and item["actual"] == item["value"] == 100
+    assert dimension_binding.bind_dimension_to_geometry("C", db)["handles"] == ["A", "B", "C"]
+    arc.StartAngle, arc.EndAngle = arc.EndAngle, arc.StartAngle
+    assert rescan()["status"] == "unknown"
+
+
 def test_plan_dimension_conditions_validate_and_read_live_properties(drawing, monkeypatch):
     from src.cad_tools import query_tools
     from src.cad_understanding.plan import dry_run_cad_plan

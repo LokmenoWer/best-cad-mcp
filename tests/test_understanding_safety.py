@@ -170,14 +170,14 @@ def test_old_cached_report_cannot_authorize_an_unverified_deletion(db, monkeypat
 def test_changed_scan_while_checking_targets_aborts_plan(db, monkeypatch):
     _publish(db, _circle("A"), _circle("B"))
     assert _issues(db, "duplicate_entities")
-    read = validators._deletion_evidence
+    read = validators._repair_evidence
 
     def replace(database, issues):
         old = read(database, issues)
         _publish(database, _circle("A"), _circle("B", radius=50))
         return old
 
-    monkeypatch.setattr(validators, "_deletion_evidence", replace)
+    monkeypatch.setattr(validators, "_repair_evidence", replace)
     result = validators.propose_repair_plan([], db)
     assert not result["ok"] and "plan" not in result["data"]
 

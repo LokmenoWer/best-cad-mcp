@@ -90,6 +90,15 @@ def valid_dimension_text(value: Any) -> bool:
     return isinstance(value, str) and len(value) <= 256 and "\x00" not in value
 
 
+def valid_feature_refs(refs) -> bool:
+    return isinstance(refs, list) and len(refs) == 2 and all(
+        isinstance(ref, dict) and ref.keys() == {"handle", "snap"}
+        and isinstance(ref["handle"], str) and ref["handle"].isalnum()
+        and ref["snap"] in ("start", "end", "min", "max", "center")
+        for ref in refs
+    )
+
+
 def valid_point(value: Any) -> bool:
     return isinstance(value, (tuple, list)) and len(value) in (2, 3) and all(map(finite_number, value))
 
@@ -189,6 +198,12 @@ def _geometry_errors(op: str, args: dict):
             yield name, "Cannot be negative."
         if op == "insert_block" and name in ("x_scale", "y_scale", "z_scale") and value == 0:
             yield name, "A block scale factor cannot be zero."
+    if op == "add_linear_dimension" and args.get("feature_refs") is not None:
+        if not valid_feature_refs(args["feature_refs"]):
+            yield "feature_refs", "Provide exactly two handle/snap pairs (start, end, center, min or max)."
+        if ((args["x1"], args["y1"]) == (args["x2"], args["y2"])
+                or args.get("z1", 0) != args.get("z2", 0)):
+            yield "feature_refs", "Feature spans require distinct coplanar XY points."
     if op == "set_dimension_text_override" and not valid_dimension_text(args["text"]):
         yield "text", "TextOverride accepts up to 256 characters without embedded NULs."
     if op == "draw_line" and all(args.get(f"start_{axis}", 0) == args.get(f"end_{axis}", 0) for axis in "xyz"):
@@ -210,6 +225,8 @@ def _geometry_errors(op: str, args: dict):
             yield "major_x", "The major axis cannot be zero."
     if op == "draw_polygon" and args["sides"] < 3:
         yield "sides", "A polygon needs at least three sides."
+    if op == "add_table" and args.get("cell_alignment") is not None and not 1 <= args["cell_alignment"] <= 9:
+        yield "cell_alignment", "Expected AcCellAlignment from 1 to 9."
     if op == "draw_polyline" and (len(args["points"]) < 4 or len(args["points"]) % 2):
         yield "points", "Expected at least two XY pairs."
     if op == "draw_spline" and (len(args["fit_points"]) < 6 or len(args["fit_points"]) % 3):

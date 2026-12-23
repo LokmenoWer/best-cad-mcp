@@ -419,6 +419,12 @@ def store_validation_report(
     return True
 
 
+def validation_counts(issues: list[dict]) -> dict[str, int]:
+    errors = sum(issue.get("severity") in ("high", "critical") for issue in issues)
+    reviews = sum(bool((issue.get("evidence") or {}).get("review_only")) for issue in issues)
+    return {"error_count": errors, "review_count": reviews, "warning_count": len(issues) - errors - reviews}
+
+
 def latest_validation_report(database: Optional[CADDatabase] = None) -> Optional[Dict[str, Any]]:
     ensure_understanding_schema(database)
     db = get_db(database)
@@ -440,5 +446,6 @@ def latest_validation_report(database: Optional[CADDatabase] = None) -> Optional
     item = clean_row(dict(row))
     item["passed"] = bool(item.get("passed"))
     item["issues"] = decode_json(item.get("issues"), [])
+    item.update(validation_counts(item["issues"]))
     item["recommended_next_tools"] = decode_json(item.get("recommended_next_tools"), [])
     return item

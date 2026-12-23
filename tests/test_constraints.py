@@ -1,5 +1,5 @@
 from src.cad_database import CADDatabase
-from src.cad_understanding.constraints import extract_drawing_constraints, get_constraints
+from src.cad_understanding.constraints import check_constraint_satisfaction, extract_drawing_constraints, get_constraints
 from src.cad_understanding.dimension_binding import bind_dimension_to_geometry
 
 
@@ -49,6 +49,23 @@ def test_extract_constraints_for_basic_geometry(tmp_path):
     assert all(item["status"] in {"satisfied", "unknown"} for item in constraints)
 
 
+def test_compact_constraint_results_preserve_full_cached_set(tmp_path):
+    db = make_db(tmp_path)
+    db.upsert_entity("C", "Circle", "AcDbCircle", geometry={"center": [0, 0, 0], "radius": 5})
+    db.upsert_entity("D", "Dimension", "AcDbRadialDimension",
+                     geometry={"measurement": 5, "associated_handles": ["C"], "text_override": "R7"})
+    db.upsert_entity("E", "Dimension", "AcDbAlignedDimension", geometry={"measurement": 12})
+    for operation in (extract_drawing_constraints, check_constraint_satisfaction):
+        summary = operation(database=db, detail="summary")
+        issues = operation(database=db, detail="issues")
+        full = get_constraints(database=db)["data"]["constraints"]
+        assert not summary["data"]["constraints"] and not summary["handles"] and not summary["warnings"]
+        assert summary["data"]["status_counts"] == issues["data"]["status_counts"]
+        assert summary["data"]["total_count"] == len(full) > 2
+        assert {item["status"] for item in issues["data"]["constraints"]} == {"unknown", "violated"}
+        assert len(issues["data"]["constraints"]) == 2
+
+
 def test_radial_dimension_binds_to_circle(tmp_path):
     db = make_db(tmp_path)
     db.upsert_entity(
@@ -96,6 +113,26 @@ def test_diameter_dimension_binds_to_circle(tmp_path):
 
     assert binding["status"] == "bound"
     assert binding["best_target"]["actual"] == 10
+
+
+def test_unassociated_slot_does_not_bind_to_the_parallel_edges(tmp_path):
+    db = make_db(tmp_path)
+    for handle, y in [("ECB", 296), ("ECE", 308)]:
+        db.upsert_entity(handle, "Line", "AcDbLine", geometry={"start": [154, y], "end": [248, y]})
+    db.upsert_entity("ED1", "Arc", "AcDbArc", geometry={
+        "center": [248, 302], "radius": 6, "start_angle": 270, "end_angle": 90, "angle_unit": "degree",
+        "normal": [0, 0, 1],
+    })
+    db.upsert_entity("107B", "AlignedDimension", "AcDbAlignedDimension", geometry={
+        "measurement": 100, "linear_scale_factor": 1, "text_override": "100 H14",
+        "extension_line_1_point": [154, 302], "extension_line_2_point": [254, 302],
+    })
+    refs = [{"handle": "ECB", "snap": "start"}, {"handle": "ED1", "snap": "max"}]
+    result = bind_dimension_to_geometry("107B", db, feature_refs=refs)["data"]["binding"]
+    assert result["status"] == "bound" and result["best_target"]["actual"] == 100
+    assert bind_dimension_to_geometry("107B", db)["data"]["binding"]["status"] == "ambiguous"
+    refs[0]["handle"] = "missing"
+    assert bind_dimension_to_geometry("107B", db, feature_refs=refs)["data"]["binding"]["status"] == "unbound"
 
 
 def test_linear_dimension_binds_to_line(tmp_path):

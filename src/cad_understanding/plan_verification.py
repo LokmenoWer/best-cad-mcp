@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+from src.com_errors import classify_com_error
+from src.document_scope import check_document
 from src.operation_result import failure_message
 from .plan_contract import POINT_CONDITIONS, finite_number, valid_circle, valid_dimension_text, valid_point
 
@@ -64,6 +66,18 @@ def check_condition(condition: dict) -> dict:
     target = condition["target"]
     handles = target if isinstance(target, list) else [target]
     try:
+        if kind == "open_boundary":
+            from .validators import open_boundary_signature
+
+            scan = query_tools.ctrl.scan_model_space(max_entities=1, handles=handles, detail_level="standard",
+                                                      include_bounding_boxes=False)
+            records = scan.get("entities", [])
+            if scan.get("success") is False or len(records) != 1 or "error" in records[0]:
+                raise ValueError(scan.get("message") or "Could not read the boundary.")
+            actual = open_boundary_signature(query_tools._scan_entity_record(records[0]))
+            passed = actual is not None and actual == condition["value"]
+            return {"ok": passed, "postcondition": condition, "actual": actual,
+                    "reason": "Boundary matched." if passed else "Open boundary changed. Review before closing."}
         values = [query_tools.ctrl.read_condition_value(handle, kind) for handle in handles]
         for value in values:
             if isinstance(value, dict) and not (kind == "circle" and valid_circle(value)):
@@ -80,7 +94,8 @@ def check_condition(condition: dict) -> dict:
             "reason": "native readback matched" if passed else "native readback mismatch",
         }
     except Exception as exc:
-        return {"ok": False, "postcondition": condition, "reason": f"Native readback failed: {exc}"}
+        return {"ok": False, "postcondition": condition, "reason": f"Native readback failed: {exc}",
+                "com_error": classify_com_error(exc)}
 
 
 def fresh_scan() -> str:
@@ -99,22 +114,28 @@ def fresh_scan() -> str:
     return result
 
 
-def _snapshot() -> tuple[str, dict, set[str]]:
+def _scan_receipt(scan: str) -> dict:
+    from src.cad_tools import query_tools
+    receipt = getattr(scan, "fields", {}).get("scan")
+    if not receipt or not receipt.get("complete") or query_tools.db.get_scan_state() != receipt:
+        raise RuntimeError("The drawing changed before verification. Restart with a fresh scan.")
+    return receipt
+
+
+def _snapshot(scan: str, annotation_boxes: list[dict]) -> tuple[dict, set[str]]:
     from src.cad_tools import query_tools
     from .constraints import extract_dimension_constraints
     from .validators import validate_geometry
 
-    scan = fresh_scan()
     database = query_tools.db
-    receipt = getattr(scan, "fields", {}).get("scan")
-    if not receipt or not receipt.get("complete") or database.get_scan_state() != receipt:
-        raise RuntimeError("The drawing changed before verification. Restart with a fresh scan.")
+    receipt = _scan_receipt(scan)
     # Refresh dimension bindings from current native geometry, without rebuilding
     # every possible geometric pair or deleting historical snapshots and traces.
     constraints = extract_dimension_constraints(database)
     if not constraints["ok"]:
         raise RuntimeError(constraints["message"])
-    result = validate_geometry(database=database, active_document=query_tools.ctrl.get_document_info())
+    result = validate_geometry(database=database, active_document=query_tools.ctrl.get_document_info(),
+                               annotation_boxes=annotation_boxes)
     if not result["ok"]:
         raise RuntimeError(result["message"])
     if database.get_scan_state() != receipt:
@@ -123,7 +144,7 @@ def _snapshot() -> tuple[str, dict, set[str]]:
     high = {issue["issue_id"] for issue in report["issues"] if issue["severity"] in {"high", "critical"}}
     if not report["passed"] and not high:
         raise RuntimeError("Validation did not pass and provided no comparable issue IDs.")
-    return scan, result, high
+    return result, high
 
 
 @dataclass
@@ -131,12 +152,30 @@ class PlanVerification:
     baseline: set[str] = field(default_factory=set)
     checks: list[dict] = field(default_factory=list)
     artifacts: dict = field(default_factory=dict)
+    scan_attempts: int = 0
 
-    def capture_baseline(self) -> None:
-        _, _, self.baseline = _snapshot()
+    def capture_baseline(self, annotation_boxes: list[dict]) -> None:
+        _, self.baseline = _snapshot(fresh_scan(), annotation_boxes)
 
-    def check(self, step_id: str) -> None:
-        scan, result, high = _snapshot()
+    def scan(self) -> str:
+        """Only the read-only scan can be repeated. Never reenter the step."""
+        from src.cad_tools import query_tools
+
+        ctrl = query_tools.ctrl
+        self.scan_attempts = 1
+        try:
+            scan = fresh_scan()
+        except Exception as exc:
+            if not classify_com_error(exc)["retryable"] or not ctrl._wait_quiescent(timeout=2.0):
+                raise
+            check_document(ctrl._active_document())
+            self.scan_attempts = 2
+            scan = fresh_scan()
+        _scan_receipt(scan)
+        return scan
+
+    def check(self, step_id: str, scan: str, annotation_boxes: list[dict]) -> None:
+        result, high = _snapshot(scan, annotation_boxes)
         self.artifacts.update(rescan=scan, validation=result)
         new_high = sorted(high - self.baseline)
         self.checks.append({"step_id": step_id, "high_count": len(high), "new_high_ids": new_high})

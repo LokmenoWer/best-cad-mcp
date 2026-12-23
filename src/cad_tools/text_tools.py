@@ -5,7 +5,7 @@ import secrets
 from typing import Optional, List, Tuple, Any
 import win32com.client
 import pythoncom
-from src.operation_result import controller_message as _controller_message
+from src.operation_result import OperationText, controller_message as _controller_message
 from src.cad_controller import get_controller, _original_entity_color, _release_selection_set
 from src.cad_database import get_database
 from src.document_scope import check_document as _check_document, document_scope as _document_scope
@@ -218,6 +218,7 @@ def _table_receipt(message: str, handle: str, result: dict, auto_row_height: Opt
         "actual_row_heights", "actual_column_widths", "row_height_matches", "column_width_matches",
         "cell_text_matches", "bbox", "width", "height", "collision_count", "collisions",
         "layout_complete", "collision_check_complete", "actual_text_heights", "skipped_text_heights",
+        "unmerge_title", "cell_alignment",
     ) if key in result}
     warnings = list(result.get("layout_warnings") or [])
     if auto_row_height is not None:
@@ -227,10 +228,20 @@ def _table_receipt(message: str, handle: str, result: dict, auto_row_height: Opt
     return format_success(message, handle=handle, **info)
 
 
+def _partial_table(handle, phase, message, row=None, column=None):
+    position = f" [{row},{column}]" if row is not None else ""
+    return OperationText(
+        f"ERROR: Table {handle} was created. {phase}{position} failed: {message} "
+        "Inspect this handle before retrying to avoid a duplicate.",
+        ok=False, handle=handle, phase=phase, row=row, column=column, replay_allowed=False,
+    )
+
+
 @_document_scope()
 def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
               row_height: float = 1.0, column_width: float = 5.0,
-              insert_z: float = 0.0, layer: Optional[str] = None) -> str:
+              insert_z: float = 0.0, layer: Optional[str] = None,
+              unmerge_title: bool = False, cell_alignment: Optional[int] = None) -> str:
     """在图纸中插入表格。
 
     Args:
@@ -249,11 +260,21 @@ def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
         return format_error("Table coordinates and sizes must be finite.")
     if row_height <= 0 or column_width <= 0:
         return format_error("Table row height and column width must be positive.")
+    if type(unmerge_title) is not bool or (cell_alignment is not None and (
+        type(cell_alignment) is not int or not 1 <= cell_alignment <= 9
+    )):
+        return format_error("Use a boolean unmerge_title and AcCellAlignment from 1 to 9.")
     if error := _prepare_drawing_layer(ctrl, layer):
         return error
-    table = ctrl.add_table((insert_x, insert_y, insert_z), rows, columns,
-                           row_height, column_width)
+    options = {}
+    if unmerge_title:
+        options["unmerge_title"] = True
+    if cell_alignment is not None:
+        options["cell_alignment"] = cell_alignment
     try:
+        table = ctrl.add_table((insert_x, insert_y, insert_z), rows, columns, row_height, column_width, **options)
+        if isinstance(table, dict) and table.get("success") is False and table.get("handle"):
+            return _partial_table(table["handle"], table["phase"], table["message"], table["row"], table["column"])
         handle = created_handle(table)
     except Exception as exc:
         return format_error(f"AddTable: {exc} Inspect the drawing before retrying.")
@@ -264,8 +285,8 @@ def add_table(insert_x: float, insert_y: float, rows: int, columns: int,
         if len(layout["actual_row_heights"]) != rows or len(layout["actual_column_widths"]) != columns:
             raise ValueError(f"Expected a {rows}×{columns} table.")
     except Exception as exc:
-        return format_error(f"表格 {handle} 已创建，但布局核对失败。请先检查该句柄，避免重复插入。{exc}")
-    return _table_receipt(f"已插入 {rows}×{columns} 表格", handle, layout)
+        return _partial_table(handle, "verify_layout", str(exc))
+    return _table_receipt(f"已插入 {rows}×{columns} 表格", handle, {**layout, **options})
 
 
 def edit_table_cell(table_handle: str, row: int, col: int,

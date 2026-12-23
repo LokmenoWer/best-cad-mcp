@@ -178,6 +178,28 @@ In the [save and reopen test](https://github.com/LokmenoWer/best-cad-mcp/blob/ma
 - **Upgrading with the `full` profile?** `delete_selection_set` now removes the set and keeps its entities. `clear_selection_set` empties the set. Only `erase_selection_entities` erases members. Use `find_text(pattern="REF", highlight_color=0)` for a read-only search.
 - **Keep project data private.** The server stores drawing observations, annotations and run receipts under `<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/`. Your client controls what leaves the computer. Clients sharing a workspace can share the drawing cache. If the client supplies no conversation or thread IDs, chats also share the default run history. Set `CAD_MCP_CONVERSATION_ID` and `CAD_MCP_THREAD_ID` to separate histories. Reuse the same values to recover a run.
 
+### Review open profiles and dimensions across features
+
+`propose_repair_plan(issue_ids=[])` still selects every issue. Open polylines go to `manual_review` and contribute to `review_count` without lowering the score. Pass confirmed `boundary_handles` to propose closing simple, straight-edged profiles with at least three distinct vertices, one elevation and nonzero area. Execution rechecks the geometry, layer and open state before writing and verifies `Closed` afterward.
+
+To dimension a 94 mm slot edge plus a 6 mm round end, use these `add_linear_dimension` arguments. Substitute your line and arc handles or earlier CADPlan outputs such as `$edge`.
+
+```python
+dimension_step = {
+    "op": "add_linear_dimension",
+    "args": {
+        "x1": 154, "y1": 302, "x2": 254, "y2": 302, "text_x": 204, "text_y": 330,
+        "feature_refs": [{"handle": "ECB", "snap": "start"}, {"handle": "ED1", "snap": "max"}],
+    },
+}
+```
+
+- Pick `start` or `end` on a line, or `center` on a circle or arc. For curves with a positive Z normal, `min` and `max` pick extrema along the measurement direction. The tool checks both extension lines, the arc sweep and the scaled measurement. References stay in memory for the 256 most recent aligned dimensions in the same document. After reopening, supply `feature_refs` to `bind_dimension_to_geometry` for a single query.
+- Pass `annotation_boxes=[{"bbox":[165,285,194,293],"handles":["A1","A2"]}]` at the top of a CADPlan or to `validate_geometry`. List the frame's own handles. The `annotation_overlap` check reports high severity when another line or a located aligned or rotated dimension line enters the interior. Leaders can meet the edge. Missing line anchors produce a warning.
+- For `extract_drawing_constraints` and `check_drawing_constraints`, use `detail="issues"` for violated and unknown rows or `detail="summary"` for counts. Both retain the full cache. The default returns all rows.
+- For `add_table`, use `unmerge_title=true` to split row zero and `cell_alignment=5` to center every cell. The options are independent. If formatting fails, inspect the handle, phase and zero-based location in `structuredContent.partial_table`. To save current overrides, use `copy_dimension_style(source="document", new_name="Assembly")` and omit `source_name`.
+- After an interruption, check `run.evidence.phase` in `get_cad_plan_run`. An `undo_requested` flag records the request. Verify the drawing and rescan before deciding what work remains. Avoid replaying unconfirmed steps.
+
 ## Develop and verify
 
 The [architecture notes](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/agent-architecture.md) connect the design choices to agent and CAD research. The [measurements](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/validation-v1.10.0.md) cover local database work and native drawing tests separately. In AutoCAD 2020, [scanning this 525-entity drawing](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/validation-v1.10.0.md#standard-scan-in-autocad) took a median 21.77 s with ordinary dispatch and 10.92 s with the page cache.

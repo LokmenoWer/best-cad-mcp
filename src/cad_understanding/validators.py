@@ -13,6 +13,7 @@ from src.cad_database import (
     normalize_drawing_path,
 )
 
+from .annotation_boxes import annotation_crossings, valid_box
 from .common import (
     all_blocks,
     all_entities,
@@ -28,6 +29,7 @@ from .common import (
     is_closed_polyline,
     latest_validation_report,
     store_validation_report,
+    validation_counts,
     now_iso,
     stable_id,
 )
@@ -128,11 +130,41 @@ def _entity_signature(entity: Dict[str, Any]) -> tuple | None:
     return kind, layer.casefold(), style, shape
 
 
-def _deletion_evidence(database: CADDatabase, issues: list[dict]) -> dict[str, dict]:
-    """Recheck both members of cached duplicate reports in one scoped snapshot."""
+def open_boundary_signature(entity: dict) -> str | None:
+    """Require a simple, planar, straight-edged profile before offering a new edge."""
+    from .drawing_graph import _polygon_has_self_intersection
+
+    geom = entity_geometry(entity)
+    if entity_type(entity) not in {"acdbpolyline", "acdb2dpolyline", "polyline", "lwpolyline"}:
+        return None
+    vertices = geom.get("vertices")
+    if geom.get("closed") is not False or not isinstance(vertices, list) or len(vertices) < 3:
+        return None
+    props = decode_json(entity.get("properties"))
+    if not isinstance(props, dict) or props.get("scan_warning"):
+        return None
+    points = [_xyz(vertex) for vertex in vertices]
+    if None in points or len(set(points)) != len(points) or len({p[2] for p in points}) != 1:
+        return None
+    bulges = geom.get("bulges")
+    if bulges is not None and (
+        not isinstance(bulges, list) or len(bulges) != len(points) - 1
+        or not all(_finite(value) and value == 0 for value in bulges)
+    ):
+        return None
+    x, y, _ = points[0]
+    area2 = sum((a[0] - x) * (b[1] - y) - (b[0] - x) * (a[1] - y)
+                for a, b in zip(points, points[1:]))
+    if not _finite(area2) or abs(area2) <= 1e-9 or _polygon_has_self_intersection([p[:2] for p in points], 1e-9):
+        return None
+    return stable_id("boundary", entity_type(entity), entity.get("layer"), [tuple(map(float, p)) for p in points])
+
+
+def _repair_evidence(database: CADDatabase, issues: list[dict]) -> dict[str, dict]:
+    """Recheck cached repair targets in one scoped snapshot."""
     handles = {
         handle for issue in issues
-        if issue.get("issue_type") in {"duplicate_entities", "zero_length_lines"}
+        if issue.get("issue_type") in {"duplicate_entities", "zero_length_lines", "unclosed_polylines"}
         for handle in issue.get("handles", [])
     }
     if not handles:
@@ -140,7 +172,7 @@ def _deletion_evidence(database: CADDatabase, issues: list[dict]) -> dict[str, d
     scope, params = database._entity_scope_clause("e")
     with database._conn() as conn:
         rows = conn.execute(
-            f"""SELECT e.native_handle AS handle, e.type, e.layer, e.color, e.linetype, e.lineweight, e.geometry
+            f"""SELECT e.native_handle AS handle, e.type, e.layer, e.color, e.linetype, e.lineweight, e.geometry, e.properties
                 FROM cad_entities e WHERE {scope}
                 AND e.native_handle IN (SELECT value FROM json_each(?))""",
             (*params, json.dumps(sorted(handles))),
@@ -258,7 +290,12 @@ def _document_scope_error(database: CADDatabase,
 
 def validate_geometry(checks: Optional[List[str]] = None,
                       database: Optional[CADDatabase] = None,
-                      active_document: Optional[Dict[str, Any]] = None) -> ToolResult:
+                      active_document: Optional[Dict[str, Any]] = None, *,
+                      annotation_boxes: Optional[List[dict]] = None) -> ToolResult:
+    if annotation_boxes is not None and (
+        not isinstance(annotation_boxes, list) or not all(map(valid_box, annotation_boxes))
+    ):
+        return error_result("Each annotation box needs bbox [xmin,ymin,xmax,ymax] and optional owner handles.")
     db = get_db(database)
     scope_error = _document_scope_error(db, active_document)
     if scope_error is not None:
@@ -337,6 +374,7 @@ def validate_geometry(checks: Optional[List[str]] = None,
                     [str(entity.get("handle"))],
                     expected="closed profile when used as boundary",
                     actual={"closed": bool(geom.get("closed"))},
+                    evidence={"review_only": True, "boundary_signature": open_boundary_signature(entity)},
                     bbox=bbox_from_row(entity),
                     repair_hint="Close the polyline only if it is intended as a boundary.",
                     suggested_tools=["propose_repair_plan"],
@@ -344,6 +382,15 @@ def validate_geometry(checks: Optional[List[str]] = None,
 
     if _enabled(checks, "overlapping_lines"):
         issues.extend(_overlapping_line_issues(lines))
+
+    if annotation_boxes and _enabled(checks, "annotation_overlap"):
+        for handle, segment, bounds, owners in annotation_crossings(entities, annotation_boxes, warnings):
+            issues.append(_issue(
+                "annotation_overlap", "high", "A line enters a reserved annotation box.",
+                [handle, *owners], expected={"clear_box": bounds}, actual={"crossing_handle": handle},
+                bbox=tuple(bounds), evidence={"segment": segment, "owner_handles": owners},
+                repair_hint="Inspect the dimension line and move the annotation or its line clear of the frame.",
+            ))
 
     if _enabled(checks, "missing_dimensions_candidate"):
         dimensional = [entity for entity in entities if "dimension" in entity_type(entity)]
@@ -437,12 +484,14 @@ def validate_geometry(checks: Optional[List[str]] = None,
                     suggested_tools=["get_all_blocks", "purge_drawing"],
                 ))
 
-    penalty = sum(SeverityWeight.get(issue["severity"], 4) for issue in issues)
+    penalty = sum(SeverityWeight.get(issue["severity"], 4) for issue in issues
+                  if not issue["evidence"].get("review_only"))
     score = max(0.0, 100.0 - penalty)
     report = {
         "passed": not any(issue["severity"] in {"high", "critical"} for issue in issues),
         "score": round(score, 2),
         "issue_count": len(issues),
+        **validation_counts(issues),
         "issues": issues,
         "generated_at": now_iso(),
         "scope": {
@@ -483,8 +532,8 @@ def get_validation_report(database: Optional[CADDatabase] = None) -> ToolResult:
     )
 
 
-def propose_repair_plan(issue_ids: List[str],
-                        database: Optional[CADDatabase] = None) -> ToolResult:
+def propose_repair_plan(issue_ids: List[str], database: Optional[CADDatabase] = None, *,
+                        boundary_handles: Optional[List[str]] = None) -> ToolResult:
     database = get_db(database)
     scan = database.get_scan_state()
     if scan and not scan.get("complete"):
@@ -500,11 +549,17 @@ def propose_repair_plan(issue_ids: List[str],
         if not issue_ids or issue.get("issue_id") in issue_ids
     ]
     steps = []
+    preconditions = []
     affected: List[str] = []
     alternatives: List[Dict[str, Any]] = []
     risk_levels: List[str] = []
     scheduled: set[str] = set()
-    evidence = _deletion_evidence(database, selected)
+    if boundary_handles is not None and (
+        not isinstance(boundary_handles, list) or not all(isinstance(h, str) and h.strip() for h in boundary_handles)
+    ):
+        return error_result("Expected a list of explicit boundary handles.")
+    boundaries = {handle.upper() for handle in boundary_handles or []}
+    evidence = _repair_evidence(database, selected)
     for index, issue in enumerate(selected, start=1):
         handles = list(dict.fromkeys(str(handle) for handle in issue.get("handles", []) if handle))
         affected.extend(handles)
@@ -529,7 +584,16 @@ def propose_repair_plan(issue_ids: List[str],
             })
             continue
         elif issue_type == "unclosed_polylines":
+            signature = (issue.get("evidence") or {}).get("boundary_signature")
+            if (len(handles) != 1 or target.upper() not in boundaries or not signature
+                    or signature != open_boundary_signature(evidence.get(target, {}))):
+                alternatives.append({
+                    **suggestion, "option": "manual_review",
+                    "reason": "Closing requires an explicit boundary handle and an unchanged, simple polygon.",
+                })
+                continue
             op, args, step_risk = "set_entity_properties", {"handle": target, "closed": True}, "medium"
+            preconditions.append({"type": "open_boundary", "target": target, "value": signature})
             postconditions = [{"type": "closed", "target": target, "value": True}]
         elif issue_type == "wrong_or_empty_layer":
             op, args, step_risk = "set_entity_properties", {"handle": target, "layer": "0"}, "low"
@@ -561,10 +625,11 @@ def propose_repair_plan(issue_ids: List[str],
     if any(issue.get("severity") in {"high", "critical"} for issue in selected) and risk == "low":
         risk = "medium"
     plan = {
-        "plan_id": stable_id("plan", "repair", ",".join(issue_ids or []), report.get("generated_at")),
+        "plan_id": stable_id("plan", "repair", ",".join(issue_ids or []), report.get("generated_at"), preconditions),
         "description": "Repair plan proposed from validation issues.",
         "units": "drawing_units",
         "steps": steps,
+        "preconditions": preconditions,
         "constraints": [],
         "risk_level": risk,
         "requires_confirmation": True,

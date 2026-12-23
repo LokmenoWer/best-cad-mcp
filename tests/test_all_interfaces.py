@@ -1792,7 +1792,9 @@ class TestActiveXCallShapes(unittest.TestCase):
         doc = MagicMock()
         layer = ColorIncompatibleLayer()
         true_color = FakeAcCmColor()
-        doc.Layers.Item.side_effect = Exception("not found")
+        doc.Layers.Count = 1
+        doc.Layers.Item.side_effect = [Exception("not found"), MagicMock(Name="0")]
+        layer.Name = "A-WALL"
         doc.Layers.Add.return_value = layer
         controller = self._controller_with_doc(doc)
         controller.acad.GetInterfaceObject.return_value = true_color
@@ -1818,7 +1820,9 @@ class TestActiveXCallShapes(unittest.TestCase):
 
         doc = MagicMock()
         layer = ColorIncompatibleLayer()
-        doc.Layers.Item.side_effect = Exception("not found")
+        doc.Layers.Count = 1
+        doc.Layers.Item.side_effect = [Exception("not found"), MagicMock(Name="0")]
+        layer.Name = "A-WALL"
         doc.Layers.Add.return_value = layer
         controller = self._controller_with_doc(doc)
         controller.acad.GetInterfaceObject.side_effect = Exception("no AcCmColor")
