@@ -6,6 +6,7 @@ include scripts/verify_design_workflow.py scripts/verify_mcp_v2_stdio.py
 include docs/autocad-compatibility.md
 include docs/images/orbit-*.jpg docs/images/orbit-*.png docs/images/orbit-span.svg
 include docs/evidence/v1.10.0/*.json docs/evidence/v1.10.0/*.md
+include docs/evidence/v1.10.1/client-upgrade.json
 include docs/evidence/v1.10.0/*-mapping.png scripts/verify_view_projection.py
 include scripts/audit_autocad_com.py scripts/verify_autocad_capabilities.py scripts/record_autocad_dispatch.py
 include scripts/verify_dimension_edits.py scripts/verify_autocad_interactive.py scripts/summarize_autocad_checks.py

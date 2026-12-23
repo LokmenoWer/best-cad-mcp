@@ -1,0 +1,24 @@
+{
+  "versions": ["1.10.0", "1.10.1"],
+  "profile": "full",
+  "sdk": "2.4.1",
+  "scope": "Compared advertised tool names, top-level input keys and required fields from the v1.10.0 checkout and the 1.10.1 wheel. Optional additions include their defaults.",
+  "tools": 331,
+  "removed_tools": [],
+  "removed_parameters": [],
+  "newly_required_parameters": [],
+  "optional_parameters_added": {
+    "add_linear_dimension": {"feature_refs": null},
+    "add_table": {"cell_alignment": null, "unmerge_title": false},
+    "bind_dimension_to_geometry": {"feature_refs": null},
+    "check_drawing_constraints": {"detail": "full"},
+    "copy_dimension_style": {"source": "style"},
+    "extract_drawing_constraints": {"detail": "full"},
+    "propose_repair_plan": {"boundary_handles": null},
+    "validate_geometry": {"annotation_boxes": null}
+  },
+  "no_longer_required_in_schema": {
+    "copy_dimension_style": ["new_name", "source_name"]
+  },
+  "runtime_validation": "copy_dimension_style requires a nonempty new_name for either source. Supply source_name only for a named style."
+}

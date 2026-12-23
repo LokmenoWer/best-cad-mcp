@@ -29,7 +29,7 @@ def test_upgrade_example_matches_the_registered_signatures_and_full_ir():
     full = {t.name for t in server._registered_tools()} | set(server._DISABLED_TOOL_NAMES)
     core = full - set(server._CORE_HIDDEN_TOOLS)
     lean = core - set(server._LEAN_EXTRA_HIDDEN_TOOLS)
-    assert upgrade["versions"][-1] == server.mcp.version
+    assert upgrade["versions"][-1] == EVIDENCE.name.removeprefix("v")
     assert upgrade["new_profile"] == {"agent": len(server.AGENT_TOOLS)}
     for name, tools in (("full", full), ("core", core), ("lean", lean)):
         group = upgrade["profiles"][name]
@@ -45,12 +45,27 @@ def test_upgrade_example_matches_the_registered_signatures_and_full_ir():
     assert sorted(IR_SECTIONS) == upgrade["full_sections"]
 
 
+def test_patch_upgrade_matches_the_published_baseline_and_running_server():
+    from src import server
+
+    # Keep the original AutoCAD results tied to the build that produced them.
+    patch = json.loads((EVIDENCE.parent / f"v{server.mcp.version}" / "client-upgrade.json").read_bytes())
+    assert patch["versions"] == [report("autocad-capabilities")["version"], server.mcp.version]
+    full = {t.name for t in server._registered_tools()} | set(server._DISABLED_TOOL_NAMES)
+    assert patch["tools"] == len(full) == report("autocad-capabilities")["registered_tools"]
+    for name, additions in patch["optional_parameters_added"].items():
+        assert name in full
+        params = inspect.signature(getattr(server, name)).parameters
+        for field, default in additions.items():
+            assert params[field].default == default
+
+
 def test_published_autocad_coverage_uses_the_actual_full_catalog():
     from scripts.verify_autocad_capabilities import CASES
     from src import server
 
     index = report("autocad-capabilities")
-    assert index["version"] == server.mcp.version
+    assert index["version"] == EVIDENCE.name.removeprefix("v")
     assert set(index["cases"]) == set(CASES)
     assert all(case["passed"] for case in index["cases"].values())
     assert "get_dictionaries" in index["cases"]["links"]["tools"]
