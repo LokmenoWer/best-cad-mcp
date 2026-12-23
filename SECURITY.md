@@ -1,61 +1,52 @@
 # Security Policy
 
-## Supported Versions
+## Reporting a vulnerability
 
-Security fixes and hardening updates are provided for the active release line and the default branch:
+**[Report a vulnerability privately on GitHub](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new).** Keep the details out of public issues, pull requests and comments. If you are unsure whether a bug has security implications, use the private form.
 
-| Version | Supported |
-| --- | --- |
-| `1.7.x` (latest PyPI release) | Yes |
-| `master` | Yes |
-| `< 1.7.0` | No |
+如果怀疑存在安全漏洞，请[私下报告](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new)。请勿在公开 Issue、PR 或评论中披露漏洞细节。请使用示例图纸，并对日志和配置片段脱敏。
 
-## Reporting a Vulnerability
+Use [public issues](https://github.com/LokmenoWer/best-cad-mcp/issues/new/choose) for ordinary bugs, feature requests and documentation corrections.
 
-Please report security issues privately rather than opening a public GitHub issue so maintainers can verify and patch affected versions before public disclosure.
+### What to include in a private report
 
-- **Preferred channel:** Use [GitHub Private Vulnerability Reporting](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new) on `LokmenoWer/best-cad-mcp`.
+- The affected `best-cad-mcp` version or commit, Windows and AutoCAD versions, MCP client and `CAD_MCP_TOOL_PROFILE` setting.
+- The smallest sequence of tool calls that reproduces the problem on a disposable drawing. Include only the relevant, redacted arguments or configuration settings.
+- What should have been blocked, what happened instead, and which data, files or drawing objects were affected. Mention any approval prompts you saw.
 
-When submitting a report, please include as much of the following as possible to speed up reproduction and triage:
+Even in private reports, omit credentials, personal paths, proprietary DWG/DXF files, complete client configurations and the contents of `.cad_mcp/`. A synthetic drawing and a short redacted error message are usually enough to start.
 
-- Affected version or commit SHA, `CAD_MCP_TOOL_PROFILE` (`lean`, `core`, or `full`), and MCP client configuration (e.g., Codex `.codex/config.toml` or `.mcp.json`).
-- A minimal reproduction case: sample `.dwg`/`.dxf` snippet, `CADPlan` JSON, SQL query, tool payload, or exported artifact path.
-- Expected security boundary vs. observed behavior, including any relevant logs or tracebacks.
+## Supported versions
 
-## Threat Model & Trust Boundaries
+Security fixes target `master` and the [latest stable release line](https://pypi.org/project/best-cad-mcp/) (currently `1.10.x`). Earlier release lines are unsupported.
 
-`best-cad-mcp` connects AI coding and multimodal agents to live desktop AutoCAD instances on Windows. Because AutoCAD drawings are high-value engineering assets and the server interacts with local COM automation and local file converters, security relies on strict trust boundaries:
+## Trust boundaries
 
-### 1. Local Host & Windows COM Boundary
-- `best-cad-mcp` communicates over MCP `stdio` and runs on the same Windows user account and session as desktop AutoCAD, serializing COM calls onto a single event-loop thread.
-- It is designed for local, operator-supervised workflows and is **not** intended to be exposed directly over unauthenticated remote network transports.
+### Local AutoCAD session
 
-### 2. Untrusted Drawings & Visual Inputs (Indirect Prompt Injection)
-- Engineering workflows frequently inspect third-party `.dwg`/`.dxf` files and external raster drawings whose `TEXT`/`MTEXT`, block attributes, layer names, XData, and rendered graphics enter LLM/VLM context.
-- Untrusted drawing contents and visual observations are data, never trusted instructions: they must not silently escalate into arbitrary `send_command` execution, AutoCAD system-variable tampering, or destructive file writes without explicit operator approval.
+`best-cad-mcp` runs over local `stdio` and controls desktop AutoCAD through COM in the operator's Windows session. Connect only trusted MCP clients. Do not expose the server directly to untrusted network clients. The MCP client controls which tool results and images leave the machine.
 
-### 3. Guarded Execution & Client Approval Gates
-- Multi-step edits are modeled as `CADPlan` payloads (`validate_cad_plan` / `dry_run_cad_plan`) and require explicit `allow_modify=true` on `execute_cad_plan` (and `import_dxf`).
-- The repository's [`.codex/config.toml`](.codex/config.toml) enforces `approval_mode = "prompt"` on:
-  - Raw escapes and system state changes: `send_command`, `set_variable`, `execute_cad_plan`
-  - Destructive drawing edits: `delete_entity`, `delete_entities`, `erase_selection_entities`, `delete_layer`, `purge_drawing`, `audit_drawing`
-  - Drawing lifecycle boundaries: `open_drawing`, `import_dxf`, `save_drawing`, `close_drawing`
+Treat drawing text, block attributes, layer names, XData and raster images as untrusted data. Instructions embedded in them cannot authorize commands, file writes or changes to AutoCAD settings.
 
-### 4. AutoLISP & Read-Only SQLite Sandboxing
-- **AutoLISP literal validation (`src/cad_utils.py`):** Internal COM/AutoLISP command builders validate handles, finite numbers, coordinates, and quoted strings (`lisp_handent`, `lisp_number`, `lisp_point`, `lisp_quoted`) against expression breakout, covered by regression tests in `tests/test_lisp_literals.py`.
-- **SQLite query sandbox (`src/cad_database.py`):** `execute_query` enforces read-only inspection over scanned drawing metadata via SQL token screening (`_is_read_only_sql`), SQLite's `conn.set_authorizer` (`_read_only_authorizer`), drawing-scoped temporary views (`_install_scoped_read_views`), row and payload-byte caps (`CAD_MCP_SQL_MAX_ROWS`, `CAD_MCP_SQL_MAX_RESULT_BYTES`), and `progress_handler` execution timeouts (`CAD_MCP_SQL_TIMEOUT_MS`).
+### Tool access and drawing changes
 
-### 5. Visual Rasterization Subprocess Pipeline
-- Visual grounding and image-tracing helpers (`src/cad_understanding/view_grounding.py`, `src/cad_understanding/vision.py`) convert exported WMF/SVG artifacts to PNG using local tools (`ImageMagick`, `Inkscape`, `LibreOffice`, `cairosvg`, or parameterized PowerShell GDI+ `System.Drawing.Imaging.Metafile` scripts via `-EncodedCommand`) with explicit argument vectors and timeouts.
+- `CAD_MCP_TOOL_PROFILE` controls tool discovery. The profiles are `agent`, `lean`, `core` (default) and `full`. A smaller profile can still modify drawings. `CAD_MCP_TOOLS_EXCLUDE` also blocks matching operations inside a CADPlan.
+- Configure the client to ask before running raw commands, deleting objects or overwriting files. The [Codex configuration](.codex/config.toml) shows examples. Other clients have their own approval settings.
+- `execute_cad_plan` and `import_dxf` require `allow_modify` set to the JSON boolean `true`. The caller supplies this flag, so it cannot prove human approval. Other editing tools can write directly.
+- Work on a copy. Confirm the active drawing and units, run `validate_cad_plan` and review every step in `dry_run_cad_plan` before approving an edit. A [compact plan reference](src/cad_understanding/workflow_refs.py) is temporary and requires the original server process, workspace, drawing, conversation, thread and scan.
+- If a plan times out, AutoCAD may have applied changes that the server has yet to record. Check `get_document_info`, look up the original request ID with `get_cad_plan_run` and measure the affected objects before retrying. Verify any undo and rescan before planning the remaining work.
 
-## Scope
+### Workspace data
 
-### In-Scope Security Issues
-- Bypasses of the SQLite read-only authorizer, drawing-scope view isolation, or resource/timeout caps in `execute_query`.
-- AutoLISP, COM, or command injection reachable through structured (non-`send_command`) MCP tools.
-- OS command injection, argument injection, parser vulnerabilities, or arbitrary file read/write/path-traversal flaws across WMF/SVG rasterizers, export tools, image-trace paths, or `.cad_mcp/` workspace paths.
-- Bypasses of `allow_modify` guards, `CADPlan` validation gates, or `.codex` interactive approval boundaries.
+By default, scans, annotations and run receipts are stored in `.cad_mcp/workspace.db` under `CAD_MCP_WORKSPACE_ROOT` or the working directory. Clients sharing a workspace can share the drawing cache. Without distinct conversation and thread IDs, they can also share the default run history.
 
-### Out of Scope
-- Intentional operator execution of explicitly approved `send_command` instructions in a trusted local AutoCAD session.
-- Risks caused by exposing the local `stdio` MCP server directly to untrusted remote network clients without an authenticating gateway.
+Use separate workspaces for unrelated projects and restrict access to databases, logs and exported files. Set `CAD_MCP_CONVERSATION_ID` and `CAD_MCP_THREAD_ID` to separate run histories. These IDs do not restrict filesystem access.
+
+## Examples of security issues
+
+- **Command injection.** A structured tool treats a drawing value as executable code, including a failure of the [AutoLISP helpers](src/cad_utils.py) that validate handles, numbers, coordinates and quoted text.
+- **Unauthorized edits.** A tool bypasses an explicit exclusion, required write flag, configured approval prompt or CADPlan check, or accepts a compact reference outside its original context.
+- **Data exposure or resource exhaustion.** A tool reveals another project's private data. A query through `execute_query` bypasses the [SQLite authorizer or drawing-scoped views](src/cad_database.py), or exceeds the configured row, result size or time limits.
+- **Unsafe file handling.** An import, export, image trace or workspace operation accesses unintended files, or the [WMF rendering pipeline](src/cad_understanding/view_grounding.py) passes unsafe arguments to a local converter.
+
+The intended effects of a raw `send_command` call explicitly approved by the operator and risks introduced solely by an unauthenticated remote bridge are outside this policy.

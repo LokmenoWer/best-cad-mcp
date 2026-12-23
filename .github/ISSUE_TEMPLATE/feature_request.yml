@@ -1,0 +1,37 @@
+name: Feature request / 功能建议
+description: Suggest a new tool or an improvement to a CAD workflow. 建议新增工具或改进 CAD 工作流程。
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Use fictional examples and omit confidential drawings and credentials.
+        [Report vulnerabilities privately](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new).
+
+        **此 Issue 公开可见。** 请使用虚构示例，勿上传保密图纸或凭据。
+        [安全漏洞请私下报告](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new)。
+  - type: textarea
+    id: workflow
+    attributes:
+      label: Current workflow / 当前工作流程
+      description: |
+        What are you trying to do in AutoCAD? Where do the existing tools fall short?
+        你想在 AutoCAD 中完成什么任务？现有工具在哪一步无法满足需求？
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior / 期望行为
+      description: |
+        Give a small example of the input and expected result. If the tool edits a drawing, what should stay unchanged?
+        请举例说明输入和期望结果。若涉及图纸编辑，哪些对象或属性应保持不变？
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Workarounds and constraints / 替代方案与限制
+      description: |
+        Mention any workaround, AutoCAD version, tool profile or drawing size that affects the request.
+        可补充现有替代方案，以及影响需求的 AutoCAD 版本、工具配置或图纸规模。

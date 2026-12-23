@@ -1,0 +1,31 @@
+name: Documentation or example / 文档或示例
+description: Flag unclear instructions, broken links or outdated examples. 反馈说明不清、链接失效或示例过时等问题。
+labels: [documentation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Link to public project files only. Remove private data from screenshots.
+        [Report vulnerabilities privately](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new).
+
+        **此 Issue 公开可见。** 请仅引用公开项目文件，并遮盖截图中的敏感信息。
+        [安全漏洞请私下报告](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new)。
+  - type: input
+    id: location
+    attributes:
+      label: Page, section or example / 页面、章节或示例
+      description: Include the link or file name and the release if relevant. 请提供链接或文件名，必要时注明发布版本。
+      placeholder: README.zh-CN.md
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is incorrect or missing? / 哪些内容有误或缺失？
+      description: If you followed an example, tell us where you got stuck. 如果你在操作示例时遇到困难，请说明具体步骤。
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested correction / 修改建议

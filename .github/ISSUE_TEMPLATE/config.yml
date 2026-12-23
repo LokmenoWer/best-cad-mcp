@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability privately / 私密报告安全漏洞
+    url: https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new
+    about: Keep vulnerability details out of public issues. 请勿在公开 Issue 中披露漏洞细节。

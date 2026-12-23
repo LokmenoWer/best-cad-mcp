@@ -1,0 +1,75 @@
+name: Bug report / 故障报告
+description: Report an installation, connection or CAD tool problem. 反馈安装、连接或 CAD 工具异常。
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** [Report vulnerabilities privately](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new).
+        Use a sample drawing. Omit credentials, private paths, customer data, full configurations and `.cad_mcp/` files.
+
+        **此 Issue 公开可见。** [安全漏洞请私下报告](https://github.com/LokmenoWer/best-cad-mcp/security/advisories/new)。
+        请使用示例图纸，勿公开凭据、本机路径、客户资料、完整配置或 `.cad_mcp/` 文件。
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: |
+        Include the command or tool name and minimal arguments. For drawing issues, mention units and model space or layout.
+        请列出命令或工具名及必要参数。涉及图纸时，请注明单位，以及操作是在模型空间还是布局中进行的。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result / 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result / 实际结果
+      description: |
+        If an edit timed out, describe what changed in AutoCAD. Avoid repeating the edit just to reproduce the error.
+        若编辑超时，请说明 AutoCAD 中实际发生的变化。请勿为复现错误而重复执行编辑。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: best-cad-mcp version or commit / 版本或提交号
+      description: |
+        Include the installation method. If installation failed, give the version you tried or the install command.
+        请注明安装方式。若安装失败，请填写尝试安装的版本或安装命令。
+      placeholder: "1.10.0 (pip)"
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / 运行环境
+      description: |
+        List the versions you know, including the AutoCAD language and MCP client name.
+        请填写已知的版本信息，包括 AutoCAD 语言和 MCP 客户端名称。
+      placeholder: Windows 11, Python 3.12, AutoCAD 2020 (简体中文), Codex CLI
+    validations:
+      required: true
+  - type: dropdown
+    id: profile
+    attributes:
+      label: CAD_MCP_TOOL_PROFILE / 工具配置
+      options:
+        - Unset (defaults to core) / 未设置（默认 core）
+        - agent
+        - lean
+        - core
+        - full
+        - Unknown or not applicable / 不确定或不适用
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted diagnostics / 已脱敏的诊断信息
+      description: |
+        For startup or COM errors, copy only the relevant lines from `cad-mcp-doctor --check-autocad`. Remove usernames, paths and drawing names.
+        启动或 COM 连接失败时，可摘录 `cad-mcp-doctor --check-autocad` 的相关行。请先隐去用户名、路径和图纸名称。
+      render: text
