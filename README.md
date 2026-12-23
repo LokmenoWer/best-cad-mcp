@@ -1,6 +1,6 @@
 <!-- mcp-name: io.github.LokmenoWer/best-cad-mcp -->
 
-**English** · [简体中文](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.zh-CN.md)　|　[Install](#install) · [Try the demo](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [Open the drawing](https://github.com/LokmenoWer/best-cad-mcp/blob/master/examples/planetary-drive/orbit-10.pdf) · [Test results](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/validation-v1.10.0.md) · [Release notes](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/releases/v1.10.0.md)
+**English** · [简体中文](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.zh-CN.md)　|　[Install](#install) · [Try the demo](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [Open the drawing](https://github.com/LokmenoWer/best-cad-mcp/blob/master/examples/planetary-drive/orbit-10.pdf) · [Test results](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/validation-v1.10.0.md) · [Release notes](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/releases/v1.10.1.md)
 
 [![best-cad-mcp v1.10.0 for AutoCAD. Exploded illustration of a planetary drive, with a callout to one of eight mounting holes.](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/orbit-hero.jpg)](https://github.com/LokmenoWer/best-cad-mcp/blob/master/examples/planetary-drive/README.md)
 
@@ -28,7 +28,7 @@ We ran that change on a **525-entity DWG** in AutoCAD 2020. The compiler produce
 Start a licensed desktop AutoCAD with ActiveX support. Run the server on the same Windows account with Python 3.11 or later. Your MCP client supplies the model. The server communicates over local standard input and output.
 
 ```powershell
-python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.0"
+python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.1"
 cad-mcp-doctor --check-autocad
 ```
 
@@ -68,6 +68,10 @@ If the client cannot start `cad-mcp`, run `(Get-Command cad-mcp).Source` in Powe
 </details>
 
 **Try a read-only request first.** Select a dimension in AutoCAD, then ask the agent to report the active DWG, the selected handle, its measured value and any text override. Have it leave the drawing unchanged.
+
+## What changed in v1.10.1
+
+Open polylines now go to manual review by default. If your workflow closes profiles, pass the confirmed handles in `boundary_handles`. See [drafting examples](#review-open-profiles-and-dimensions-across-features) for dimensions across features, annotation clearances and table formatting.
 
 ## What changed in v1.10.0
 

@@ -51,7 +51,7 @@ AutoCAD rebuilds the parts table's binary proxy data and owner reference when sa
 Use a clean Windows virtual environment and a matching checkout or source archive. Launch AutoCAD with no drawings open. Leave it idle and use an output folder that does not exist yet.
 
 ```powershell
-python -m pip install "best-cad-mcp[geometry,visual]==1.10.0"
+python -m pip install "best-cad-mcp[geometry,visual]==1.10.1"
 python -I examples/planetary-drive/verify_installed.py --output-dir .\build\cover-client
 ```
 
