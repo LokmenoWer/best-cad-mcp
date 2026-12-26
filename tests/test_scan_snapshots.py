@@ -116,6 +116,19 @@ def test_valid_empty_scan_is_distinct_from_failure(scan):
     assert db.get_scan_state()["complete"]
 
 
+def test_ir_reports_reuse_without_changing_the_published_scan(scan):
+    db, ctrl = scan
+    ctrl.scan_model_space.return_value = page("A")
+    fresh = ir_builder.build_drawing_ir(rescan=True, database=db)["quality"]["coverage"]["scan"]
+    cached = ir_builder.build_drawing_ir(database=db)["quality"]["coverage"]["scan"]
+    assert fresh["cache_hit"] is False and cached["cache_hit"] is True
+    assert fresh["scan_id"] == cached["scan_id"]
+    assert db.get_scan_state() == fresh
+    db.mark_scan_stale()
+    assert ir_builder.build_drawing_ir(database=db)["quality"]["coverage"]["scan"]["cache_hit"] is False
+    ctrl.scan_model_space.assert_called_once()
+
+
 def test_continuation_checks_identity_options_and_counts(scan):
     db, ctrl = scan
     ctrl.scan_model_space.return_value = page("A", total=2)
@@ -183,6 +196,80 @@ def test_scan_returns_the_committed_receipt_without_reading_another_snapshot(sca
     assert response.fields["scan"] == read_state()
     assert response.fields["scan"]["next_offset"] == 1
     assert db.get_entity("AA")["handle"] == "AA"
+
+
+def test_scan_count_delta_uses_complete_historical_counts_even_after_edits(scan):
+    db, ctrl = scan
+    ctrl.scan_model_space.return_value = page()
+    initial = query_tools.scan_all_entities().fields["scan"]
+    assert initial["drawing_id"] == db.get_context().drawing_id
+    assert initial["cache_hit"] is False
+    assert initial["previous_scan_id"] is initial["previous_entity_count"] is initial["entity_count_delta"] is None
+    db.upsert_entity("A", "Line", "AcDbLine")
+    assert db.get_scan_state()["stale"]
+    ctrl.scan_model_space.return_value = page("A", "B")
+    response = query_tools.scan_all_entities()
+    added = response.fields["scan"]
+    assert added["previous_scan_id"] == initial["scan_id"]
+    assert added["previous_entity_count"] == 0
+    assert added["entity_count_delta"] == 2
+    assert "cache_hit=False" in response and "entity_count_delta=2" in response
+    same = query_tools.scan_all_entities().fields["scan"]
+    assert same["scan_id"] != added["scan_id"] and same["cache_hit"] is False
+    assert same["entity_count_delta"] == 0
+    ctrl.scan_model_space.return_value = page("A")
+    assert query_tools.scan_all_entities().fields["scan"]["entity_count_delta"] == -1
+
+
+def test_scan_pages_keep_previous_revision_until_publication(scan):
+    db, ctrl = scan
+    ctrl.scan_model_space.return_value = page("A")
+    initial = query_tools.scan_all_entities().fields["scan"]
+    resume = {}
+    for offset, handle in enumerate("ABC"):
+        ctrl.scan_model_space.return_value = page(handle, total=3, offset=offset)
+        result = query_tools.scan_all_entities(max_entities=1, **resume).fields["scan"]
+        assert result["previous_scan_id"] == initial["scan_id"]
+        assert result["previous_entity_count"] == 1
+        assert result["entity_count_delta"] == (2 if offset == 2 else None)
+        resume = {"scan_id": result["scan_id"], "offset": result["next_offset"]}
+    assert result == db.get_scan_state()
+
+
+@pytest.mark.parametrize("options, partial_page", [
+    ({"clear_db": False}, page("B")),
+    ({"handles": ["B"]}, page("B")),
+    ({}, page("B", total=2)),
+    ({}, page("B", None)),
+])
+def test_partial_scans_never_supply_or_claim_count_deltas(scan, options, partial_page):
+    db, ctrl = scan
+    ctrl.scan_model_space.return_value = page("A", "B")
+    query_tools.scan_all_entities()
+    ctrl.scan_model_space.return_value = partial_page
+    partial = query_tools.scan_all_entities(**options).fields["scan"]
+    assert not partial["complete"] and partial["entity_count_delta"] is None
+    db.mark_scan_stale()
+    ctrl.scan_model_space.return_value = page("A")
+    current = query_tools.scan_all_entities().fields["scan"]
+    assert current["previous_scan_id"] == partial["scan_id"]
+    assert current["previous_entity_count"] is current["entity_count_delta"] is None
+
+
+def test_scan_history_is_scoped_to_workspace_and_drawing(scan, tmp_path):
+    db, ctrl = scan
+    ctrl.scan_model_space.return_value = page("A", "B")
+    first = query_tools.scan_all_entities().fields["scan"]
+    original = ctrl.get_document_info.return_value
+    ctrl.get_document_info.return_value = {"name": "other.dwg", "full_name": str(tmp_path / "other.dwg")}
+    second = query_tools.scan_all_entities().fields["scan"]
+    assert second["drawing_id"] != first["drawing_id"]
+    assert second["previous_scan_id"] is second["entity_count_delta"] is None
+    ctrl.get_document_info.return_value = original
+    db.configure_context(workspace_id="different")
+    third = query_tools.scan_all_entities().fields["scan"]
+    assert third["drawing_id"] == first["drawing_id"]
+    assert third["previous_scan_id"] is third["entity_count_delta"] is None
 
 
 def test_missing_validation_report_never_claims_a_passing_score(scan):

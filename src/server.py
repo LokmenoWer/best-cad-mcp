@@ -389,6 +389,8 @@ def _native_business_failure_result(fn, result: Any) -> Any:
     """Emit the same documented result envelope for native SDK 2.x releases."""
     if isinstance(result, CallToolResult):
         return result
+    if isinstance(result, OperationText) and fn.__name__ in {"export_pdf", "plot_to_file"} and "warnings" in result.fields:
+        return tool_result(str(result), error=not result.ok, fields={"warnings": result.fields["warnings"]})
     if isinstance(result, OperationText) and not result.ok and fn.__name__ == "add_table" and result.fields.get("handle"):
         # A failed insert can still leave a native table. Do not expose it as a successful output handle.
         partial = {key: result.fields.get(key) for key in ("handle", "phase", "row", "column", "replay_allowed")}
@@ -3207,8 +3209,10 @@ def export_pdf(ctx: Context, filepath: str, paper_size: str = "",
                landscape: Optional[bool] = None,
                plot_window: Optional[List[float]] = None,
                custom_scale: Optional[float] = None,
-               required_text: Optional[List[str]] = None) -> str:
+               required_text: Optional[List[str]] = None,
+               strict_pdf_check: StrictBool = False) -> str:
     """Plot the active DWG to PDF. Use plot_window or fit_to_extents and optionally verify required_text.
+    Enable strict_pdf_check for nonblocking catalog and page tree warnings.
 
     将当前图纸导出为 PDF 文件，并校验页面、裁切及指定必需文字。
 
@@ -3226,6 +3230,7 @@ def export_pdf(ctx: Context, filepath: str, paper_size: str = "",
         plot_window=plot_window,
         custom_scale=custom_scale,
         required_text=required_text,
+        strict_pdf_check=strict_pdf_check,
     )
 
 
@@ -4759,8 +4764,10 @@ def plot_to_device(ctx: Context, plot_config: str = "", use_current_device: Stri
 
 
 @mcp.tool()
-def plot_to_file(ctx: Context, filepath: str, plot_config: str = "", layout_name: Optional[str] = None) -> str:
+def plot_to_file(ctx: Context, filepath: str, plot_config: str = "", layout_name: Optional[str] = None,
+                 strict_pdf_check: StrictBool = False) -> str:
     """Plot to a file. Set layout_name to restrict output to the exact active layout without switching tabs.
+    Enable strict_pdf_check for nonblocking PDF catalog and page tree warnings.
 
     将当前布局打印输出到 PLT 文件。
 
@@ -4769,7 +4776,7 @@ def plot_to_file(ctx: Context, filepath: str, plot_config: str = "", layout_name
         plot_config: 打印配置名称
         layout_name: 指定时仅打印同名活动布局，不自动切换布局。可用 get_variable 读取 CTAB。
     """
-    return advanced_tools.plot_to_file(filepath, plot_config, layout_name=layout_name)
+    return advanced_tools.plot_to_file(filepath, plot_config, layout_name=layout_name, strict_pdf_check=strict_pdf_check)
 
 
 @mcp.tool()
@@ -5618,9 +5625,14 @@ def find_semantic_objects(ctx: Context,
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True),
 )
 def extract_drawing_constraints(ctx: Context,
-                                detail: Literal["full", "issues", "summary"] = "full") -> Dict[str, Any]:
-    """Cache all constraints. Return full evidence, issues (violated and unknown), or a count summary."""
-    return understanding_constraints.extract_drawing_constraints(detail=detail)
+                                detail: Literal["full", "issues", "summary"] = "full",
+                                feature_refs_by_handle: Optional[Dict[str, List[Dict[str, str]]]] = None,
+                                reference_snapshot: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Cache all constraints. Optionally pass new ordered feature picks keyed by dimension handle
+    or the verified reference_snapshot from bind_all_dimensions. Use detail='issues' or 'summary' for compact output."""
+    return understanding_constraints.extract_drawing_constraints(
+        detail=detail, feature_refs_by_handle=feature_refs_by_handle, reference_snapshot=reference_snapshot,
+    )
 
 
 @mcp.tool(
@@ -5656,9 +5668,14 @@ def bind_dimension_to_geometry(ctx: Context, handle: str,
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
 def bind_all_dimensions(ctx: Context,
-                        tolerance: float = 1e-3) -> Dict[str, Any]:
-    """Bind all scanned dimension annotations to likely measured geometry."""
-    return understanding_dimensions.bind_all_dimensions(tolerance=tolerance)
+                        tolerance: float = 1e-3,
+                        feature_refs_by_handle: Optional[Dict[str, List[Dict[str, str]]]] = None,
+                        reference_snapshot: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Bind scanned dimensions. Pass two ordered {handle, snap} picks per aligned dimension in
+    feature_refs_by_handle. Save data.reference_snapshot for guarded reuse after rescanning a copy."""
+    return understanding_dimensions.bind_all_dimensions(
+        tolerance=tolerance, feature_refs_by_handle=feature_refs_by_handle, reference_snapshot=reference_snapshot,
+    )
 
 
 @mcp.tool(
@@ -5676,7 +5693,9 @@ def propose_constraint_repair_plan(ctx: Context,
 def validate_geometry(ctx: Context,
                       checks: Optional[List[str]] = None,
                       annotation_boxes: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
-    """Validate current geometry. Reserve annotation_boxes with bbox [xmin,ymin,xmax,ymax] and owner handles."""
+    """Validate current geometry. For text clearance, pass annotation_boxes with the actual text bbox
+    [xmin,ymin,xmax,ymax] and owner handles. Inspect validation_report.coverage.annotation_overlap.
+    Include partial_line_overlaps in checks for optional, unscored collinear segment review."""
     return understanding_validators.validate_geometry(
         checks=checks,
         annotation_boxes=annotation_boxes,

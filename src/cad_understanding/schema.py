@@ -68,6 +68,7 @@ _TABLES = {
         score REAL,
         issue_count INTEGER,
         issues TEXT DEFAULT '[]',
+        coverage TEXT NOT NULL DEFAULT '{}',
         recommended_next_tools TEXT DEFAULT '[]',
         generated_at TEXT,
         scan_id TEXT NOT NULL DEFAULT ''
@@ -162,10 +163,14 @@ def initialize_cache_schema(conn: sqlite3.Connection) -> None:
         primary = tuple(row["name"] for row in sorted(columns, key=lambda row: row["pk"]) if row["pk"])
         if primary == (key,):
             _migrate_legacy(conn, table, key, fields, columns)
-        elif primary != (*_SCOPE, key):
+            continue
+        if primary != (*_SCOPE, key):
             raise ValueError(f"Unexpected primary key in {table}. Existing data was preserved.")
-        elif "scan_id TEXT" in fields and not any(row["name"] == "scan_id" for row in columns):
+        names = {row["name"] for row in columns}
+        if "scan_id TEXT" in fields and "scan_id" not in names:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN scan_id TEXT NOT NULL DEFAULT ''")
+        if table == "cad_validation_reports" and "coverage" not in names:
+            conn.execute("ALTER TABLE cad_validation_reports ADD COLUMN coverage TEXT NOT NULL DEFAULT '{}'")
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_cad_validation_reports_latest ON cad_validation_reports "
         "(workspace_id, drawing_id, conversation_id, thread_id, scan_id, generated_at DESC)"

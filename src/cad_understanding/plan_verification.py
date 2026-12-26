@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from time import perf_counter
 from typing import Any
 
 from src.com_errors import classify_com_error
@@ -153,15 +154,34 @@ class PlanVerification:
     checks: list[dict] = field(default_factory=list)
     artifacts: dict = field(default_factory=dict)
     scan_attempts: int = 0
+    scans: list[dict] = field(default_factory=list)
 
-    def capture_baseline(self, annotation_boxes: list[dict]) -> None:
-        _, self.baseline = _snapshot(fresh_scan(), annotation_boxes)
+    def _record_scan(self, scan: str, start: float, step_id: str | None = None) -> None:
+        # OperationText becomes a plain string on the wire. Preserve the version
+        # and counts for every scan, including the pre-write baseline.
+        receipt = getattr(scan, "fields", {}).get("scan") or {}
+        self.scans.append({
+            "phase": "baseline" if step_id is None else "after_step",
+            "step_id": step_id,
+            "elapsed_ms": round((perf_counter() - start) * 1000, 2),
+            **{key: receipt.get(key) for key in (
+                "drawing_id", "scan_id", "previous_scan_id", "cache_hit", "total_available", "entity_count_delta",
+            )},
+        })
 
-    def scan(self) -> str:
+    def capture_baseline(self, annotation_boxes: list[dict] | None) -> None:
+        start = perf_counter()
+        scan = fresh_scan()
+        self._record_scan(scan, start)
+        if annotation_boxes is not None:
+            _, self.baseline = _snapshot(scan, annotation_boxes)
+
+    def scan(self, step_id: str) -> str:
         """Only the read-only scan can be repeated. Never reenter the step."""
         from src.cad_tools import query_tools
 
         ctrl = query_tools.ctrl
+        start = perf_counter()
         self.scan_attempts = 1
         try:
             scan = fresh_scan()
@@ -172,6 +192,7 @@ class PlanVerification:
             self.scan_attempts = 2
             scan = fresh_scan()
         _scan_receipt(scan)
+        self._record_scan(scan, start, step_id)
         return scan
 
     def check(self, step_id: str, scan: str, annotation_boxes: list[dict]) -> None:
@@ -187,4 +208,5 @@ class PlanVerification:
             "baseline_high_count": len(self.baseline),
             "new_high_ids": self.checks[-1]["new_high_ids"] if self.checks else [],
             "checks": self.checks,
+            "scans": self.scans,
         }

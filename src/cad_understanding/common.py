@@ -407,13 +407,14 @@ def store_validation_report(
             return False
         conn.execute("""
             INSERT OR REPLACE INTO cad_validation_reports
-                (report_id, passed, score, issue_count, issues, recommended_next_tools, generated_at,
+                (report_id, passed, score, issue_count, issues, coverage, recommended_next_tools, generated_at,
                  workspace_id, drawing_id, conversation_id, thread_id, scan_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             stable_id("report", report.get("generated_at"), report.get("issue_count")),
             int(bool(report.get("passed"))), report.get("score"), report.get("issue_count"),
-            json_text(report.get("issues", [])), json_text(report.get("recommended_next_tools", [])),
+            json_text(report.get("issues", [])), json_text(report.get("coverage", {})),
+            json_text(report.get("recommended_next_tools", [])),
             report.get("generated_at"), *scope.values(), scan.get("scan_id", ""),
         ))
     return True
@@ -446,6 +447,7 @@ def latest_validation_report(database: Optional[CADDatabase] = None) -> Optional
     item = clean_row(dict(row))
     item["passed"] = bool(item.get("passed"))
     item["issues"] = decode_json(item.get("issues"), [])
+    item["coverage"] = decode_json(item.get("coverage"), {})
     item.update(validation_counts(item["issues"]))
     item["recommended_next_tools"] = decode_json(item.get("recommended_next_tools"), [])
     return item

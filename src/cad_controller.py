@@ -865,7 +865,8 @@ class CADController:
                        landscape: Optional[bool] = None,
                        plot_window: Optional[List[float]] = None,
                        custom_scale: Optional[float] = None,
-                       required_text: Optional[List[str]] = None) -> Dict[str, Any]:
+                       required_text: Optional[List[str]] = None,
+                       strict_pdf_check: bool = False) -> Dict[str, Any]:
         format_type = format_type.upper()
         valid = {"DWG", "DXF", "PDF", "DWF", "DGN", "FBX", "IGS", "SAT", "STL", "WMF", "BMP"}
         if format_type not in valid:
@@ -887,6 +888,7 @@ class CADController:
                     plot_window=plot_window,
                     custom_scale=custom_scale,
                     required_text=required_text,
+                    strict_pdf_check=strict_pdf_check,
                     retained=retained,
                 )
             elif format_type == "DWF":
@@ -896,12 +898,15 @@ class CADController:
             result = {"success": True, "message": f"已导出为 {format_type}: {filepath}"}
             if validation is not None:
                 result["validation"] = validation
+                if strict_pdf_check:
+                    result["warnings"] = validation.get("warnings", [])
             return cad_export.with_retained_files(result, retained)
         except PDFExportValidationError as exc:
             return cad_export.with_retained_files({
                 "success": False,
                 "message": f"导出失败: {exc}",
                 "validation": exc.report,
+                **({"warnings": exc.report.get("warnings", [])} if strict_pdf_check else {}),
             }, retained)
         except Exception as e:
             return cad_export.with_retained_files({"success": False, "message": f"导出失败: {e}"}, retained)
@@ -1250,6 +1255,7 @@ class CADController:
                     plot_window: Optional[List[float]] = None,
                     custom_scale: Optional[float] = None,
                     required_text: Optional[List[str]] = None,
+                    strict_pdf_check: bool = False,
                     retained: Optional[List[str]] = None) -> Dict[str, Any]:
         target = cad_export.output_path(filepath, "PDF")
         plotters = [
@@ -1295,6 +1301,7 @@ class CADController:
                         cad_export.check_output(path)
                         validation = validate_pdf_export(
                             path, paper_size=paper_size, landscape=landscape, required_text=required_text,
+                            strict_pdf_check=strict_pdf_check,
                         )
                         validation["filepath"] = str(target)
                         validation["plot_configuration"] = self._pdf_layout_readback(layout)
@@ -7132,6 +7139,18 @@ class CADController:
                         info["text"] = com_get(typed_ent, "TextString")
                         if info["text"] is None:
                             raise ValueError("Unreadable TextString.")
+                    elif obj_name == "AcDbHatch" and level == DetailLevel.FULL:
+                        # Loop readback is only needed before proposing a duplicate deletion.
+                        try:
+                            associative = typed_ent.AssociativeHatch
+                            if not isinstance(associative, bool):
+                                raise ValueError("Unreadable AssociativeHatch.")
+                            info["associative"] = associative
+                            if associative:
+                                loops = self._hatch_loop_keys(typed_ent, typed_ent.NumberOfLoops, True)
+                                info["boundary_handles"] = sorted({h for loop in loops for _, h in loop})
+                        except Exception as exc:
+                            warn(i, f"{handle} hatch boundary references unavailable: {exc}")
                     elif "Polyline" in obj_name:
                         info["length"] = round(number(com_get(typed_ent, "Length"), "Length"), 9)
                         closed_value = com_get(typed_ent, "Closed")
@@ -8219,7 +8238,7 @@ class CADController:
 
     @require_document
     def plot_to_file(self, filepath: str, plot_config: str = "",
-                     layout_name: Optional[str] = None) -> Dict[str, Any]:
+                     layout_name: Optional[str] = None, *, strict_pdf_check: bool = False) -> Dict[str, Any]:
         """Plot to fresh files and verify the actual outputs before publication."""
         retained: List[str] = []
         try:
@@ -8268,8 +8287,11 @@ class CADController:
                     ]
                     if len(stems) > 1 or (stems and stems[0] not in {path.stem.casefold(), prefix + layout_name.casefold()}):
                         raise RuntimeError("PlotToFile produced output for an unexpected layout.")
-                outputs = cad_export.publish_plot(path, target, drawing_name)
+                warnings = [] if strict_pdf_check else None
+                outputs = cad_export.publish_plot(path, target, drawing_name, strict_pdf_warnings=warnings)
             result = {"success": True, "message": f"已打印到文件: {', '.join(outputs)}", "files": outputs}
+            if strict_pdf_check:
+                result["warnings"] = warnings
         except Exception as e:
             result = {"success": False, "message": f"打印到文件失败: {e}"}
         return cad_export.with_retained_files(result, retained)

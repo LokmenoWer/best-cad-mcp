@@ -121,6 +121,7 @@ class IRReader:
         item = clean_row(row)
         item["passed"] = bool(item["passed"])
         if with_issues:
+            item["coverage"] = decode_json(item.get("coverage"), {})
             for key in ("issues", "recommended_next_tools"):
                 item[key] = decode_json(item.get(key), [])
         return item

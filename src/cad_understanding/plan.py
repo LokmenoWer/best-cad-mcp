@@ -12,7 +12,8 @@ from src.operation_result import output_handles as parse_tool_result_handles
 from src.operation_result import source_handles
 
 from .annotation_boxes import valid_box
-from .plan_verification import NewHighSeverity, PlanVerification, capture_preserved, check_condition, fresh_scan
+from .plan_verification import NewHighSeverity, PlanVerification, capture_preserved, check_condition
+from .plan_verification import fresh_scan as fresh_scan
 from .plan_graph import dependency_graph, failure_impact, deleted_handle_errors
 from .result import ToolResult, error_result, ok_result
 from .plan_contract import (
@@ -839,7 +840,7 @@ def _execute_validated(
         if validate_after_each_step or validate_after_plan:
             verification.capture_baseline(current_boxes())
         elif snapshot:
-            fresh_scan()
+            verification.capture_baseline(None)
         if snapshot:
             check_design_snapshot(snapshot, fresh=True)
         phase = "preconditions"
@@ -851,6 +852,7 @@ def _execute_validated(
         return error_result(
             f"CADPlan stopped before writing. {phase.capitalize()} validation failed: {exc}",
             data={"plan_id": normalized["plan_id"], "completed_steps": [], "phase": phase, "preconditions": prechecks,
+                  "validation_summary": verification.summary(),
                   "com_error": _readback_error(prechecks) or classify_com_error(exc)},
             next_tools=["get_document_info", "scan_all_entities", "validate_geometry"],
         )
@@ -862,6 +864,7 @@ def _execute_validated(
                 "plan_id": normalized["plan_id"],
                 "transaction_status": transaction_status,
                 "phase": "begin_transaction",
+                "validation_summary": verification.summary(),
                 "com_error": classify_com_error(transaction_status.get("message")),
                 "completed_steps": [],
                 "rollback_status": None,
@@ -944,7 +947,7 @@ def _execute_validated(
             validate = validate_after_each_step or (last_step and validate_after_plan)
             if validate or (last_step and rescan_after_plan):
                 phase = "verification_scan"
-                scan = verification.scan()
+                scan = verification.scan(step["step_id"])
                 if validate:
                     phase = "verification"
                     verification.check(step["step_id"], scan, current_boxes())
@@ -1024,6 +1027,7 @@ def _execute_validated(
                 "transaction_status": transaction_status,
                 "end_transaction_status": end_status,
                 "phase": "end_transaction",
+                "validation_summary": verification.summary(),
                 "com_error": classify_com_error(end_status.get("message")),
                 "needs_rescan": True,
                 "replay_allowed": False,

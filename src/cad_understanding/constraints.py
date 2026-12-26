@@ -26,7 +26,14 @@ from .common import (
     point3,
     stable_id,
 )
-from .dimension_binding import bind_dimensions_data, expected_dimension_value, target_handles
+from .dimension_binding import (
+    DEFAULT_SPAN_TOLERANCE,
+    DimensionReferenceError,
+    bind_dimensions_data,
+    expected_dimension_value,
+    reference_error_result,
+    target_handles,
+)
 from .schema import CURRENT_SCAN_ID_SQL
 from .result import ToolResult, error_result, ok_result
 
@@ -178,22 +185,31 @@ def _dimension_value(entity: Dict[str, Any]) -> Optional[float]:
     return None
 
 
-def extract_dimension_constraints(database: Optional[CADDatabase] = None) -> ToolResult:
+def extract_dimension_constraints(
+    database: Optional[CADDatabase] = None, *,
+    feature_refs_by_handle: dict | None = None, reference_snapshot: dict | None = None,
+) -> ToolResult:
     db = get_db(database)
     scan = db.get_scan_state()
     if scan and not scan.get("complete"):
         return _scan_changed()
     constraints = []
     warnings = []
-    for binding in bind_dimensions_data(db):
+    try:
+        bindings = bind_dimensions_data(
+            db, feature_refs_by_handle=feature_refs_by_handle, reference_snapshot=reference_snapshot,
+        )
+    except DimensionReferenceError as exc:
+        return reference_error_result(exc)
+    for binding in bindings:
         handle = binding["dimension_handle"]
         value = expected_dimension_value(binding)
         best_target = binding.get("best_target") or {}
         actual = best_target.get("actual") if binding.get("status") == "bound" else None
-        tolerance = 1e-3 if binding.get("status") == "bound" else None
+        tolerance = DEFAULT_SPAN_TOLERANCE if binding.get("status") == "bound" else None
         status = "unknown"
         if binding.get("status") == "bound" and value is not None and actual is not None:
-            status = "satisfied" if abs(float(value) - float(actual)) <= float(tolerance or 1e-3) else "violated"
+            status = "satisfied" if abs(float(value) - float(actual)) <= DEFAULT_SPAN_TOLERANCE else "violated"
         elif binding.get("status") in {"ambiguous", "unbound"}:
             status = "unknown"
         ctype_map = {
@@ -509,14 +525,19 @@ def get_constraints(status: Optional[str] = None, database: Optional[CADDatabase
     )
 
 
-def extract_drawing_constraints(database: Optional[CADDatabase] = None, *, detail: str = "full") -> ToolResult:
+def extract_drawing_constraints(
+    database: Optional[CADDatabase] = None, *, detail: str = "full",
+    feature_refs_by_handle: dict | None = None, reference_snapshot: dict | None = None,
+) -> ToolResult:
     if detail not in ("full", "issues", "summary"):
         return error_result("Expected detail to be full, issues or summary.")
     db = get_db(database)
     scan = db.get_scan_state()
     if scan and not scan.get("complete"):
         return _scan_changed()
-    dim = extract_dimension_constraints(db)
+    dim = extract_dimension_constraints(
+        db, feature_refs_by_handle=feature_refs_by_handle, reference_snapshot=reference_snapshot,
+    )
     if not dim["ok"]:
         return dim
     geom = infer_geometric_constraints(db)

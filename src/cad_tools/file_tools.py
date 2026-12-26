@@ -7,6 +7,7 @@ from src.operation_result import controller_message as _controller_message
 from src.operation_result import failure_message as _failure_message
 from src.cad_controller import get_controller
 from src.cad_database import document_identity, get_database
+from src.cad_tools.pdf_validation import pdf_receipt
 from src.cad_utils import format_success
 
 ctrl = get_controller()
@@ -39,7 +40,8 @@ def export_pdf(filepath: str, paper_size: str = "",
                landscape: Optional[bool] = None,
                plot_window: Optional[List[float]] = None,
                custom_scale: Optional[float] = None,
-               required_text: Optional[List[str]] = None) -> str:
+               required_text: Optional[List[str]] = None,
+               strict_pdf_check: bool = False) -> str:
     """将当前图纸导出为 PDF 文件。
 
     Args:
@@ -55,8 +57,9 @@ def export_pdf(filepath: str, paper_size: str = "",
         plot_window=plot_window,
         custom_scale=custom_scale,
         required_text=required_text,
+        strict_pdf_check=strict_pdf_check,
     )
-    return _controller_message(r)
+    return pdf_receipt(r)
 
 
 def import_dxf(filepath: str, allow_modify: bool = False) -> dict:

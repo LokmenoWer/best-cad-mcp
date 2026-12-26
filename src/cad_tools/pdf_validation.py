@@ -14,6 +14,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from pypdf import PdfReader
 from pypdf.generic import ContentStream
 
+from src.operation_result import OperationText, controller_message
+
 Matrix = Tuple[float, float, float, float, float, float]
 Point = Tuple[float, float]
 PAPER_SIZES_MM = {
@@ -148,12 +150,40 @@ def _normalized_text(value: str) -> str:
     return " ".join(value.split()).casefold()
 
 
+def strict_pdf_warning(path: Path) -> dict[str, str] | None:
+    """Probe catalog and page tree separately from the printable-page checks."""
+    try:
+        with path.open("rb") as stream:
+            reader = PdfReader(stream, strict=True)
+            # Catalog dictionaries are read lazily. Opening a reader alone
+            # misses duplicate /PageMode keys from the AutoCAD 2020 driver.
+            if not reader.trailer["/Root"] or not reader.pages:
+                raise ValueError("PDF has no catalog or pages.")
+    except Exception as exc:
+        return {"code": "strict_pdf_read_failed", "filename": path.name,
+                "exception": type(exc).__name__, "message": str(exc)}
+    return None
+
+
+def pdf_receipt(result: dict) -> OperationText:
+    """Preserve the text tool contract and expose opt-in diagnostics to MCP."""
+    receipt = controller_message(result)
+    if "warnings" not in result:
+        return receipt
+    details = [
+        f"Warning: {w['filename']} ({w['code']}): {w['message']}" if isinstance(w, dict) else f"Warning: {w}"
+        for w in result["warnings"]
+    ]
+    return OperationText("\n".join([receipt, *details]), ok=receipt.ok, warnings=result["warnings"])
+
+
 def validate_pdf_export(filepath: os.PathLike[str] | str,
                         *, paper_size: str = "",
                         landscape: Optional[bool] = None,
                         required_text: Optional[List[str]] = None,
                         page_tolerance_mm: float = 0.5,
-                        minimum_margin_mm: float = 0.5) -> Dict[str, Any]:
+                        minimum_margin_mm: float = 0.5,
+                        strict_pdf_check: bool = False) -> Dict[str, Any]:
     path = Path(filepath)
     result: Dict[str, Any] = {
         "ok": False,
@@ -172,6 +202,8 @@ def validate_pdf_export(filepath: os.PathLike[str] | str,
     if not path.is_file() or path.stat().st_size <= 0:
         errors.append("missing_or_empty_pdf")
         return result
+    if strict_pdf_check and (warning := strict_pdf_warning(path)):
+        result["warnings"].append(warning)
     try:
         # AutoCAD 2020 may emit duplicate dictionary keys (for example
         # /PageMode); pypdf's non-strict reader retains the page for validation.
@@ -237,11 +269,15 @@ def validate_pdf_export(filepath: os.PathLike[str] | str,
             errors.append("required_text_missing")
     except Exception as exc:
         errors.append("invalid_or_unreadable_pdf")
-        result["warnings"].append(f"{type(exc).__name__}: {exc}")
+        if strict_pdf_check:
+            result["warnings"].append({"code": "invalid_or_unreadable_pdf", "filename": path.name,
+                                       "exception": type(exc).__name__, "message": str(exc)})
+        else:
+            result["warnings"].append(f"{type(exc).__name__}: {exc}")
 
     result["errors"] = list(dict.fromkeys(errors))
     result["ok"] = not result["errors"]
     return result
 
 
-__all__ = ["PAPER_SIZES_MM", "validate_pdf_export"]
+__all__ = ["PAPER_SIZES_MM", "pdf_receipt", "strict_pdf_warning", "validate_pdf_export"]

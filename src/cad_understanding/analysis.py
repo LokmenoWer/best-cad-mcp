@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.cad_database import CADDatabase
@@ -39,20 +40,25 @@ DOMAIN_KEYWORDS = {
     "mechanical": {
         "bolt", "hole", "shaft", "bearing", "gear", "plate", "section",
         "center", "centerline", "thread", "diameter", "radius", "mach",
+        "轴承", "键槽", "齿轮", "输入轴", "输出轴",
     },
     "architecture": {
         "wall", "door", "window", "room", "floor", "ceiling", "stair",
-        "grid", "a-", "plan", "elevation", "section",
+        "grid", "plan", "elevation", "section",
     },
     "electrical": {
         "wire", "circuit", "panel", "switch", "outlet", "device", "light",
-        "fixture", "cable", "conduit", "e-",
+        "fixture", "cable", "conduit",
     },
     "structural": {
         "beam", "column", "foundation", "rebar", "steel", "brace", "slab",
-        "s-", "grid",
+        "grid",
     },
 }
+
+DOMAIN_LAYER_PREFIXES = {"architecture": "a-", "electrical": "e-", "structural": "s-"}
+# Common fit designations, including "Ø25H7", "<>h6" and "H7/g6".
+_FIT_CODE = re.compile(r"(?<![a-z])(?:[fghjkmnp]|js)(?:[5-9]|1[0-8])(?![a-z0-9])")
 
 
 def _type_stats(entities: List[Dict[str, Any]]) -> Dict[str, int]:
@@ -95,48 +101,80 @@ def _block_summary(blocks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     ]
 
 
+def _domain_corpora(entities: list[dict], layers: list[dict], blocks: list[dict]) -> dict[str, set[str]]:
+    """Keep naming conventions separate from annotation content and CAD identifiers."""
+    layer_names = {str(row.get("name") or "").lower() for row in layers}
+    block_names = {str(row.get("name") or "").lower() for row in blocks}
+    annotations = set()
+    for entity in entities:
+        layer_names.add(str(entity.get("layer") or "").lower())
+        if "block" in entity_type(entity):
+            block_names.add(str(entity.get("name") or "").lower())
+        for fields in (entity, entity_geometry(entity), decode_json(entity.get("properties"))):
+            if not isinstance(fields, dict):
+                continue
+            for key in ("text", "text_string", "text_override", "dimension_text", "TextOverride"):
+                if fields.get(key):
+                    annotations.add(str(fields[key]).lower())
+            for key in ("block_name", "effective_name"):
+                if fields.get(key):
+                    block_names.add(str(fields[key]).lower())
+    return {"layer": layer_names, "block": block_names, "annotation": annotations}
+
+
 def _domain_scores(entities: List[Dict[str, Any]],
                    layers: List[Dict[str, Any]],
-                   blocks: List[Dict[str, Any]]) -> Tuple[str, List[Dict[str, Any]]]:
-    corpus = " ".join(
-        [entity_text(entity) for entity in entities]
-        + [str(layer.get("name", "")).lower() for layer in layers]
-        + [str(block.get("name", "")).lower() for block in blocks]
-    )
+                   blocks: List[Dict[str, Any]],
+                   domain_hint: Optional[str] = None) -> Tuple[str, List[Dict[str, Any]]]:
+    sources = _domain_corpora(entities, layers, blocks)
+    corpora = {source: " ".join(values) for source, values in sources.items()}
     entity_mix = _type_stats(entities)
     scores: Dict[str, float] = {domain: 0.0 for domain in DOMAIN_KEYWORDS}
-    evidence: Dict[str, List[str]] = {domain: [] for domain in DOMAIN_KEYWORDS}
+    evidence: dict[str, dict[str, list[str]]] = {domain: {} for domain in DOMAIN_KEYWORDS}
+
+    def record(domain: str, label: str, origins: list[str], points: float = 1.0) -> None:
+        scores[domain] += points
+        evidence[domain][label] = origins
+
+    # A repeated label or a layer shared by many entities is still one clue.
     for domain, keywords in DOMAIN_KEYWORDS.items():
-        for keyword in keywords:
-            count = corpus.count(keyword)
-            if count:
-                scores[domain] += count
-                evidence[domain].append(keyword)
+        for keyword in sorted(keywords):
+            origins = [key for key, text in corpora.items() if keyword in text]
+            if origins:
+                record(domain, keyword, origins)
+    for domain, prefix in DOMAIN_LAYER_PREFIXES.items():
+        if any(name.startswith(prefix) for name in sources["layer"]):
+            record(domain, prefix, ["layer"])
+
     circle_count = sum(c for t, c in entity_mix.items() if "circle" in t.lower())
     dim_count = sum(c for t, c in entity_mix.items() if "dimension" in t.lower())
     block_count = sum(c for t, c in entity_mix.items() if "block" in t.lower())
     line_count = sum(c for t, c in entity_mix.items() if "line" in t.lower())
     if circle_count >= 2 and dim_count:
-        scores["mechanical"] += 2.0
-        evidence["mechanical"].append("circle+dimension mix")
-    if block_count and "wire" in corpus:
-        scores["electrical"] += 2.0
-        evidence["electrical"].append("block+wire mix")
-    if line_count > circle_count * 3 and any("wall" in str(layer.get("name", "")).lower() for layer in layers):
-        scores["architecture"] += 2.0
-        evidence["architecture"].append("wall layers with linework")
+        record("mechanical", "circle+dimension mix", ["geometry"], 2.0)
+    if (circle_count or dim_count) and _FIT_CODE.search(corpora["annotation"]):
+        record("mechanical", "fit tolerance with circle or dimension", ["annotation", "geometry"])
+    if block_count and "wire" in evidence["electrical"]:
+        record("electrical", "block+wire mix", ["geometry", *evidence["electrical"]["wire"]], 2.0)
+    if line_count > circle_count * 3 and "wall" in corpora["layer"]:
+        record("architecture", "wall layers with linework", ["layer", "geometry"], 2.0)
+    hint = (domain_hint or "").lower().strip()
+    if hint in scores:
+        record(hint, "user domain_hint", ["domain_hint"], 2.0)
 
     ranked = []
     max_score = max(scores.values()) if scores else 0.0
     for domain, score in sorted(scores.items(), key=lambda item: -item[1]):
-        confidence = (score / max_score) if max_score else 0.0
+        relative_score = round(score / max_score, 3) if max_score else 0.0
         ranked.append({
             "domain": domain,
             "score": round(score, 3),
-            "confidence": round(confidence, 3),
-            "evidence": evidence[domain][:10],
+            "relative_score": relative_score,
+            "confidence": relative_score,  # Legacy alias, not a probability.
+            "evidence": list(evidence[domain])[:10],
+            "evidence_sources": evidence[domain],
         })
-    best = ranked[0]["domain"] if ranked and ranked[0]["score"] > 0 else "generic"
+    best = ranked[0]["domain"] if max_score else hint or "generic"
     return best, ranked
 
 
@@ -163,7 +201,9 @@ def summarize_drawing(level: str = "normal",
             "sample": topology_summary(db, limit=50),
             "summary_count": len(topology_summary(db, limit=100000)),
         },
+        "inferred_domain": domain,
         "possible_domains": ranked_domains,
+        "domain_score_margin": ranked_domains[0]["score"] - ranked_domains[1]["score"],
         "recommended_next_tools": [
             "detect_semantic_objects",
             "extract_drawing_constraints",
@@ -533,18 +573,11 @@ def analyze_drawing_intent(domain_hint: Optional[str] = None,
     entities = all_entities(db)
     layers = all_layers(db)
     blocks = all_blocks(db)
-    inferred, ranked = _domain_scores(entities, layers, blocks)
-    if domain_hint:
-        hint = domain_hint.lower().strip()
-        for item in ranked:
-            if item["domain"] == hint:
-                item["score"] = round(float(item["score"]) + 2.0, 3)
-                item["evidence"].append("user domain_hint")
-        ranked.sort(key=lambda item: -float(item["score"]))
-        inferred = ranked[0]["domain"] if ranked and ranked[0]["score"] > 0 else hint
+    inferred, ranked = _domain_scores(entities, layers, blocks, domain_hint)
     data = {
         "inferred_domain": inferred,
         "ranked_domains": ranked,
+        "domain_score_margin": ranked[0]["score"] - ranked[1]["score"],
         "entity_mix": _type_stats(entities),
         "layer_evidence": [layer.get("name") for layer in layers[:50]],
         "block_evidence": [block.get("name") for block in blocks[:50]],

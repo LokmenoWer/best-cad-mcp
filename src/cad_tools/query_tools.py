@@ -167,6 +167,11 @@ def scan_all_entities(clear_db: bool = True, max_entities: int = 5000,
             f"scan_id={state['scan_id']} complete={state['complete']} saved={state['saved']} "
             f"skipped={state['skipped']} next_offset={state['next_offset']}"
         )
+        lines.append(
+            f"drawing_id={state['drawing_id']} cache_hit={state['cache_hit']} "
+            f"previous_scan_id={state['previous_scan_id']} previous_entity_count={state['previous_entity_count']} "
+            f"entity_count_delta={state['entity_count_delta']}"
+        )
         if not state["complete"]:
             lines.append("Partial scan. Complete a replacement scan before whole-drawing validation.")
     if errors:

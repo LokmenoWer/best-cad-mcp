@@ -197,10 +197,19 @@ dimension_step = {
 ```
 
 - 依次指定两个特征。直线支持 `start`、`end`，圆和圆弧支持 `center`，正 Z 法向的曲线还支持沿测量方向的 `min`、`max` 极点。工具核对两条尺寸界线、圆弧范围和缩放后的测量值。引用随同一文档最近 256 个对齐标注暂存，不写入 DWG。重开后可用 `bind_dimension_to_geometry` 的 `feature_refs` 单次复核。
-- 在 CADPlan 顶层或 `validate_geometry` 传入 `annotation_boxes=[{"bbox":[165,285,194,293],"handles":["A1","A2"]}]`。填入框自身的图元句柄。其他直线或可定位的对齐、旋转尺寸线进入框内时，`annotation_overlap` 会报告高严重性问题。只接触框边的引线放行。缺少可靠定位点时返回警告。
+- **批量复核尺寸**。完整扫描原图后调用 `bind_all_dimensions`，保存 `data.reference_snapshot`。快照只包含已核实的显式特征引用。若要手工指定，传入 `feature_refs_by_handle={"107B": dimension_step["args"]["feature_refs"]}`，将示例中的 `107B` 换成实际标注句柄。每个尺寸的投影跨度乘 `DIMLFAC` 后应等于原生测量值。
+- **重开或另存后**，用相同的扫描选项完整扫描副本，把保存的整个对象作为 `reference_snapshot` 传给 `extract_drawing_constraints`，再运行 `check_drawing_constraints`。只想查看绑定时可传给 `bind_all_dimensions`。快照指纹允许路径、工作区和独立文字变化，核对非文字图元的句柄、类型、图层、几何和引用表。匹配失败会保留原有约束缓存。直接传入的 `feature_refs_by_handle` 视为本次新选取的特征，两种输入只能选一种。
+- **文字净空**。在 CADPlan 顶层或 `validate_geometry` 传入 `annotation_boxes=[{"bbox":[165,285,194,293],"handles":["A1","A2"]}]`。使用实际文字的轴对齐外接框和所属句柄，避免把箭头和尺寸界线框进去。其他直线、XY 平面内的圆和圆弧、可定位的对齐或旋转尺寸线进入框内会触发高严重性问题。仅接触边界时放行。`validation_report.coverage.annotation_overlap` 给出检查范围和状态，未传框时为 `missing_input`。
+- **重复线**。同一对直线只扣一次分，`evidence.reasons` 保留重复和完全重叠两个原因。`passed` 只反映是否存在高严重性或严重问题，仍需看 `issue_count`。用 `checks=["partial_line_overlaps"]` 单独复查部分共线重叠，不扣分。涉及填充时用 `detail_level="full"` 重扫，修复计划会保留填充引用的边界，引用不明时转为人工复核。
 - `extract_drawing_constraints` 和 `check_drawing_constraints` 默认返回全部结果。传 `detail="issues"` 只取违反和待核项，传 `detail="summary"` 只取计数。两者都保留完整缓存。
 - `add_table` 可分别设置 `unmerge_title=true` 和 `cell_alignment=5`，拆分首行并将全表居中。若创建后失败，先检查 `structuredContent.partial_table` 的句柄、阶段和从零计的行列。用 `copy_dimension_style(source="document", new_name="Assembly")` 保存当前文档覆盖值，省略 `source_name`。
 - 中断后查看 `get_cad_plan_run` 的 `run.evidence`。其中 `phase` 标明失败位置，`undo_requested` 只表示已请求撤销。核实原图并重扫后再决定剩余工作，避免重放未确认步骤。
+
+### 查看分类、扫描和打印结果
+
+- `summarize_drawing` 与 `analyze_drawing_intent` 返回首选领域、前两名分差 `domain_score_margin` 和命中来源 `evidence_sources`。`relative_score` 和兼容字段 `confidence` 表示相对最高分的比例。`A-`、`E-` 和 `S-` 只匹配图层名前缀。
+- 在扫描回执、CAD-IR 的 `quality.coverage.scan` 和 CADPlan 的 `data.validation_summary.scans` 查看图纸与扫描 ID、`cache_hit` 和 `entity_count_delta`。原生扫描始终重新读取。净变化只统计同一图纸前后两次完整扫描的数量差，没有可比基线时为 `null`。计划还列出各次扫描耗时。
+- 为 `export_pdf` 或 `plot_to_file` 设置 `strict_pdf_check=true`，额外严格读取 PDF 目录和页面树。重复的 `/PageMode` 等兼容性问题会写入 `structuredContent.warnings`。原有页面验收规则保持不变。
 
 ## 开发与验证
 

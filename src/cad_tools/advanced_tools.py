@@ -4,6 +4,7 @@ import json
 from src.operation_result import controller_message as _controller_message
 from src.cad_controller import CADController as _CADController, get_controller
 from src.cad_tools.query_tools import _selection_receipt
+from src.cad_tools.pdf_validation import pdf_receipt
 from src.cad_database import get_database
 from src.xdata import normalize_pairs as _normalize_xdata_pairs
 from src.cad_utils import prepare_drawing_layer as _prepare_drawing_layer
@@ -275,7 +276,8 @@ def plot_to_device(plot_config: str = "", use_current_device: bool = False) -> s
     return _controller_message(r)
 
 
-def plot_to_file(filepath: str, plot_config: str = "", layout_name: Optional[str] = None) -> str:
+def plot_to_file(filepath: str, plot_config: str = "", layout_name: Optional[str] = None,
+                 strict_pdf_check: bool = False) -> str:
     """将图纸打印到文件。
 
     Args:
@@ -283,8 +285,8 @@ def plot_to_file(filepath: str, plot_config: str = "", layout_name: Optional[str
         plot_config: 打印配置名称
         layout_name: 指定时仅打印同名活动布局，不自动切换布局。
     """
-    r = ctrl.plot_to_file(filepath, plot_config, layout_name=layout_name)
-    return _controller_message(r)
+    r = ctrl.plot_to_file(filepath, plot_config, layout_name=layout_name, strict_pdf_check=strict_pdf_check)
+    return pdf_receipt(r)
 
 
 def plot_preview(preview_type: int = 1) -> str:

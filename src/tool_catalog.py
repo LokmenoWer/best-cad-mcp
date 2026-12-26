@@ -271,19 +271,20 @@ _ADDITIONAL_DESCRIPTIONS = {
         "Use before simplifying complex drawings into generic geometry."
     ),
     "extract_drawing_constraints": (
-        "Extract geometric and dimensional constraints from scanned CAD "
-        "metadata. Use when design intent, alignment, symmetry, spacing, "
-        "or dimension consistency matters."
+        "Cache geometric and dimensional constraints. Optionally pass new feature_refs_by_handle "
+        "or the reference_snapshot from bind_all_dimensions before checking constraints."
     ),
     "bind_all_dimensions": (
-        "Bind dimension entities to likely geometry handles. Use before changing or validating dimensioned drawings."
+        "Bind scanned dimensions. Supply feature_refs_by_handle with two ordered {handle, snap} picks "
+        "per aligned dimension. Save data.reference_snapshot for verified reuse after reopening a copy."
     ),
     "check_drawing_constraints": (
         "Check extracted constraints against current geometry and report violations for repair planning."
     ),
     "validate_geometry": (
-        "Validate scanned geometry, annotations, layers, blocks, and "
-        "constraints. Use before and after repairs or complex generation."
+        "Validate scanned geometry, annotations, layers, blocks and constraints. Supply actual text "
+        "annotation_boxes for clearance. Inspect validation_report.coverage.annotation_overlap. "
+        "Request partial_line_overlaps explicitly for unscored review."
     ),
     "export_view_image_with_mapping": (
         "Export a clean view, overlay, pixel/world mapping, visible-handle "

@@ -1836,7 +1836,9 @@ class CADDatabase:
         with self._conn() as conn:
             self._ensure_context_rows(conn, ctx)
             if scan:
-                state = scan.advance(self._read_scan_state(conn))
+                previous = self._read_scan_state(conn)
+                state = scan.advance(previous)
+                state["drawing_id"] = ctx.drawing_id
                 if not scan.offset and scan.mode == "replace":
                     self._clear_entities_conn(conn, clear_annotations, clear_understanding)
                 elif clear_understanding:

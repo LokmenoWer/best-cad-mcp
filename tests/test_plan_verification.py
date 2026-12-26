@@ -62,6 +62,21 @@ def simulate_degenerate_output(ctrl):
     ctrl.doc.ModelSpace.AddLine.side_effect = lambda start, end: add(start, start)
 
 
+def test_scan_versions_cover_the_baseline_and_each_verified_step(drawing):
+    _, db, _ = drawing
+    result = plan.execute_cad_plan({"steps": [line(4), line(7)]}, allow_modify=True, validate_after_each_step=True)
+    assert result["ok"], result
+    scans = result["data"]["validation_summary"]["scans"]
+    assert [s["step_id"] for s in scans] == [None, "step_1", "step_2"]
+    assert [s["total_available"] for s in scans] == [0, 1, 2]
+    assert [s["entity_count_delta"] for s in scans] == [None, 1, 1]
+    assert all(s["drawing_id"] == db.get_context().drawing_id and not s["cache_hit"] for s in scans)
+    assert all(s["elapsed_ms"] >= 0 for s in scans)
+    assert len({s["scan_id"] for s in scans}) == 3
+    assert [s["previous_scan_id"] for s in scans[1:]] == [s["scan_id"] for s in scans[:-1]]
+    assert scans[-1]["scan_id"] == db.get_scan_state()["scan_id"]
+
+
 def test_each_step_validates_and_stops_at_new_high_before_next_write(drawing):
     ctrl, db, events = drawing
     simulate_degenerate_output(ctrl)

@@ -145,7 +145,8 @@ def staged_output(target: Path) -> Iterator[Path]:
         publish(path, target)
 
 
-def publish_plot(path: Path, target: Path, drawing_name: str) -> list[str]:
+def publish_plot(path: Path, target: Path, drawing_name: str, *,
+                 strict_pdf_warnings: list[dict] | None = None) -> list[str]:
     """Handle PlotToFile's driver extensions and SetLayoutsToPlot-generated names."""
     if path.is_file():
         files = [path]
@@ -170,10 +171,13 @@ def publish_plot(path: Path, target: Path, drawing_name: str) -> list[str]:
         check_output(item)
         if item.suffix.lower() == ".pdf":
             from pypdf import PdfReader
+            from src.cad_tools.pdf_validation import strict_pdf_warning
 
             with item.open("rb") as stream:
                 if not PdfReader(stream, strict=False).pages:
                     raise RuntimeError("PlotToFile produced a PDF without pages.")
+            if strict_pdf_warnings is not None and (warning := strict_pdf_warning(item)):
+                strict_pdf_warnings.append(warning)
         if destination != target and destination.exists():
             raise FileExistsError(f"Refused to overwrite a generated plot name: {destination.name}")
     for item, destination in zip(files, destinations):

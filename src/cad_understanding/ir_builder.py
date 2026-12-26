@@ -658,7 +658,8 @@ def _detail_sections(reader: IRReader, requested: list[str], stats: dict, valida
     return sections
 
 
-def _read_ir(reader: IRReader, profile: str, requested: list[str], limits: dict, warnings: list[str]) -> dict:
+def _read_ir(reader: IRReader, profile: str, requested: list[str], limits: dict, warnings: list[str],
+             *, rescan: bool) -> dict:
     ctx = reader.ctx
     validation = reader.validation("validation" in requested) or _default_validation()
     stats = reader.statistics(validation)
@@ -684,6 +685,9 @@ def _read_ir(reader: IRReader, profile: str, requested: list[str], limits: dict,
             warnings.append(f"{label} page truncated to {page['count']} of {page['total']} matching entities.")
     quality = _build_quality(stats, validation, page, include_entities="entities" in requested)
     scan = reader.scan_state()
+    if scan:
+        # Report reuse for this read only. The persisted receipt describes the native scan.
+        scan["cache_hit"] = bool(not rescan and scan.get("complete") and not scan.get("stale"))
     quality["coverage"]["scan"] = scan
     if scan and not scan.get("complete"):
         quality["scan_state"] = "scanned_with_gaps"
@@ -788,7 +792,7 @@ def build_drawing_ir(
     if scan_message:
         warnings.append(f"Rescan completed before building CAD-IR: {scan_message}")
     with db._conn() as conn:
-        return _read_ir(IRReader(conn, db.get_context(), predicate), profile, requested, limits, warnings)
+        return _read_ir(IRReader(conn, db.get_context(), predicate), profile, requested, limits, warnings, rescan=rescan)
 
 
 def get_cached_drawing_ir(database: Optional[CADDatabase] = None) -> Dict[str, Any]:

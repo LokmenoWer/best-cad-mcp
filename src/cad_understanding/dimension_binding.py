@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import heapq
 import json
 import math
@@ -224,6 +225,7 @@ def extract_dimension_geometry(entity: Dict[str, Any]) -> Dict[str, Any]:
 
 _CIRCULAR = {"radial", "diametric"}
 _LINEAR = {"linear", "aligned", "unknown"}
+DEFAULT_SPAN_TOLERANCE = 1e-3
 _MAX_CANDIDATES = 10
 _SPATIAL_RANGE = 12.0
 _MISSING_GEOMETRY_SCORE = 0.35
@@ -725,18 +727,96 @@ def _attach_primitive_keys(
             item["primitive_key"] = keys.get(item["handle"])
 
 
+class DimensionReferenceError(ValueError):
+    """A supplied reference table cannot be checked against this scan."""
+
+
+def _reference_table(feature_refs_by_handle, reference_snapshot) -> dict:
+    if reference_snapshot is not None:
+        if feature_refs_by_handle is not None:
+            raise DimensionReferenceError("Supply either new feature_refs_by_handle or a saved reference_snapshot.")
+        if (not isinstance(reference_snapshot, dict)
+                or reference_snapshot.keys() != {"version", "fingerprint", "feature_refs_by_handle"}
+                or type(reference_snapshot["version"]) is not int or reference_snapshot["version"] != 1
+                or not isinstance(reference_snapshot["fingerprint"], str)):
+            raise DimensionReferenceError("Invalid dimension reference snapshot. Expected version 1.")
+        feature_refs_by_handle = reference_snapshot["feature_refs_by_handle"]
+    if not isinstance(feature_refs_by_handle, dict) or not feature_refs_by_handle:
+        raise DimensionReferenceError("Expected a nonempty table of dimension handles and feature references.")
+    table = {}
+    for handle, pair in feature_refs_by_handle.items():
+        if not isinstance(handle, str) or not handle.isalnum() or handle.upper() in table:
+            raise DimensionReferenceError(f"Invalid or repeated dimension handle: {handle}.")
+        if not valid_feature_refs(pair):
+            raise DimensionReferenceError(f"Dimension {handle} requires two ordered handle/snap pairs.")
+        table[handle.upper()] = [{"handle": ref["handle"].upper(), "snap": ref["snap"]} for ref in pair]
+    return table
+
+
+def _reference_snapshot(conn, scope, params, table: dict) -> dict:
+    """Pin picks and scanned model geometry, independent of path, workspace and title text."""
+    digest = hashlib.sha256()
+
+    def include(value):
+        digest.update(json.dumps(value, sort_keys=True, separators=(",", ":")).encode())
+        digest.update(b"\n")
+
+    include(table)
+    rows = conn.execute(
+        f"""SELECT e.native_handle, e.type, e.layer, e.geometry, e.properties
+            FROM cad_entities e WHERE {scope} ORDER BY e.native_handle""", params,
+    )
+    for handle, kind, layer, geometry, properties in rows:
+        if kind in ("AcDbText", "AcDbMText", "Text", "MText"):
+            continue
+        shape = entity_geometry({"geometry": geometry})
+        # Session-only picks and planned anchors disappear on reopening. Native
+        # dimension origins, measurement and DIMLFAC may also live in properties.
+        props = {}
+        if "dimension" in str(kind).lower():
+            shape.pop("feature_refs", None)
+            shape.pop("planned_dimension_line_point", None)
+            props = decode_json(properties)
+        include([handle, kind, layer, shape, props])
+    return {"version": 1, "fingerprint": digest.hexdigest(), "feature_refs_by_handle": table}
+
+
+def reference_error_result(exc: DimensionReferenceError) -> ToolResult:
+    return error_result(
+        str(exc), data={"error_code": "invalid_dimension_references"},
+        next_tools=["scan_all_entities", "bind_all_dimensions"],
+    )
+
+
 def bind_dimensions_data(
     database: CADDatabase,
-    tolerance: float = 1e-3,
+    tolerance: float = DEFAULT_SPAN_TOLERANCE,
     *,
     handle: str | None = None,
     require_dimension: bool = False,
     feature_refs: list[dict] | None = None,
+    feature_refs_by_handle: dict | None = None,
+    reference_snapshot: dict | None = None,
+    snapshot_out: dict | None = None,
 ) -> list[dict]:
     """Read geometry and the selected candidates' primitive keys in one SQLite snapshot."""
     scope, params = database._entity_scope_clause("e")
     with database._conn() as conn:
         conn.execute("BEGIN")
+        supplied = {}
+        current = None
+        state = None
+        if feature_refs_by_handle is not None or reference_snapshot is not None:
+            supplied = _reference_table(feature_refs_by_handle, reference_snapshot)
+            state = database._read_scan_state(conn)
+            # Legacy callers can still check freshly chosen pairs. Reusing or
+            # exporting a snapshot needs proof of complete drawing coverage.
+            if (state or reference_snapshot is not None) and (not state.get("complete") or state.get("stale")):
+                raise DimensionReferenceError("Checking dimension references requires a complete, current scan.")
+            if reference_snapshot is not None:
+                current = _reference_snapshot(conn, scope, params, supplied)
+                if current["fingerprint"] != reference_snapshot["fingerprint"]:
+                    raise DimensionReferenceError("Dimension reference fingerprint mismatch. Review the drawing and picks.")
         selection = f"{_ENTITY_KIND} LIKE '%dimension%'" if handle is None else "e.native_handle=?"
         if require_dimension:
             # The public tool only accepts scanned annotations. Check the native
@@ -748,8 +828,11 @@ def bind_dimensions_data(
             params if handle is None else (*params, handle),
         )
         dimensions = []
+        aligned = set()
         for row in rows:
             entity = dict(row)
+            if entity["type"] == "AcDbAlignedDimension":
+                aligned.add(entity["handle"])
             entity["geometry"] = decode_json(entity["geometry"])
             entity["properties"] = decode_json(entity["properties"])
             dimensions.append(extract_dimension_geometry(entity))
@@ -759,6 +842,9 @@ def bind_dimensions_data(
         }
         if handle and feature_refs is not None:
             refs[handle] = feature_refs
+        if missing := supplied.keys() - aligned:
+            raise DimensionReferenceError(f"Missing or non-aligned dimension handles: {', '.join(sorted(missing))}.")
+        refs.update(supplied)
         inferred = [d for d in dimensions if d["dimension_handle"] not in refs] if refs else dimensions
         circles = _load_targets(conn, scope, params, inferred, circular=True, exclude=handle)
         lines = _load_targets(conn, scope, params, inferred, circular=False, exclude=handle)
@@ -779,11 +865,39 @@ def bind_dimensions_data(
             )
             entities = {h: {**entity_geometry({"geometry": g}), "type": kind} for h, kind, g in rows}
         by_handle = {d["dimension_handle"]: d for d in bindings}
-        return [
+        results = [
             _bind_features(d, refs[d["dimension_handle"]], entities, tolerance)
             if d["dimension_handle"] in refs else by_handle[d["dimension_handle"]]
             for d in dimensions
         ]
+        if reference_snapshot is not None and any(
+            row["status"] != "bound" and row["dimension_handle"] in supplied for row in results
+        ):
+            raise DimensionReferenceError("Saved dimension references failed the native feature span check.")
+        if snapshot_out is None:
+            return results
+        if state is None:
+            state = database._read_scan_state(conn)
+        if not state.get("complete") or state.get("stale"):
+            return results
+        verified = {}
+        for row in results:
+            key = row["dimension_handle"]
+            if row["status"] != "bound" or key not in refs or key not in aligned:
+                continue
+            # A looser ad hoc query must never export picks that constraint
+            # extraction would reject on this very same scan.
+            if tolerance != DEFAULT_SPAN_TOLERANCE:
+                checked = _bind_features(row, refs[key], entities, DEFAULT_SPAN_TOLERANCE)
+                if checked["status"] != "bound":
+                    continue
+            verified[key] = refs[key]
+        if verified:
+            table = _reference_table(verified, None)
+            if current is None or table != supplied:
+                current = _reference_snapshot(conn, scope, params, table)
+            snapshot_out.update(current)
+        return results
 
 
 def bind_dimension_to_geometry_data(
@@ -829,9 +943,19 @@ def bind_dimension_to_geometry(
     )
 
 
-def bind_all_dimensions(database: Optional[CADDatabase] = None, tolerance: float = 1e-3) -> ToolResult:
+def bind_all_dimensions(
+    database: Optional[CADDatabase] = None, tolerance: float = DEFAULT_SPAN_TOLERANCE, *,
+    feature_refs_by_handle: dict | None = None, reference_snapshot: dict | None = None,
+) -> ToolResult:
     db = get_db(database)
-    bindings = bind_dimensions_data(db, tolerance)
+    snapshot = {}
+    try:
+        bindings = bind_dimensions_data(
+            db, tolerance, feature_refs_by_handle=feature_refs_by_handle,
+            reference_snapshot=reference_snapshot, snapshot_out=snapshot,
+        )
+    except DimensionReferenceError as exc:
+        return reference_error_result(exc)
     counts: Dict[str, int] = {}
     for binding in bindings:
         status = str(binding.get("status") or "unknown")
@@ -840,10 +964,22 @@ def bind_all_dimensions(database: Optional[CADDatabase] = None, tolerance: float
         {str(binding.get("dimension_handle")) for binding in bindings if binding.get("dimension_handle")}
         | {h for binding in bindings for h in target_handles(binding)}
     )
+    warnings = ["Ambiguous dimensions remain unknown during constraint checks."]
+    exported = snapshot.get("feature_refs_by_handle", {})
+    omitted = [
+        b["dimension_handle"] for b in bindings
+        if b["status"] == "bound" and "feature_refs" in b and b["dimension_handle"] not in exported
+    ]
+    if omitted:
+        warnings.append(
+            f"Snapshot omitted {len(omitted)} spans. Export requires a complete current scan "
+            f"and the constraint tolerance of {DEFAULT_SPAN_TOLERANCE:g}."
+        )
     return ok_result(
         f"Bound {len(bindings)} dimension annotations.",
-        data={"bindings": bindings, "status_counts": counts},
+        data={"bindings": bindings, "status_counts": counts,
+              **({"reference_snapshot": snapshot} if snapshot else {})},
         handles=handles,
-        warnings=["Ambiguous dimensions remain unknown during constraint checks."],
+        warnings=warnings,
         next_tools=["extract_drawing_constraints", "check_drawing_constraints", "validate_geometry"],
     )

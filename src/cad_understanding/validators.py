@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from fractions import Fraction
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.cad_database import (
@@ -169,13 +170,15 @@ def _repair_evidence(database: CADDatabase, issues: list[dict]) -> dict[str, dic
     }
     if not handles:
         return {}
+    check_hatches = any(issue.get("issue_type") == "duplicate_entities" for issue in issues)
     scope, params = database._entity_scope_clause("e")
     with database._conn() as conn:
         rows = conn.execute(
             f"""SELECT e.native_handle AS handle, e.type, e.layer, e.color, e.linetype, e.lineweight, e.geometry, e.properties
                 FROM cad_entities e WHERE {scope}
-                AND e.native_handle IN (SELECT value FROM json_each(?))""",
-            (*params, json.dumps(sorted(handles))),
+                AND (e.native_handle IN (SELECT value FROM json_each(?))
+                     OR (? AND lower(e.type) IN ('hatch', 'acdbhatch')))""",
+            (*params, json.dumps(sorted(handles)), check_hatches),
         )
         return {row["handle"]: dict(row) for row in rows}
 
@@ -188,6 +191,24 @@ def _can_delete(issue_type: str, handles: list[str], evidence: dict[str, dict]) 
         first, second = (_entity_signature(evidence.get(handle, {})) for handle in handles)
         return first is not None and first == second
     return False
+
+
+def _hatch_boundaries(evidence: dict[str, dict]) -> set[str] | None:
+    """Unknown hatch associations cannot establish that a duplicate is disposable."""
+    protected = set()
+    for entity in evidence.values():
+        if entity_type(entity) not in {"hatch", "acdbhatch"}:
+            continue
+        geometry = entity_geometry(entity)
+        if geometry.get("associative") is False:
+            continue
+        handles = geometry.get("boundary_handles")
+        if not isinstance(handles, list) or not handles or not all(
+            isinstance(h, str) and h.strip() and h.strip().upper() not in {"0", "NONE"} for h in handles
+        ):
+            return None
+        protected.update(h.strip().upper() for h in handles)
+    return protected
 
 
 def _tiny_gap_issues(lines: List[Dict[str, Any]], tolerance: float = 1e-3) -> List[Dict[str, Any]]:
@@ -218,26 +239,81 @@ def _tiny_gap_issues(lines: List[Dict[str, Any]], tolerance: float = 1e-3) -> Li
     return issues
 
 
-def _overlapping_line_issues(lines: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    seen: Dict[tuple, str] = {}
+def _duplicate_issues(entities: list[dict], checks: list[str] | None, warnings: list[str]) -> list[dict]:
+    """One fix per redundant primitive, even when both exact checks are enabled."""
+    duplicates = _enabled(checks, "duplicate_entities")
+    overlaps = _enabled(checks, "overlapping_lines")
+    partial = bool(checks and "partial_line_overlaps" in checks)
+    if not (duplicates or overlaps or partial):
+        return []
+    seen: dict[tuple, str] = {}
     issues = []
-    for entity in lines:
+    skipped = 0
+    for entity in entities:
+        line = entity_type(entity) in {"line", "acdbline"}
+        if not duplicates and not line:
+            continue
         sig = _entity_signature(entity)
         if not sig:
+            skipped += 1
             continue
         handle = str(entity.get("handle"))
-        if sig in seen:
-            issues.append(_issue(
-                "overlapping_lines",
-                "medium",
-                "Line overlaps another line with identical endpoints.",
-                [seen[sig], handle],
-                evidence={"line_signature": sig[-1]},
-                repair_hint="Remove one duplicate line if it is unintended.",
-                suggested_tools=["propose_repair_plan", "dry_run_cad_plan"],
-            ))
-        else:
+        if sig not in seen:
             seen[sig] = handle
+            continue
+        if not (duplicates or overlaps):
+            continue
+        reasons = ["duplicate_entities"] if duplicates else []
+        evidence = {"reasons": reasons}
+        if duplicates:
+            evidence["signature"] = str(sig)[:300]
+        if line and overlaps:
+            reasons.append("overlapping_lines")
+            evidence["line_signature"] = sig[-1]
+        issues.append(_issue(
+            reasons[0], "medium",
+            "Line overlaps another line with identical endpoints." if line else "Entity appears to duplicate another entity.",
+            [seen[sig], handle],
+            bbox=bbox_from_row(entity), evidence=evidence,
+            repair_hint="Check hatch boundaries and design intent before removing a duplicate.",
+            suggested_tools=["propose_repair_plan", "dry_run_cad_plan"],
+        ))
+    if duplicates and skipped:
+        warnings.append(
+            f"Duplicate detection skipped {skipped} entities. It compares lines with XYZ endpoints "
+            "and circles with a 3D center, radius and unit normal on the same layer."
+        )
+    if partial:
+        issues.extend(_partial_line_overlaps(seen))
+    return issues
+
+
+def _partial_line_overlaps(unique: dict[tuple, str]) -> list[dict]:
+    """Sweep distinct collinear intervals. A shared endpoint alone is not an overlap."""
+    supports: dict[tuple, list[tuple]] = {}
+    for sig, handle in unique.items():
+        if sig[0] not in {"line", "acdbline"}:
+            continue
+        start, end = sig[-1]
+        # Lexicographic endpoint order is also interval order on this line.
+        # Use the scanned decimal coordinates to avoid slope/intercept rounding.
+        axis = next(i for i in range(3) if start[i] != end[i])
+        p, q = (tuple(Fraction(str(v)) for v in point) for point in (start, end))
+        slope = tuple((b - a) / (q[axis] - p[axis]) for a, b in zip(p, q))
+        intercept = tuple(a - m * p[axis] for a, m in zip(p, slope))
+        supports.setdefault((sig[:-1], slope, intercept), []).append((start, end, handle))
+    issues = []
+    for group in supports.values():
+        active = []
+        for start, end, handle in sorted(group):
+            active = [(tip, other) for tip, other in active if tip > start]
+            for tip, other in active:
+                issues.append(_issue(
+                    "partial_line_overlaps", "medium", "Distinct collinear lines share a segment.",
+                    [other, handle], evidence={"review_only": True, "shared_segment": [start, min(tip, end)]},
+                    repair_hint="Check hatch boundaries and design intent before trimming the shared segment.",
+                ))
+            active.append((end, handle))
     return issues
 
 
@@ -332,33 +408,7 @@ def validate_geometry(checks: Optional[List[str]] = None,
                     suggested_tools=["propose_repair_plan", "dry_run_cad_plan"],
                 ))
 
-    if _enabled(checks, "duplicate_entities"):
-        seen: Dict[tuple, str] = {}
-        skipped = 0
-        for entity in entities:
-            sig = _entity_signature(entity)
-            if sig is None:
-                skipped += 1
-                continue
-            handle = str(entity.get("handle"))
-            if sig in seen:
-                issues.append(_issue(
-                    "duplicate_entities",
-                    "medium",
-                    "Entity appears to duplicate another entity.",
-                    [seen[sig], handle],
-                    bbox=bbox_from_row(entity),
-                    evidence={"signature": str(sig)[:300]},
-                    repair_hint="Remove the duplicate if it is not intended.",
-                    suggested_tools=["propose_repair_plan", "dry_run_cad_plan"],
-                ))
-            else:
-                seen[sig] = handle
-        if skipped:
-            warnings.append(
-                f"Duplicate detection skipped {skipped} entities. It compares lines with XYZ endpoints "
-                "and circles with a 3D center, radius and unit normal on the same layer."
-            )
+    issues.extend(_duplicate_issues(entities, checks, warnings))
 
     if _enabled(checks, "tiny_gaps_between_endpoints"):
         issues.extend(_tiny_gap_issues(lines))
@@ -380,16 +430,19 @@ def validate_geometry(checks: Optional[List[str]] = None,
                     suggested_tools=["propose_repair_plan"],
                 ))
 
-    if _enabled(checks, "overlapping_lines"):
-        issues.extend(_overlapping_line_issues(lines))
-
-    if annotation_boxes and _enabled(checks, "annotation_overlap"):
-        for handle, segment, bounds, owners in annotation_crossings(entities, annotation_boxes, warnings):
+    annotation_coverage = {"status": "disabled", "box_count": len(annotation_boxes or [])}
+    if _enabled(checks, "annotation_overlap"):
+        if checks and not annotation_boxes:
+            warnings.append("Annotation overlap was not checked. Supply annotation_boxes for the text to protect.")
+        for handle, shape, bounds, owners in annotation_crossings(
+            entities, annotation_boxes or [], warnings, coverage=annotation_coverage,
+        ):
+            shape_key = "curve" if isinstance(shape, dict) else "segment"
             issues.append(_issue(
-                "annotation_overlap", "high", "A line enters a reserved annotation box.",
+                "annotation_overlap", "high", "Geometry enters a reserved annotation box.",
                 [handle, *owners], expected={"clear_box": bounds}, actual={"crossing_handle": handle},
-                bbox=tuple(bounds), evidence={"segment": segment, "owner_handles": owners},
-                repair_hint="Inspect the dimension line and move the annotation or its line clear of the frame.",
+                bbox=tuple(bounds), evidence={shape_key: shape, "owner_handles": owners},
+                repair_hint="Inspect the crossing and reposition the annotation or break the line if appropriate.",
             ))
 
     if _enabled(checks, "missing_dimensions_candidate"):
@@ -493,6 +546,7 @@ def validate_geometry(checks: Optional[List[str]] = None,
         "issue_count": len(issues),
         **validation_counts(issues),
         "issues": issues,
+        "coverage": {"annotation_overlap": annotation_coverage},
         "generated_at": now_iso(),
         "scope": {
             "drawing_id": db.get_context().drawing_id,
@@ -560,6 +614,7 @@ def propose_repair_plan(issue_ids: List[str], database: Optional[CADDatabase] = 
         return error_result("Expected a list of explicit boundary handles.")
     boundaries = {handle.upper() for handle in boundary_handles or []}
     evidence = _repair_evidence(database, selected)
+    hatch_boundaries = _hatch_boundaries(evidence)
     for index, issue in enumerate(selected, start=1):
         handles = list(dict.fromkeys(str(handle) for handle in issue.get("handles", []) if handle))
         affected.extend(handles)
@@ -572,6 +627,15 @@ def propose_repair_plan(issue_ids: List[str], database: Optional[CADDatabase] = 
             alternatives.append({**suggestion, "option": "manual_review", "reason": rationale})
             continue
         if _can_delete(issue_type, handles, evidence):
+            if issue_type == "duplicate_entities" and (
+                hatch_boundaries is None or target.upper() in hatch_boundaries
+            ):
+                alternatives.append({
+                    **suggestion, "option": "manual_review",
+                    "reason": ("Hatch references are incomplete. Rescan with detail_level='full' or inspect the boundaries."
+                               if hatch_boundaries is None else f"{target} is referenced by a hatch boundary."),
+                })
+                continue
             op, args, step_risk = "delete_entity", {"handle": target}, "high"
             alternatives.append({
                 **suggestion, "option": "keep_geometry",
