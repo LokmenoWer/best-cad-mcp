@@ -1,4 +1,4 @@
-[English](README.md) · **简体中文**　|　[安装](#安装) · [下载交互演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [打开整张图纸](examples/planetary-drive/orbit-10.pdf) · [实测报告](docs/validation-v1.10.0.md) · [版本说明](docs/releases/v1.10.1.md)
+[English](README.md) · **简体中文**　|　[安装](#安装) · [下载交互演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [打开整张图纸](examples/planetary-drive/orbit-10.pdf) · [实测报告](docs/validation-v1.10.0.md) · [版本说明](docs/releases/v1.10.2.md)
 
 [![best-cad-mcp v1.10.0。行星减速器拆解示意，橙色引线指向端盖上要扩大的安装孔。](docs/images/orbit-hero-zh.jpg)](examples/planetary-drive/README.md)
 
@@ -26,7 +26,7 @@
 准备一台 Windows 电脑、Python 3.11 或更高版本，以及支持 ActiveX 的正版桌面版 AutoCAD。先启动 AutoCAD，等它空闲，再用同一个 Windows 账户运行下面两条命令。模型由你使用的 MCP 客户端提供，服务通过本机标准输入输出通信。
 
 ```powershell
-python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.1"
+python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.2"
 cad-mcp-doctor --check-autocad
 ```
 
@@ -66,6 +66,10 @@ CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 </details>
 
 **第一次可以先试只读操作。** 在 AutoCAD 里选中一个尺寸标注，让智能体告诉你当前图纸的路径、选中对象的句柄、实际测量值和覆盖文字，先别改图。
+
+## 1.10.2 升级提示
+
+用 `bind_all_dimensions` 保存已核实的尺寸引用，重扫图纸副本后可批量复核。基准代号 `A-B` 不再触发建筑图分类。[图面检查](#复核开放轮廓和跨图元标注)支持检测穿过文字框的圆和圆弧，重复直线只扣一次分，修复建议会保护填充边界。还可查看[扫描和 PDF 检查结果](#查看分类扫描和打印结果)。
 
 ## 1.10.1 升级提示
 

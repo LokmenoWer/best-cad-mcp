@@ -1,0 +1,46 @@
+{
+  "versions": ["1.10.0", "1.10.2"],
+  "profile": "full",
+  "sdk": "2.0.0",
+  "pydantic": "2.13.4",
+  "protocol": "2026-07-28",
+  "scope": "Compared tools/list input schemas from the v1.10.0 and v1.10.1 Git archives and the 1.10.2 source tree with the same in-process MCP client. Optional additions include their advertised defaults.",
+  "tools": 331,
+  "added_tools": [],
+  "removed_tools": [],
+  "removed_parameters": [],
+  "newly_required_parameters": [],
+  "optional_parameters_added": {
+    "add_linear_dimension": {"feature_refs": null},
+    "add_table": {"cell_alignment": null, "unmerge_title": false},
+    "bind_all_dimensions": {"feature_refs_by_handle": null, "reference_snapshot": null},
+    "bind_dimension_to_geometry": {"feature_refs": null},
+    "check_drawing_constraints": {"detail": "full"},
+    "copy_dimension_style": {"source": "style"},
+    "export_pdf": {"strict_pdf_check": false},
+    "extract_drawing_constraints": {"detail": "full", "feature_refs_by_handle": null, "reference_snapshot": null},
+    "plot_to_file": {"strict_pdf_check": false},
+    "propose_repair_plan": {"boundary_handles": null},
+    "validate_geometry": {"annotation_boxes": null}
+  },
+  "no_longer_required_in_schema": {
+    "copy_dimension_style": ["new_name", "source_name"]
+  },
+  "runtime_validation": "copy_dimension_style requires a nonempty new_name for either source. Supply source_name only for a named style.",
+  "since_previous_patch": {
+    "versions": ["1.10.1", "1.10.2"],
+    "optional_parameters_added": {
+      "bind_all_dimensions": {"feature_refs_by_handle": null, "reference_snapshot": null},
+      "export_pdf": {"strict_pdf_check": false},
+      "extract_drawing_constraints": {"feature_refs_by_handle": null, "reference_snapshot": null},
+      "plot_to_file": {"strict_pdf_check": false}
+    },
+    "other_input_schema_changes": []
+  },
+  "input_schema_sha256": {
+    "encoding": "UTF-8 JSON object keyed by tool name with each inputSchema as the value, sorted keys, no extra whitespace, ensure_ascii=False.",
+    "1.10.0": "b83a3a1990f28677ea0bc2367fb1e45400e432d7ebf6bd434e9b2eeb3179009e",
+    "1.10.1": "160502d0394055ca969f1ac1949eae80683851a82b4a231b2b690a2f0492515f",
+    "1.10.2": "a6e0685c597cdab130d5de42bd677a47fb3eedf4df47ccc45cd75ed250ecc8f1"
+  }
+}
