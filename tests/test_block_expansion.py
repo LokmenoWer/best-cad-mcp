@@ -330,3 +330,28 @@ def test_entity_read_errors_are_isolated_and_reported():
 
     assert [item["handle"] for item in result["entities"]] == ["R2"]
     assert result["errors"] == [{"handle": "", "error": "bad COM entity"}]
+
+
+@pytest.mark.parametrize(
+    "neighbour",
+    [
+        rectangle("EDGE", x=2, y=0, width=1, height=1),  # shares part of the right edge
+        rectangle("CORNER", x=2, y=2, width=1, height=1),  # first vertex is the shared corner
+    ],
+    ids=["shared-edge", "shared-corner"],
+)
+def test_adjacent_hatch_loops_are_not_treated_as_holes(neighbour):
+    outer = rectangle("OUTER", width=2, height=2)
+    hatch = entity("AcDbHatch", "H", NumberOfLoops=2, GetLoopAt=lambda index: ([outer], [neighbour])[index])
+    result = BlockExpansionEngine(document([hatch])).expand()
+
+    assert result["entities"][0]["area"] == pytest.approx(5.0)
+
+
+def test_hole_touching_the_outer_boundary_is_still_subtracted():
+    outer = rectangle("OUTER", width=10, height=10)
+    notch = rectangle("NOTCH", x=0, y=0, width=2, height=2)  # inside, sharing the outer corner
+    hatch = entity("AcDbHatch", "H", NumberOfLoops=2, GetLoopAt=lambda index: ([outer], [notch])[index])
+    result = BlockExpansionEngine(document([hatch])).expand()
+
+    assert result["entities"][0]["area"] == pytest.approx(96.0)

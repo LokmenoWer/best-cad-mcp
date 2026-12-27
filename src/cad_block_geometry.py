@@ -251,7 +251,8 @@ def _signed_area(points: Sequence[Sequence[float]]) -> float:
                      for i in range(len(points)))
 
 
-def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]) -> bool:
+def _point_location(point: Sequence[float], polygon: Sequence[Sequence[float]]) -> int:
+    """Return 1 inside, 0 on the boundary and -1 outside the polygon."""
     x, y = point[:2]
     inside = False
     for i, start in enumerate(polygon):
@@ -260,19 +261,41 @@ def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]
         cross = (x - start[0]) * dy - (y - start[1]) * dx
         if abs(cross) <= 1e-10 and min(start[0], end[0]) - 1e-10 <= x <= max(start[0], end[0]) + 1e-10 \
                 and min(start[1], end[1]) - 1e-10 <= y <= max(start[1], end[1]) + 1e-10:
-            return True
+            return 0
         if (start[1] > y) != (end[1] > y):
             intersection = start[0] + (y - start[1]) * dx / dy
             if x < intersection:
                 inside = not inside
-    return inside
+    return 1 if inside else -1
+
+
+def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]) -> bool:
+    return _point_location(point, polygon) >= 0
+
+
+def _loop_inside(points: Sequence[Sequence[float]], other: Sequence[Sequence[float]]) -> bool:
+    """Decide containment from a probe that is not on the other loop's boundary.
+
+    Adjacent loops in one hatch can share a vertex or an edge. A shared point
+    says nothing about nesting, so try every vertex and edge midpoint first.
+    """
+    count = len(points)
+    probes = list(points) + [
+        [(points[i][0] + points[(i + 1) % count][0]) / 2.0, (points[i][1] + points[(i + 1) % count][1]) / 2.0]
+        for i in range(count)
+    ]
+    for probe in probes:
+        location = _point_location(probe, other)
+        if location:
+            return location > 0
+    # Every probe lies on the other boundary, e.g. a duplicated loop.
+    return True
 
 
 def _loop_depths(loops: Sequence[Dict[str, Any]]) -> List[int]:
     depths = []
     for index, loop in enumerate(loops):
         points = loop["points"]
-        probe = points[0]
         depth = 0
         for other_index, other in enumerate(loops):
             if index == other_index or len(other["points"]) < 3:
@@ -281,7 +304,7 @@ def _loop_depths(loops: Sequence[Dict[str, Any]]) -> List[int]:
             this_area = abs(_signed_area(points))
             if other_area < this_area or (other_area == this_area and other_index > index):
                 continue
-            if _point_in_polygon(probe, other["points"]):
+            if _loop_inside(points, other["points"]):
                 depth += 1
         depths.append(depth)
     return depths
