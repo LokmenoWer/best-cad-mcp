@@ -355,3 +355,35 @@ def test_hole_touching_the_outer_boundary_is_still_subtracted():
     result = BlockExpansionEngine(document([hatch])).expand()
 
     assert result["entities"][0]["area"] == pytest.approx(96.0)
+
+
+def test_tangent_curved_hole_not_added_as_separate_region():
+    outer = entity('AcDbCircle', 'O', Center=(0.0, 0.0, 0.0), Radius=10.0, Normal=(0.0, 0.0, 1.0))
+    hole = entity('AcDbPolyline', 'I', Coordinates=(10.0, 0.0, -9.8, 0.0), Closed=True,
+                  Normal=(0.0, 0.0, 1.0), Elevation=0.0, GetBulge=lambda _: 1.0)
+    hatch = entity('AcDbHatch', 'H', NumberOfLoops=2, GetLoopAt=lambda i: ([outer], [hole])[i])
+    result = BlockExpansionEngine(document([hatch])).expand()
+    assert result['entities'][0]['area'] == pytest.approx(5.864031504601201)
+    summary = summarize_area(result['entities'])
+    if summary['union_available']:
+        assert summary['effective_union_area'] == pytest.approx(5.946678991339361)
+
+
+def test_dense_shared_boundary_needs_one_point_location_scan(monkeypatch):
+    from src import cad_block_geometry as geometry
+    n = 4000
+    def polygon(name, height):
+        points = [(i / n * 10, 0.0) for i in range(n + 1)] + [(10.0, height), (0.0, height)]
+        return entity('AcDbPolyline', name, Coordinates=tuple(v for p in points for v in p), Closed=True,
+                      Normal=(0.0, 0.0, 1.0), Elevation=0.0, GetBulge=lambda _: 0.0)
+    outer, hole = polygon('O', 10.0), polygon('I', 2.0)
+    hatch = entity('AcDbHatch', 'H', NumberOfLoops=2, GetLoopAt=lambda i: ([outer], [hole])[i])
+    real = geometry._point_location
+    calls = []
+    def count(point, polygon):
+        calls.append(point)
+        return real(point, polygon)
+    monkeypatch.setattr(geometry, '_point_location', count)
+    result = BlockExpansionEngine(document([hatch])).expand(max_entities=1)
+    assert result['entities'][0]['area'] == pytest.approx(80.0)
+    assert len(calls) == 1

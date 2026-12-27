@@ -274,22 +274,32 @@ def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]
 
 
 def _loop_inside(points: Sequence[Sequence[float]], other: Sequence[Sequence[float]]) -> bool:
-    """Decide containment from a probe that is not on the other loop's boundary.
+    """Test an interior witness rather than sampled boundary vertices.
 
-    Adjacent loops in one hatch can share a vertex or an edge. A shared point
-    says nothing about nesting, so try every vertex and edge midpoint first.
+    A scanline between vertex heights intersects a simple polygon in pairs.
+    A midpoint of its widest interior interval avoids shared edges and the
+    chord approximation errors near a curved boundary. Only one test against
+    the other polygon is needed, even if thousands of vertices are shared.
     """
-    count = len(points)
-    probes = list(points) + [
-        [(points[i][0] + points[(i + 1) % count][0]) / 2.0, (points[i][1] + points[(i + 1) % count][1]) / 2.0]
-        for i in range(count)
-    ]
-    for probe in probes:
-        location = _point_location(probe, other)
-        if location:
-            return location > 0
-    # Every probe lies on the other boundary, e.g. a duplicated loop.
-    return True
+    heights = sorted({point[1] for point in points})
+    if len(heights) < 2:
+        return _point_in_polygon(points[0], other)
+    middle = (heights[0] + heights[-1]) / 2.0
+    low, high = min(zip(heights, heights[1:]), key=lambda pair: abs((pair[0] + pair[1]) / 2.0 - middle))
+    y = low + (high - low) / 2.0
+    crossings = []
+    for i, start in enumerate(points):
+        end = points[(i + 1) % len(points)]
+        if (start[1] > y) != (end[1] > y):
+            crossings.append(start[0] + (y - start[1]) * (end[0] - start[0]) / (end[1] - start[1]))
+    crossings.sort()
+    intervals = list(zip(crossings[::2], crossings[1::2]))
+    if not intervals:
+        return _point_in_polygon(points[0], other)
+    left, right = max(intervals, key=lambda pair: pair[1] - pair[0])
+    if right <= left:
+        return _point_in_polygon(points[0], other)
+    return _point_in_polygon((left + (right - left) / 2.0, y), other)
 
 
 def _loop_depths(loops: Sequence[Dict[str, Any]]) -> List[int]:
