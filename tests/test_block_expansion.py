@@ -348,6 +348,37 @@ def test_adjacent_hatch_loops_are_not_treated_as_holes(neighbour):
     assert result["entities"][0]["area"] == pytest.approx(5.0)
 
 
+def test_rotated_concave_hatch_keeps_both_sides_of_shared_edge():
+    # At 180 degrees, roundoff splits the shared edge into nearly identical Y levels.
+    right = rectangle("R", x=1, y=-2, width=2, height=3)
+    left = entity(
+        "AcDbPolyline", "L", Closed=True, GetBulge=lambda _: 0.0,
+        Coordinates=(0, 0, 1, 0, 1, 1, 3, 1, 3, 2, 0, 2),
+    )
+    hatch = entity("AcDbHatch", "H", NumberOfLoops=2, GetLoopAt=lambda i: ([right], [left])[i])
+    insert = reference("I", "PAIR", Rotation=math.pi)
+    doc = document([insert], {"PAIR": block("PAIR", [hatch])})
+    result = BlockExpansionEngine(doc).expand(expand_blocks=True)
+
+    assert result["entities"][0]["area"] == pytest.approx(10.0)
+    assert summarize_area(result["entities"])["effective_union_area"] == pytest.approx(10.0)
+
+
+def test_concave_hole_with_thin_spine_inside_circle():
+    # The C fits inside the circle, but its thin spine lies beyond a sampled chord.
+    outer = entity("AcDbCircle", "O", Center=(0, 0, 0), Radius=10.0)
+    hole = entity(
+        "AcDbPolyline", "C", Closed=True, GetBulge=lambda _: 0.0,
+        Coordinates=(5, -0.9, 5, -0.5, -9.93, -0.5, -9.93, 0.5, 5, 0.5, 5, 0.9, -9.95, 0.9, -9.95, -0.9),
+    )
+    hatch = entity("AcDbHatch", "H", NumberOfLoops=2, GetLoopAt=lambda i: ([outer], [hole])[i])
+    circle, filled = BlockExpansionEngine(document([outer, hatch])).expand()["entities"]
+
+    hole_area = 2 * 14.95 * 0.4 + 0.02 * 1.0
+    assert filled["area"] == pytest.approx(circle["area"] - hole_area)
+    assert summarize_area([filled])["effective_union_area"] == pytest.approx(filled["area"], abs=0.1)
+
+
 def test_hole_touching_the_outer_boundary_is_still_subtracted():
     outer = rectangle("OUTER", width=10, height=10)
     notch = rectangle("NOTCH", x=0, y=0, width=2, height=2)  # inside, sharing the outer corner
