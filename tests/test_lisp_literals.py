@@ -48,6 +48,29 @@ def test_lisp_number_rejects_non_finite_and_code():
         lisp_number('1); (command "ERASE")', "radius")
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        1.2345678901234567,
+        -1.2345678901234567,
+        1000000.000001,
+        "1000000.000002",
+        1.2345678901234567e-18,
+        1.2345678901234567e18,
+    ],
+)
+def test_lisp_number_preserves_float_precision(value):
+    assert float(lisp_number(value)) == float(value)
+
+
+def test_lisp_point_keeps_nearby_large_coordinates_distinct():
+    first = (1000000.000001, -2000000.000001, 0)
+    second = (1000000.000002, -2000000.000002, 0)
+    assert lisp_point(first) != lisp_point(second)
+    for point in (first, second):
+        assert tuple(map(float, lisp_point(point)[6:-1].split())) == point
+
+
 def test_lisp_point_and_quoted_text_are_literals():
     assert lisp_point([1, 2, 3], "point") == "(list 1 2 3)"
     assert lisp_quoted('block"name', "block_name") == 'block\\"name'

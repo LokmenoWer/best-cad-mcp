@@ -298,6 +298,10 @@ def lisp_number(value: Any, name: str = "value") -> str:
     if not math.isfinite(number):
         raise ValueError(f"非法数值 {name}: {value!r}")
     text = format(number, ".12g")
+    if float(text) != number:
+        # Keep compact literals for ordinary values, but do not collapse
+        # distinct nearby coordinates when the short form loses precision.
+        text = repr(number)
     if not _LISP_NUMBER_RE.fullmatch(text):
         raise ValueError(f"非法数值 {name}: {value!r}")
     return text
