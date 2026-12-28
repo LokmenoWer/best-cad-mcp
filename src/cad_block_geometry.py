@@ -251,7 +251,8 @@ def _signed_area(points: Sequence[Sequence[float]]) -> float:
                      for i in range(len(points)))
 
 
-def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]) -> bool:
+def _point_location(point: Sequence[float], polygon: Sequence[Sequence[float]]) -> int:
+    """Return 1 inside, 0 on the boundary and -1 outside the polygon."""
     x, y = point[:2]
     inside = False
     for i, start in enumerate(polygon):
@@ -260,27 +261,62 @@ def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]
         cross = (x - start[0]) * dy - (y - start[1]) * dx
         if abs(cross) <= 1e-10 and min(start[0], end[0]) - 1e-10 <= x <= max(start[0], end[0]) + 1e-10 \
                 and min(start[1], end[1]) - 1e-10 <= y <= max(start[1], end[1]) + 1e-10:
-            return True
+            return 0
         if (start[1] > y) != (end[1] > y):
             intersection = start[0] + (y - start[1]) * dx / dy
             if x < intersection:
                 inside = not inside
-    return inside
+    return 1 if inside else -1
+
+
+def _point_in_polygon(point: Sequence[float], polygon: Sequence[Sequence[float]]) -> bool:
+    return _point_location(point, polygon) >= 0
+
+
+def _loop_probe(points: Sequence[Sequence[float]]) -> Sequence[float]:
+    """Pick one interior point for all containment tests of a simple loop."""
+    probe = points[0]
+    best_span = 0.0
+    for fixed, along in ((1, 0), (0, 1)):
+        # Scan midway across the largest gap so nearly coincident vertex
+        # levels after a block rotation cannot pin the scan to a shared edge.
+        levels = sorted({point[fixed] for point in points})
+        if len(levels) < 2:
+            continue
+        low, high = max(zip(levels, levels[1:]), key=lambda pair: pair[1] - pair[0])
+        level = low + (high - low) / 2.0
+        crossings = []
+        for i, start in enumerate(points):
+            end = points[(i + 1) % len(points)]
+            if (start[fixed] > level) != (end[fixed] > level):
+                t = (level - start[fixed]) / (end[fixed] - start[fixed])
+                crossings.append(start[along] + t * (end[along] - start[along]))
+
+        # Paired crossings bound interior intervals. Prefer room in both
+        # directions to avoid thin parts near approximated curved boundaries.
+        crossings.sort()
+        for left, right in zip(crossings[::2], crossings[1::2]):
+            span = min(high - low, right - left)
+            if span > best_span:
+                best_span = span
+                midpoint = left + (right - left) / 2.0
+                probe = (midpoint, level) if fixed == 1 else (level, midpoint)
+    return probe
 
 
 def _loop_depths(loops: Sequence[Dict[str, Any]]) -> List[int]:
+    areas = [abs(_signed_area(loop["points"])) for loop in loops]
     depths = []
     for index, loop in enumerate(loops):
-        points = loop["points"]
-        probe = points[0]
+        probe = None
         depth = 0
         for other_index, other in enumerate(loops):
             if index == other_index or len(other["points"]) < 3:
                 continue
-            other_area = abs(_signed_area(other["points"]))
-            this_area = abs(_signed_area(points))
-            if other_area < this_area or (other_area == this_area and other_index > index):
+            if areas[other_index] < areas[index] or (areas[other_index] == areas[index] and other_index > index):
                 continue
+            if probe is None:
+                probe = _loop_probe(loop["points"])
             if _point_in_polygon(probe, other["points"]):
                 depth += 1
         depths.append(depth)
