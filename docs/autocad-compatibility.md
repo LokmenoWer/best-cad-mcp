@@ -4,6 +4,8 @@ The v1.10.0 checks used the Simplified Chinese desktop edition of AutoCAD 2020 o
 
 [Tool-by-tool results](evidence/v1.10.0/autocad-capabilities.json) · [Dimension readbacks](evidence/v1.10.0/dimension-edits.json) · [ActiveX type library](evidence/v1.10.0/activex-audit.md) · [Recorded calls](evidence/v1.10.0/dispatch-counts.md) · [Example DWGs](../examples/planetary-drive/README.md)
 
+For a connection check on another release, run only the target CAD application and use `cad-mcp-doctor --check-autocad --json`. The `autocad_com_live` check reports the ProgID that actually connected. If `progid_fallback` is true, a different ProgID worked after the one in `CAD_MCP_AUTOCAD_PROGID` failed. Confirm the product and version in the running application, especially for a generic alias. Test drawing reads separately.
+
 ## Can I change the label without changing the measurement?
 
 Yes. On the test drawing the diameter was 20 mm before and after the change. The radial dimension measured 10 mm. Both saved the exact override `REF <>` and the requested text positions. The aligned dimension reverted to automatic text and still measured 40 mm after reopening.

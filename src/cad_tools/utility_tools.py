@@ -312,10 +312,13 @@ def check_runtime_environment(check_autocad: bool = False,
 
     autocad_required = bool(check_autocad)
     connection_help = "Start and license AutoCAD under this Windows user, then retry."
+    progid = None
     if check_autocad:
         try:
-            autocad_ok = bool(ctrl.connect(visible=True))
+            autocad_ok = bool(ctrl.connect(visible=False))
             detail = "connected" if autocad_ok else "AutoCAD COM connection failed"
+            if autocad_ok:
+                progid = ctrl.last_attach_progid
             if not autocad_ok and (getattr(ctrl, "last_com_error", None) or {}).get("category") == "temporarily_busy":
                 detail = "AutoCAD is running but busy or waiting for input"
                 connection_help = "Finish the current command or dialog in AutoCAD and check is_autocad_idle."
@@ -325,13 +328,21 @@ def check_runtime_environment(check_autocad: bool = False,
     else:
         autocad_ok = True
         detail = "skipped; pass check_autocad=True before live drawing/editing"
-    checks.append(_preflight_check(
+    live = _preflight_check(
         "autocad_com_live",
         autocad_ok,
         autocad_required,
         detail,
         connection_help,
-    ))
+    )
+    if progid:
+        requested = os.environ.get("CAD_MCP_AUTOCAD_PROGID", "").strip()
+        fallback = bool(requested) and requested.casefold() != progid.casefold()
+        live.update(progid=progid, progid_fallback=fallback)
+        live["detail"] += f" via {progid}"
+        if fallback:
+            live["detail"] += " (fallback from CAD_MCP_AUTOCAD_PROGID)"
+    checks.append(live)
 
     python_visual_renderer = ""
     if _module_available("cairosvg") and _module_available("PIL"):

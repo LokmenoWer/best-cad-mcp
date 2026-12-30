@@ -1,9 +1,11 @@
 import json
 import tomllib
+from types import SimpleNamespace
 
 import pytest
 
 from src import doctor
+from src.cad_controller import CADController
 from src.cad_tools import utility_tools
 
 
@@ -50,6 +52,38 @@ def test_doctor_cli_json_success(monkeypatch, capsys):
 
     assert exit_code == 0
     assert output["ok"] is True
+
+
+@pytest.mark.parametrize("fallback", [False, True])
+def test_doctor_reports_successful_progid_without_changing_visibility(monkeypatch, capsys, fallback):
+    monkeypatch.setattr(CADController, "_instance", None)
+    controller = CADController()
+    monkeypatch.setattr(utility_tools, "ctrl", controller)
+    requested = "AutoCAD.Application.24.0"
+    matched = "AutoCAD.Application" if fallback else requested
+    monkeypatch.setenv("CAD_MCP_AUTOCAD_PROGID", requested)
+    monkeypatch.setattr(controller, "_autocad_prog_id_candidates", lambda: [requested, "AutoCAD.Application"])
+    app = SimpleNamespace(Visible=False, Documents=SimpleNamespace(Count=0))
+
+    def attach(progid):
+        if progid != matched:
+            raise OSError(progid)
+        return app
+
+    monkeypatch.setattr("win32com.client.GetActiveObject", attach)
+    doctor.main(["--check-autocad", "--json"])
+    report = json.loads(capsys.readouterr().out)
+    live = next(row for row in report["data"]["checks"] if row["name"] == "autocad_com_live")
+    assert live["ok"] and live["progid"] == matched
+    assert live["progid_fallback"] is fallback
+    assert matched in doctor.format_human(report)
+    assert app.Visible is False
+
+    # A later failed probe must not advertise the previous match.
+    monkeypatch.setattr(controller, "_autocad_prog_id_candidates", lambda: [])
+    failed = utility_tools.check_runtime_environment(check_autocad=True)
+    blocker = next(row for row in failed["data"]["blockers"] if row["name"] == "autocad_com_live")
+    assert "progid" not in blocker
 
 
 def test_doctor_cli_human_failure(monkeypatch, capsys):
