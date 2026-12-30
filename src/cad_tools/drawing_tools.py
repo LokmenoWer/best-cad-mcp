@@ -2,6 +2,7 @@
 import logging
 import math
 from typing import Optional, List, Tuple
+from src import image_artifacts
 from src.operation_result import controller_message as _controller_message
 from src.cad_controller import get_controller
 from src.cad_database import get_database
@@ -674,6 +675,11 @@ def draw_raster_image(filepath: str, insert_x: float, insert_y: float,
         rotation: 旋转角度（度，默认0）
         layer:    图层名称
     """
+    # AddRaster opens the file in AutoCAD. Reject it before changing layers.
+    try:
+        filepath = str(image_artifacts.input_path(filepath))
+    except (ValueError, OSError) as exc:
+        return _format_error(str(exc))
     if error := _prepare_drawing_layer(ctrl, layer):
         return error
     img = ctrl.add_raster_image(filepath, insert_x, insert_y, scale, rotation, insert_z)

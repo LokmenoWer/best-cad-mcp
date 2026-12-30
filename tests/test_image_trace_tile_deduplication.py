@@ -9,6 +9,8 @@ from src.cad_understanding.image_trace import (
     validate_image_drawing_spec,
 )
 
+pytestmark = pytest.mark.usefixtures("image_workspace")
+
 
 def _database(tmp_path: Path) -> CADDatabase:
     database = CADDatabase(str(tmp_path / "cad.db"))

@@ -14,6 +14,7 @@ from typing import Iterable, Sequence
 
 import pytest
 
+from image_fixtures import install_view_export
 from src.cad_database import CADDatabase
 from src.cad_understanding import view_grounding
 from src.cad_understanding.semantic_graph import detect_semantic_objects
@@ -23,6 +24,8 @@ from src.cad_understanding.view_grounding import (
     ground_vlm_region,
 )
 from src.cad_understanding.vlm import submit_vlm_review
+
+pytestmark = pytest.mark.usefixtures("image_workspace")
 
 
 def _make_db(tmp_path: Path, drawing_name: str) -> CADDatabase:
@@ -123,9 +126,8 @@ def _export_png_scene(
     tile_size: int = 384,
     tile_overlap: float = 0.25,
 ) -> dict:
-    image_module = pytest.importorskip("PIL.Image")
     clean_path = tmp_path / f"{name}.png"
-    image_module.new("RGB", image_size, "white").save(clean_path)
+    install_view_export(monkeypatch, image_size)
     _force_view(monkeypatch, extent)
     result = export_view_image_with_mapping(
         filepath=str(clean_path),

@@ -3,6 +3,8 @@ from datetime import datetime
 import math
 from pathlib import Path
 from typing import Optional, List
+from src import cad_export, image_artifacts
+from src.operation_result import OperationText
 from src.operation_result import controller_message as _controller_message
 from src.operation_result import failure_message as _failure_message
 from src.cad_controller import get_controller
@@ -100,7 +102,14 @@ def export_image(filepath: str) -> str:
     if ext not in {"", ".bmp", ".wmf"}:
         return "ERROR: export_image requires a .bmp or .wmf filename."
     ext = ext.lstrip(".").upper() or "BMP"
-    r = ctrl.export_drawing(filepath, ext)
+    try:
+        target = cad_export.output_path(filepath, ext)
+    except (OSError, ValueError) as exc:
+        return f"ERROR: {exc}"
+    r = ctrl.export_drawing(str(target), ext)
+    if not isinstance(r, dict) or r.get("success", r.get("ok")) is not True:
+        message = (r.get("message") or r.get("error")) if isinstance(r, dict) else ""
+        return OperationText(message or "ERROR: Image export was not confirmed.", ok=False)
     return _controller_message(r)
 
 
@@ -113,10 +122,8 @@ def export_view_image(filepath: Optional[str] = None,
     the reliable AutoCAD COM image export format in this server.
     """
     if filepath is None or not str(filepath).strip():
-        out_dir = Path.cwd() / "cad_visual_exports"
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filepath = str(out_dir / f"cad_view_{stamp}.wmf")
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+        filepath = f"cad_view_{stamp}.wmf"
 
     suffix = Path(filepath).suffix.lower()
     if suffix not in {".wmf", ".bmp"}:
@@ -127,6 +134,10 @@ def export_view_image(filepath: Optional[str] = None,
             "if a raster PNG/JPG is required."
         )
 
+    try:
+        filepath = str(image_artifacts.output_path(filepath))
+    except (OSError, ValueError) as exc:
+        return f"ERROR: {exc}"
     if zoom_extents_first:
         try:
             # The WMF/BMP export already regenerates all viewports and waits
@@ -140,7 +151,7 @@ def export_view_image(filepath: Optional[str] = None,
     message = export_image(filepath)
     if _failure_message(message):
         return message
-    return (
+    return OperationText(
         f"{message}\n"
         f"Visual verification artifact: {filepath}\n"
         "This export is model-only review output and does not modify the DWG."

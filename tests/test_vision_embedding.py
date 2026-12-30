@@ -7,11 +7,14 @@ receiving file paths.
 
 import pytest
 
+from image_fixtures import install_view_export
 from src.cad_database import CADDatabase
 from src.cad_understanding import vision
 from src.cad_understanding.view_grounding import export_view_image_with_mapping
 
 PILImage = pytest.importorskip("PIL.Image")
+
+pytestmark = pytest.mark.usefixtures("image_workspace")
 
 
 def make_db(tmp_path):
@@ -97,9 +100,8 @@ def test_resolve_snapshot_images_after_export(tmp_path, monkeypatch):
         geometry={"vertices": [[0, 0, 0], [80, 0, 0], [80, 40, 0]], "closed": True},
         bbox=(0, 0, 80, 40), topology_detail="full",
     )
-    # Pre-create the raster at the export path; with no live AutoCAD document the
-    # exporter treats an existing .png as the VLM-ready image and records it.
-    view_png = write_png(tmp_path / "view.png", size=(800, 400))
+    install_view_export(monkeypatch, (800, 400))
+    view_png = str(tmp_path / "view.png")
     export = export_view_image_with_mapping(filepath=view_png, database=db)
     snapshot_id = export["data"]["snapshot"]["snapshot_id"]
 
@@ -129,7 +131,8 @@ def test_resolve_snapshot_images_can_embed_specific_dense_tile(tmp_path, monkeyp
         geometry={"vertices": [[0, 0, 0], [80, 0, 0], [80, 40, 0]], "closed": True},
         bbox=(0, 0, 80, 40), topology_detail="full",
     )
-    view_png = write_png(tmp_path / "dense-view.png", size=(1024, 768))
+    install_view_export(monkeypatch)
+    view_png = str(tmp_path / "dense-view.png")
     exported = export_view_image_with_mapping(
         filepath=view_png,
         include_overlay=True,
@@ -164,7 +167,8 @@ def test_resolved_snapshot_images_expose_exact_global_and_tile_transforms(
         geometry={"point": [0, 0, 0]}, bbox=(0, 0, 0, 0),
         topology_detail="full",
     )
-    view_png = write_png(tmp_path / "mapped-view.png", size=(1024, 768))
+    install_view_export(monkeypatch)
+    view_png = str(tmp_path / "mapped-view.png")
     exported = export_view_image_with_mapping(
         filepath=view_png,
         include_overlay=True,
@@ -307,12 +311,12 @@ def test_resolve_trace_image_can_embed_a_specific_tile(tmp_path, monkeypatch):
 
 def test_prep_payload_builds_real_image_content(tmp_path):
     """The payload must convert to MCP ImageContent — proving the model sees it."""
-    from mcp.server.mcpserver import Image as MCPImage
+    from src import server
 
     png = write_png(tmp_path / "shot.png", size=(500, 500))
-    prep = vision.prepare_model_image(png)
-    assert prep["embeddable"]
-    content = MCPImage(path=prep["image_path"]).to_image_content()
+    block, = server._vision_image_blocks(vision.view_image(png))
+    assert block.path is None
+    content = block.to_image_content()
     assert content.type == "image"
     assert content.mime_type == "image/png"
     assert content.data  # non-empty base64 payload

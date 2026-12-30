@@ -48,6 +48,11 @@ jobs:
         if: runner.os == 'Windows'
         run: python scripts/benchmark_mcp.py --verify
 
-      - name: Smoke-test the agent profile over stdio
+      - name: Verify image permissions over modern and legacy stdio for every tool profile
         if: runner.os == 'Windows'
-        run: python scripts/verify_mcp_v2_stdio.py --profile agent
+        shell: pwsh
+        run: |
+          foreach ($profile in @("agent", "lean", "core", "full")) {
+            python scripts/verify_mcp_v2_stdio.py --profile $profile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

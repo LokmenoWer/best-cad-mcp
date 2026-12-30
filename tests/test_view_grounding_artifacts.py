@@ -3,6 +3,9 @@ import struct
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
+from image_fixtures import install_view_export
 from src.cad_database import CADDatabase
 from src.cad_understanding import view_grounding
 from src.cad_understanding.view_grounding import (
@@ -13,6 +16,8 @@ from src.cad_understanding.view_grounding import (
 )
 from src.cad_understanding.semantic_graph import detect_semantic_objects
 from src.cad_understanding.vlm import submit_vlm_review, validate_vlm_review_output
+
+pytestmark = pytest.mark.usefixtures("image_workspace")
 
 
 def make_db(tmp_path):
@@ -51,7 +56,7 @@ def populate_fixture(db):
 def test_wmf_converter_uses_windows_gdi_fallback(tmp_path, monkeypatch):
     wmf_path = tmp_path / "autocad-view.wmf"
     png_path = wmf_path.with_suffix(".png")
-    wmf_path.write_bytes(b"real AutoCAD WMF placeholder")
+    wmf_path.write_bytes(b"\xd7\xcd\xc6\x9a" + bytes(40))
 
     def find_converter(name):
         if name in {"powershell.exe", "powershell"}:
@@ -61,7 +66,7 @@ def test_wmf_converter_uses_windows_gdi_fallback(tmp_path, monkeypatch):
     def run_converter(command, **kwargs):
         assert "-EncodedCommand" in command
         assert kwargs["timeout"] == 45
-        png_path.write_bytes(b"converted raster")
+        pytest.importorskip("PIL.Image").new("RGB", (8, 5)).save(kwargs["env"]["CAD_MCP_RASTER"])
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(view_grounding.shutil, "which", find_converter)
@@ -85,7 +90,7 @@ def test_placeable_wmf_size_uses_the_documented_header_offsets(tmp_path):
         0,
     ))
 
-    assert view_grounding._read_wmf_size(str(wmf_path)) == (96, 48)
+    assert view_grounding._read_wmf_size(wmf_path.read_bytes()) == (96, 48)
 
 
 def test_wmf_selection_export_mapping_uses_calibrated_frame_margin(
@@ -102,16 +107,7 @@ def test_wmf_selection_export_mapping_uses_calibrated_frame_margin(
         topology_detail="full",
     )
     wmf_path = tmp_path / "selection.wmf"
-    png_path = tmp_path / "selection.png"
-    wmf_path.write_bytes(b"wmf")
-    png_path.write_bytes(b"png")
-
-    monkeypatch.setattr(
-        view_grounding,
-        "_try_convert_wmf_to_raster",
-        lambda path: png_path,
-    )
-    monkeypatch.setattr(view_grounding, "_image_size", lambda path: (400, 200))
+    monkeypatch.setattr(view_grounding, "DEFAULT_IMAGE_SIZE", (400, 200))
     monkeypatch.setattr(
         view_grounding, "get_current_view_context",
         lambda *args, **kwargs: {
@@ -155,11 +151,7 @@ def test_wmf_live_viewport_transform_takes_precedence_over_scanned_extents(tmp_p
         bbox=(0, 0, 200, 100),
     )
     wmf_path = tmp_path / "live-view.wmf"
-    png_path = tmp_path / "live-view.png"
-    wmf_path.write_bytes(b"wmf")
-    png_path.write_bytes(b"png")
-    monkeypatch.setattr(view_grounding, "_try_convert_wmf_to_raster", lambda path: png_path)
-    monkeypatch.setattr(view_grounding, "_image_size", lambda path: (400, 200))
+    install_view_export(monkeypatch, (400, 200))
     center = [100, 50, 0]
     monkeypatch.setattr(
         view_grounding, "get_current_view_context",
@@ -190,7 +182,7 @@ def test_wmf_live_viewport_transform_takes_precedence_over_scanned_extents(tmp_p
     assert blank["view"]["center"] == [950, 950, 0]
 
 
-def test_export_includes_som_primitive_overlay_and_tile_index(tmp_path, monkeypatch):
+def test_export_includes_som_primitive_overlay_and_tile_index(tmp_path, monkeypatch, synthetic_view):
     monkeypatch.chdir(tmp_path)
     db = make_db(tmp_path)
     populate_fixture(db)
@@ -447,6 +439,8 @@ def test_concave_semantic_polygon_rejects_bbox_only_false_grounding(
     """A bbox inside an L-profile's empty notch is not evidence for the L."""
     monkeypatch.chdir(tmp_path)
     db = make_db(tmp_path)
+    camera = install_view_export(monkeypatch, (1600, 1600), convert=False)
+    camera.update(center=[5, 5, 0], width=10.1, height=10.1)
     vertices = [
         (0.0, 0.0),
         (10.0, 0.0),

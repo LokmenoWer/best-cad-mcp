@@ -16,6 +16,8 @@ from src.cad_understanding.image_trace import (
 )
 from src.cad_understanding.plan import dry_run_cad_plan, validate_cad_plan
 
+pytestmark = pytest.mark.usefixtures("image_workspace")
+
 
 def make_db(tmp_path):
     db = CADDatabase(str(tmp_path / "cad.db"))

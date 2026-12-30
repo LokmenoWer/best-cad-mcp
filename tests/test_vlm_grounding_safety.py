@@ -16,6 +16,8 @@ from src.cad_understanding.vlm import (
     validate_vlm_review_output,
 )
 
+pytestmark = pytest.mark.usefixtures("image_workspace")
+
 
 def _make_db(tmp_path) -> CADDatabase:
     database = CADDatabase(str(tmp_path / "cad.db"))

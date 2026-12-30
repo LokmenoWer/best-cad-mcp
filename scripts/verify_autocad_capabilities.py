@@ -1378,6 +1378,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cad-capabilities-") as tmp:
         os.environ.update(
             CAD_MCP_WORKSPACE_ROOT=tmp,
+            CAD_MCP_IMAGE_INPUT_ROOTS=str(folder),
+            CAD_MCP_IMAGE_OUTPUT_ROOTS=str(folder),
             CAD_MCP_LOG_PATH=str(Path(tmp) / "capabilities.log"),
             CAD_MCP_TOOL_PROFILE="full",
             CAD_MCP_TOOLS_INCLUDE="",

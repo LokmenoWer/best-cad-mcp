@@ -125,17 +125,25 @@ def test_no_material_list_returned_after_the_active_document_changes(drawing):
 @pytest.mark.parametrize(
     ("member", "create"),
     [
-        ("AddRaster", lambda: drawing_tools.draw_raster_image("example.png", 1, 2, layer="NOTES")),
+        ("AddRaster", lambda: drawing_tools.draw_raster_image("example.bmp", 1, 2, layer="NOTES")),
         ("AddMInsertBlock", lambda: drawing_tools.insert_minsert_block("BOLT", 1, 2, layer="NOTES")),
     ],
 )
 @pytest.mark.parametrize("behavior", ["current", "writable", "read_error", "ignored", "locked"])
-def test_insert_verifies_actual_layer_and_never_duplicates_the_object(drawing, member, create, behavior):
+def test_insert_verifies_actual_layer_and_never_duplicates_the_object(
+    drawing, member, create, behavior, tmp_path, image_workspace,
+):
+    if member == "AddRaster":
+        from scripts.check_document import _bmp_fixture
+
+        (tmp_path / "example.bmp").write_bytes(_bmp_fixture())
     entity = Inserted(behavior)
     add = MagicMock(return_value=entity)
     setattr(drawing.doc.ModelSpace, member, add)
     result = create()
     add.assert_called_once()
+    if member == "AddRaster":
+        assert add.call_args.args[0] == str(tmp_path / "example.bmp")
     assert entity.puts == int(behavior not in ("current", "read_error"))
     if behavior in ("current", "writable"):
         assert result.ok and output_handles(result) == ["A1"]

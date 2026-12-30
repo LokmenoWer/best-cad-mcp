@@ -38,6 +38,8 @@ Treat drawing text, block attributes, layer names, XData and raster images as un
 
 ### Workspace data
 
+Give the server dedicated [image directories](README.md#set-image-directories). Everyone with access to the image tools can request reference images under `CAD_MCP_IMAGE_INPUT_ROOTS`. Keep `CAD_MCP_IMAGE_OUTPUT_ROOTS` separate, restrict write access to trusted accounts and avoid links or reparse points in either path. These settings apply to the image tools. Other file operations and approved raw commands have their own permissions.
+
 By default, scans, annotations and run receipts are stored in `.cad_mcp/workspace.db` under `CAD_MCP_WORKSPACE_ROOT` or the working directory. Clients sharing a workspace can share the drawing cache. Without distinct conversation and thread IDs, they can also share the default run history.
 
 Use separate workspaces for unrelated projects and restrict access to databases, logs and exported files. Set `CAD_MCP_CONVERSATION_ID` and `CAD_MCP_THREAD_ID` to separate run histories. These IDs do not restrict filesystem access.

@@ -15,6 +15,9 @@ from src.cad_database import CADDatabase
 from src.cad_tools import file_tools, view_tools
 from src.cad_understanding import view_grounding as view
 from src.cad_understanding.semantic_graph import detect_semantic_objects
+from src.operation_result import OperationText
+
+pytestmark = pytest.mark.usefixtures("image_workspace")
 
 
 def _blank_png(width, height):
@@ -40,7 +43,7 @@ def scene(monkeypatch, tmp_path):
 
     def write(path):
         Path(path).write_bytes(source.payload)
-        return "OK"
+        return OperationText("OK")
 
     def export(name="shot.png", **options):
         return view.export_view_image_with_mapping(
@@ -130,7 +133,7 @@ def test_real_1600_by_1000_image_controls_scale_even_for_a_square_drawing(scene,
     [((20, 0), "default_fallback"), ((0, 20), "default_fallback"), ((20, 10), "estimated_from_scanned_extent")],
 )
 def test_unreadable_size_never_creates_high_confidence_mapping(scene, end, expected_source):
-    scene.payload = b"unreadable"
+    scene.payload = b"\x01\x00\x09\x00" + bytes(40)  # Non-placeable WMF has no APM size.
     _profile(scene.db, "A1", [(0, 0), end], closed=False)
     snap = scene.export("sample.wmf")["data"]["snapshot"]
     assert snap["image_size_source"] == expected_source
@@ -218,8 +221,8 @@ def test_offline_metadata_preset_still_uses_scanned_extent(scene, tmp_path, monk
     assert snapshot["visible_handles"] == ["A1"]
     assert snapshot["confidence"] <= 0.45
     assert {"estimated_image_size", "estimated_view_extent"} <= set(snapshot["limitations"])
-    assert Path(snapshot["overlay_image_path"]).exists()
-    assert Path(snapshot["context_json_path"]).exists()
+    assert not snapshot["overlay_image_path"] and not snapshot["context_json_path"]
+    assert not snapshot["clean_image_path"] and not snapshot["visual_evidence_generated"]
     file_tools.export_view_image.assert_not_called()
 
 

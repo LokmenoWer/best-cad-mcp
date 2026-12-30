@@ -184,7 +184,7 @@ TOOL_DESCRIPTIONS = {
     ),
     "export_view_image": (
         "Vision-model verification tool: export the current AutoCAD view as a "
-        "review image artifact without modifying the DWG. Use whenever visual "
+        "review image in an allowed output directory without modifying the DWG. Use whenever visual "
         "confirmation of the current drawing state would reduce ambiguity."
     ),
     "add_spatial_annotation": (
@@ -217,15 +217,16 @@ TOOL_DESCRIPTIONS = {
         "fresh process with the latest version."
     ),
     "view_image": (
-        "SEE any local image directly. Returns the image as MCP image content so "
+        "SEE an image from a server-authorized input directory (CAD_MCP_IMAGE_INPUT_ROOTS). "
+        "Returns the image as MCP image content so "
         "a vision-capable model perceives it in the tool result instead of only "
         "getting a path. Use for the source drawing in an image-trace workflow, a "
-        "reference picture, or any exported PNG/JPG/WMF/BMP/TIFF (WMF and "
+        "reference picture, or authorized PNG/JPG/WMF/BMP/TIFF (WMF and "
         "BMP/TIFF are auto-converted; large images are downscaled). This is how "
         "the model looks at a picture — do not guess at file contents from the path."
     ),
     "get_snapshot_image": (
-        "SEE a previously exported view snapshot. Embeds the clean or numbered "
+        "SEE a verified view snapshot from this server session. Embeds the clean or numbered "
         "overlay image inline so the model can visually review the current "
         "drawing and ground VLM findings. snapshot_id defaults to the latest "
         "snapshot. Pair with ground_vlm_region/ground_vlm_overlay_id and confirm "
@@ -288,7 +289,8 @@ _ADDITIONAL_DESCRIPTIONS = {
     ),
     "export_view_image_with_mapping": (
         "Export a clean view, overlay, pixel/world mapping, visible-handle "
-        "index, and optional tiles for visual grounding of complex drawings."
+        "index, and optional tiles in a configured output directory. "
+        "Offline WMF mapping has no fresh image. Check visual_evidence_generated."
     ),
     "analyze_engineering_drawing_stages": (
         "Analyze engineering drawing layout stages: views, sections, "

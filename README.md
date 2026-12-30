@@ -190,6 +190,21 @@ In the [save and reopen test](https://github.com/LokmenoWer/best-cad-mcp/blob/ma
 - **Upgrading with the `full` profile?** `delete_selection_set` now removes the set and keeps its entities. `clear_selection_set` empties the set. Only `erase_selection_entities` erases members. Use `find_text(pattern="REF", highlight_color=0)` for a read-only search.
 - **Keep project data private.** The server stores drawing observations, annotations and run receipts under `<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/`. Your client controls what leaves the computer. Clients sharing a workspace can share the drawing cache. If the client supplies no conversation or thread IDs, chats also share the default run history. Set `CAD_MCP_CONVERSATION_ID` and `CAD_MCP_THREAD_ID` to separate histories. Reuse the same values to recover a run.
 
+### Set image directories
+
+The server uses separate directories for reference images and generated files. Defaults are relative to `CAD_MCP_WORKSPACE_ROOT`, or to the server working directory when unset.
+
+| Server environment variable | Default directory | Access |
+| --- | --- | --- |
+| `CAD_MCP_IMAGE_INPUT_ROOTS` | `cad_image_inputs` | `view_image`, `prepare_image_trace` and `draw_raster_image` can open reference images here |
+| `CAD_MCP_IMAGE_OUTPUT_ROOTS` | `cad_visual_exports` | View exports, overlays, tiles, trace artifacts and previews go here |
+
+Set each variable to a list of absolute local directories to replace its default. Separate entries with `;` on Windows or `:` on Linux. Relative names use the first directory. Existing clients can keep absolute filenames inside any configured directory. Use dedicated folders under your control, without symbolic links, junctions, other reparse points or hard-linked files. Only grant input access to images the model may see.
+
+For example, with the default settings and workspace `C:\CAD\Demo`, put a reference in `C:\CAD\Demo\cad_image_inputs\part.png` and call `view_image(path="part.png")`. To review an export, use `get_snapshot_image` with its `snapshot_id`. An output path alone grants no read access.
+
+The server keeps the last 256 verified snapshots and traces in memory, scoped to the workspace, drawing, conversation and thread. After a restart, eviction or file replacement, export the view or prepare the trace again. Offline WMF mapping can still supply coordinates. Check `visual_evidence_generated` before expecting an image.
+
 ### Review open profiles and dimensions across features
 
 `propose_repair_plan(issue_ids=[])` still selects every issue. Open polylines go to `manual_review` and contribute to `review_count` without lowering the score. Pass confirmed `boundary_handles` to propose closing simple, straight-edged profiles with at least three distinct vertices, one elevation and nonzero area. Execution rechecks the geometry, layer and open state before writing and verifies `Closed` afterward.

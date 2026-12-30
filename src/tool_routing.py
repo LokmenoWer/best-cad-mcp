@@ -316,7 +316,7 @@ CURATED_ROUTES = [
     {
         "category": "Visual grounding",
         "tool": "view_image",
-        "use": "Show any local image (source drawing to copy, reference, exported PNG/WMF) to the model as inline image content.",
+        "use": "Show an authorized input image to the model. Use get_snapshot_image for exported views.",
         "avoid": "Do not guess at an image's contents from its file path.",
         "keywords": [
             "see image",

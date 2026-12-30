@@ -251,7 +251,7 @@ Workflow routing rules:
 - Vision-capable models can SEE the drawing directly through the MCP. Call
   render_drawing_view to export the current view AND receive it as inline image
   content in one step, get_snapshot_image to look at the latest exported view,
-  view_image to look at any local file (e.g. a source drawing to copy), and
+  view_image to look at an authorized reference image, and
   get_trace_source_image to look at a prepared image-trace source. Use this
   perceive→act-by-handle→re-render→verify loop instead of editing blind. These
   tools only read/export review artifacts and must not be replaced with visible
@@ -681,23 +681,25 @@ def _vision_image_blocks(result: Dict[str, Any]) -> List[Any]:
     skipped — the caller still returns the textual ToolResult so the model learns
     why no image is available.
     """
-    blocks: List[Any] = []
+    if result.get("ok") is not True:
+        return []
     data = result.get("data") or {}
     preps: List[Any] = []
     if isinstance(data.get("images"), list):
         preps.extend(data["images"])
     if isinstance(data.get("vision"), dict):
         preps.append(data["vision"])
-    for prep in preps:
-        if not isinstance(prep, dict):
-            continue
-        path = prep.get("image_path")
-        if prep.get("embeddable") and path and os.path.exists(path):
-            try:
-                blocks.append(_MCPImage(path=path))
-            except Exception as exc:  # pragma: no cover - file race / unreadable
-                result.setdefault("warnings", []).append(f"Failed to embed image: {exc}")
-    return blocks
+    try:
+        # Validate the complete set before building any block. Image(path=...)
+        # would reopen a mutable path later, during SDK serialization.
+        verified = [
+            understanding_vision.verified_image_bytes(prep)
+            for prep in preps if isinstance(prep, dict) and prep.get("embeddable")
+        ]
+        return [_MCPImage(data=content, format=fmt) for content, fmt in verified]
+    except (OSError, ValueError) as exc:
+        result.update(error_result(f"Cannot embed image: {exc}"))
+        return []
 
 
 def _vision_tool_result(result: Dict[str, Any]) -> List[Any]:
@@ -1219,7 +1221,7 @@ def draw_raster_image(ctx: Context, filepath: str, insert_x: float,
                        insert_y: float, insert_z: float = 0.0,
                        scale: float = 1.0, rotation: float = 0.0,
                        layer: Optional[str] = None) -> str:
-    """Attach a raster image at an insertion point with a scale and rotation. Keep the source file available.
+    """Attach a raster from an authorized input directory at a given scale and rotation. Keep the file available.
 
     在图纸中插入光栅图像（PNG, JPG, BMP, TIFF）。
 
@@ -3273,7 +3275,7 @@ def export_dwf(ctx: Context, filepath: str) -> str:
 
 @mcp.tool()
 def export_image(ctx: Context, filepath: str) -> str:
-    """Write the current drawing to an image file at the supplied path.
+    """Export a BMP or WMF within a configured image output directory.
 
     将当前视图导出为图片（BMP 或 WMF 格式）。
 
@@ -3293,8 +3295,8 @@ def export_view_image(ctx: Context, filepath: Optional[str] = None,
     zoom_extents_first=True only when the model needs the whole drawing framed.
 
     Args:
-        filepath: Optional .wmf output path. When omitted, a timestamped file
-            is written under cad_visual_exports in the MCP working directory.
+        filepath: Optional .wmf or .bmp filename in an image output directory.
+            The default is a timestamped file in the first output directory.
         zoom_extents_first: Whether to run zoom_extents before exporting.
     """
     return file_tools.export_view_image(filepath, zoom_extents_first)
@@ -5756,10 +5758,10 @@ def export_view_image_with_mapping(ctx: Context,
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
 def view_image(ctx: Context, path: str, max_dim: int = 1568, label: str = "") -> Any:
-    """Show any local image to the model as inline image content.
+    """Show an authorized reference image to the model as inline content.
 
     Args:
-        path: Local image file (png/jpg/jpeg/gif/webp, or auto-converted wmf/bmp/tiff).
+        path: Image within a server-configured input directory (CAD_MCP_IMAGE_INPUT_ROOTS).
         max_dim: Long-edge pixel cap; larger images are downscaled (default 1568).
         label: Optional caption shown with the image summary.
     """
@@ -5811,8 +5813,8 @@ def render_drawing_view(ctx: Context, filepath: Optional[str] = None,
     no converter), the mapping summary still explains why.
 
     Args:
-        filepath: Optional export path; defaults to an auto-named file under
-            cad_visual_exports/.
+        filepath: Optional export path within CAD_MCP_IMAGE_OUTPUT_ROOTS.
+            The default is a new WMF in the first output directory.
         which: Which image(s) to show: "auto", "clean", "overlay", or "both".
         include_overlay: Render the numbered overlay image for ID grounding.
         overlay_style: "bbox" or "som" (Set-of-Mark style labels).
@@ -5839,7 +5841,7 @@ def render_drawing_view(ctx: Context, filepath: Optional[str] = None,
         return [export]
     snapshot = (export.get("data") or {}).get("snapshot") or {}
     snapshot_id = snapshot.get("snapshot_id")
-    if not snapshot_id:
+    if not snapshot_id or snapshot.get("visual_evidence_generated") is not True:
         return [export]
     vision_result = understanding_vision.resolve_snapshot_images(
         snapshot_id=snapshot_id, which=which, max_dim=max_dim)
@@ -6075,7 +6077,7 @@ def prepare_image_trace(ctx: Context,
                         domain: str = "mechanical",
                         tile_size: int = 768,
                         tile_overlap: float = 0.2) -> Dict[str, Any]:
-    """Prepare a single external image for Agent-side VLM tracing."""
+    """Prepare a reference in an authorized image input directory for Agent-side VLM tracing."""
     return understanding_image_trace.prepare_image_trace(
         image_path=image_path,
         domain=domain,

@@ -52,6 +52,20 @@ def pytest_configure(config):
     config.add_cleanup(settings.undo)
 
 
+@pytest.fixture
+def image_workspace(tmp_path, monkeypatch):
+    """Opt in to legacy absolute paths only for this test's synthetic files."""
+    monkeypatch.setenv("CAD_MCP_IMAGE_OUTPUT_ROOTS", str(tmp_path))
+    monkeypatch.setenv("CAD_MCP_IMAGE_INPUT_ROOTS", str(tmp_path))
+
+
+@pytest.fixture
+def synthetic_view(monkeypatch, image_workspace):
+    from image_fixtures import install_view_export
+
+    return install_view_export(monkeypatch)
+
+
 @pytest.fixture(autouse=True)
 def _isolate_non_live_tests_from_real_autocad(request, monkeypatch):
     """Keep the offline suite deterministic when AutoCAD is actually running."""

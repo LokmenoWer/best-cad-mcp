@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from image_fixtures import install_view_export
 from src.cad_database import CADDatabase
 from src.cad_understanding import view_grounding
 from src.cad_understanding.semantic_graph import detect_semantic_objects
@@ -12,6 +13,8 @@ from src.cad_understanding.view_grounding import (
     export_view_image_with_mapping,
     ground_vlm_region,
 )
+
+pytestmark = pytest.mark.usefixtures("image_workspace")
 
 
 def make_db(tmp_path: Path) -> CADDatabase:
@@ -384,7 +387,7 @@ def test_png_path_overlay_and_tiles_ignore_diagonal_aabb_only_overlap(
     image_module = pytest.importorskip("PIL.Image")
     monkeypatch.chdir(tmp_path)
     clean_path = tmp_path / "diagonal.png"
-    image_module.new("RGB", (512, 512), "white").save(clean_path)
+    install_view_export(monkeypatch, (512, 512))
     db = make_db(tmp_path)
     insert_line(db, "DIAGONAL", (0.0, 0.0), (100.0, 100.0))
 

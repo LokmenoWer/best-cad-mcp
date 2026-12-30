@@ -200,6 +200,7 @@ def test_modern_protocol_runs_over_real_stdio(tmp_path):
         env={
             "CAD_MCP_TOOL_PROFILE": "lean",
             "CAD_MCP_WORKSPACE_ROOT": str(tmp_path),
+            "CAD_MCP_IMAGE_INPUT_ROOTS": str(tmp_path),
             "CAD_MCP_LOG_PATH": str(tmp_path / "nested" / "cad_mcp.log"),
             "PYTHONDONTWRITEBYTECODE": "1",
         },

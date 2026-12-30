@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from src.cad_database import CADDatabase
 from src.operation_result import failure_message
 
+from . import image_evidence
 from .common import (
     bbox_dict,
     bbox_from_row,
@@ -157,11 +158,8 @@ def _read_views(reader: IRReader) -> List[Dict[str, Any]]:
     for row in rows:
         item = clean_row(dict(row))
         data = decode_json(item.pop("snapshot_data", "{}"))
-        if isinstance(data, dict):
-            merged = {**data, **item}
-            views.append(merged)
-        else:
-            views.append(item)
+        merged = {**data, **item} if isinstance(data, dict) else item
+        views.append(image_evidence.snapshot_metadata(vars(reader.ctx), merged))
     return views
 
 

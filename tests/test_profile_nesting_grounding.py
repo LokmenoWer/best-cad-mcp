@@ -46,7 +46,7 @@ def _insert_loop(database: CADDatabase, prefix: str, vertices) -> set[str]:
 
 
 def test_cross_entity_profiles_preserve_nesting_and_resolve_inner_extent(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, image_workspace
 ):
     monkeypatch.chdir(tmp_path)
     database = _database(tmp_path)

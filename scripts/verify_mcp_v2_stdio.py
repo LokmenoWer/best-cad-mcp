@@ -34,6 +34,7 @@ async def _verify_mode(
     params: StdioServerParameters,
     mode: str,
     image_path: Path,
+    output_only: Path,
     profile: str,
 ) -> dict[str, Any]:
     async with Client(
@@ -148,6 +149,44 @@ async def _verify_mode(
             raise RuntimeError(f"{mode} default IR did not use the compact profile")
         if [block.type for block in image.content] != ["text", "image"]:
             raise RuntimeError(f"{mode} image tool returned unexpected content: {image}")
+        if base64.b64decode(image.content[1].data) != image_path.read_bytes():
+            raise RuntimeError(f"{mode} authorized input changed in transit")
+        # The same valid PNG must not be readable by virtue of being in
+        # the output directory. A read grant must not allow exporting over it.
+        forbidden_target = str(image_path.with_suffix(".wmf"))
+        denials = {
+            "view_image": {"path": str(output_only)},
+            "draw_raster_image": {"filepath": str(output_only), "insert_x": 1, "insert_y": 2},
+            "prepare_image_trace": {"image_path": str(output_only)},
+            "render_drawing_view": {"filepath": str(image_path)},
+            "export_view_image_with_mapping": {"filepath": str(image_path)},
+            "export_view_image": {"filepath": forbidden_target, "zoom_extents_first": True},
+            "export_image": {"filepath": forbidden_target},
+            "plot_to_file": {"filepath": forbidden_target},
+        }
+        for name, arguments in denials.items():
+            if name not in names:
+                continue
+            refusal = await client.call_tool(name, arguments)
+            text = " ".join(block.text for block in refusal.content if block.type == "text")
+            if any(block.type == "image" for block in refusal.content) or "allowed image directories" not in text:
+                raise RuntimeError(f"{mode} {profile} failed to enforce image access for {name}")
+        untrusted = {
+            "get_snapshot_image": {"snapshot_id": str(output_only), "which": "both"},
+            "get_trace_source_image": {"image_id": str(output_only), "tile_id": "T001"},
+            "render_drawing_view": {"filepath": str(output_only), "include_tiles": True},
+        }
+        for name, arguments in untrusted.items():
+            if name in names:
+                result = await client.call_tool(name, arguments)
+                if any(block.type == "image" for block in result.content):
+                    raise RuntimeError(f"{mode} {profile} returned unverified pixels from {name}")
+        if (
+            set(image_path.parent.iterdir()) != {image_path}
+            or set(output_only.parent.iterdir()) != {output_only}
+            or output_only.read_bytes() != image_path.read_bytes()
+        ):
+            raise RuntimeError(f"{mode} {profile} changed files during a rejected operation")
 
         return {
             "mode": mode,
@@ -169,6 +208,7 @@ async def _verify_mode(
             "prompt_read_ok": True,
             "structured_content_ok": True,
             "image_content_ok": True,
+            "image_access_checked": sorted(names & (denials.keys() | untrusted.keys())),
         }
 
 
@@ -181,32 +221,36 @@ async def verify_stdio(
     profile: str = "lean",
 ) -> dict[str, Any]:
     workspace_root.mkdir(parents=True, exist_ok=True)
-    env = {
-        "CAD_MCP_TOOL_PROFILE": profile,
-        "CAD_MCP_TOOLS_INCLUDE": "",
-        "CAD_MCP_TOOLS_EXCLUDE": "",
-        "CAD_MCP_WORKSPACE_ROOT": str(workspace_root),
-        "CAD_MCP_LOG_PATH": str(workspace_root / "cad_mcp.log"),
-        "PYTHONDONTWRITEBYTECODE": "1",
-    }
-    params = StdioServerParameters(
-        command=command,
-        args=args,
-        cwd=cwd,
-        env=env,
-    )
-    with tempfile.NamedTemporaryFile(suffix=".png", dir=workspace_root, delete=False) as file:
-        image_path = Path(file.name)
-    image_path.write_bytes(
-        base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
-    )
-    results = []
-    try:
+    with tempfile.TemporaryDirectory(prefix="vision-", dir=workspace_root) as folder:
+        inputs = Path(folder) / "input"
+        outputs = Path(folder) / "output"
+        inputs.mkdir()
+        outputs.mkdir()
+        image_path = inputs / "fixture.png"
+        image_path.write_bytes(
+            base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
+        )
+        output_only = outputs / image_path.name
+        output_only.write_bytes(image_path.read_bytes())
+        params = StdioServerParameters(
+            command=command,
+            args=args,
+            cwd=cwd,
+            env={
+                "CAD_MCP_TOOL_PROFILE": profile,
+                "CAD_MCP_TOOLS_INCLUDE": "",
+                "CAD_MCP_TOOLS_EXCLUDE": "",
+                "CAD_MCP_WORKSPACE_ROOT": str(workspace_root),
+                "CAD_MCP_IMAGE_INPUT_ROOTS": str(inputs),
+                "CAD_MCP_IMAGE_OUTPUT_ROOTS": str(outputs),
+                "CAD_MCP_LOG_PATH": str(workspace_root / "cad_mcp.log"),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            },
+        )
+        results = []
         for mode in (MODERN_PROTOCOL, "legacy"):
-            results.append(await _verify_mode(params, mode, image_path, profile))
+            results.append(await _verify_mode(params, mode, image_path, output_only, profile))
         return {"ok": True, "stdio": results}
-    finally:
-        image_path.unlink(missing_ok=True)
 
 
 def _build_parser() -> argparse.ArgumentParser:

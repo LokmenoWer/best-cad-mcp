@@ -7,7 +7,7 @@ result — it only receives a path and has to rely on a separate, agent-side VLM
 call. That breaks the perceive→act→verify loop the model is built for.
 
 This module turns any CAD raster artifact (an exported view, an overlay, a
-prepared image-trace source, or an arbitrary local image) into a *model-viewable*
+prepared image-trace source, or an authorized reference image) into a *model-viewable*
 PNG/JPEG and reports enough metadata for ``server.py`` to attach it as an MCP
 ``ImageContent`` block. The model then sees the image directly in the tool
 result.
@@ -20,12 +20,17 @@ return a structured dict so the tool layer can always answer.
 
 from __future__ import annotations
 
+import hashlib
+from io import BytesIO
 import math
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src import cad_export, image_artifacts
 from src.cad_database import CADDatabase
+from src.image_artifacts import ImageAccessError, ImageFile
 
+from . import image_evidence
 from .common import current_scope, ensure_understanding_schema, get_db
 from .image_trace import _latest_trace, _load_tile_index, _load_trace
 from .result import ToolResult, error_result, ok_result
@@ -216,133 +221,159 @@ def _attach_coordinate_contract(prep: Dict[str, Any],
     return contract
 
 
-def prepare_model_image(path: str, max_dim: int = DEFAULT_MAX_DIM) -> Dict[str, Any]:
-    """Resolve any local image into a model-viewable PNG/JPEG.
+class _PreparedImage(dict):
+    """The JSON summary deliberately carries no authority to open a file."""
 
-    Pipeline: resolve & exist-check → convert WMF→PNG (reusing the shared
-    converter) → transcode BMP/TIFF→PNG with Pillow → downscale oversized
-    rasters to ``max_dim`` on the long edge. The returned dict tells the tool
-    layer whether ``image_path`` can be embedded as MCP image content.
-    """
-    prep = _empty_prep(str(path or ""))
-    max_dim = _clamp_max_dim(max_dim)
+    source: ImageFile
+    output: ImageFile
+    content: bytes
+    dependencies: tuple[ImageFile, ...] = ()
+    role: str | None = None
 
-    if not path or not str(path).strip():
-        prep["reason"] = "No image path was provided."
-        return prep
 
+def _image_result(message: str, data: Dict[str, Any], **kwargs: Any) -> ToolResult:
+    # ok_result makes JSON-safe copies. Keep the in-process attachment out of
+    # the JSON, but available to the last MCP boundary.
+    result = ok_result(message, data=data, **kwargs)
+    for key in ("images", "vision"):
+        if key in data:
+            result["data"][key] = data[key]
+    return result
+
+
+def verified_image_bytes(prep: Dict[str, Any]) -> tuple[bytes, str]:
+    if not (
+        isinstance(prep, _PreparedImage) and prep.get("ok") is True and prep.get("embeddable") is True
+        and isinstance(getattr(prep, "content", None), bytes)
+    ):
+        raise ImageAccessError("Missing verified image payload.")
+    suffix = prep.output.path.suffix.lower()
+    if (
+        prep.get("image_path") != str(prep.output.path)
+        or prep.get("original_path") != str(prep.source.path)
+        or prep.get("role") != prep.role
+        or suffix not in EMBEDDABLE_SUFFIXES
+        or prep.get("mime_type") != _mime_for(suffix)
+        or not 0 < len(prep.content) <= MAX_EMBED_BYTES
+        or prep.get("file_bytes") != len(prep.content)
+        or hashlib.sha256(prep.content).digest() != prep.output.digest
+    ):
+        raise ImageAccessError("Image payload no longer matches its source.")
+    for entry in {prep.source, prep.output, *prep.dependencies}:
+        entry.check()
+    return prep.content, _mime_for(suffix).split("/")[1]
+
+
+def _valid_signature(data: bytes, suffix: str) -> bool:
+    # The base installation can still deliver supported images without Pillow.
+    if suffix == ".png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") and data.endswith(b"IEND\xaeB\x60\x82")
+    if suffix in {".jpg", ".jpeg"}:
+        return data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")
+    if suffix == ".gif":
+        return data.startswith((b"GIF87a", b"GIF89a")) and data.endswith(b";")
+    if suffix == ".webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return False
+
+
+def _wmf_preview(source: ImageFile) -> Optional[bytes]:
+    # An input grant does not permit writing a sibling PNG beside that input.
+    with cad_export.staging_path(image_artifacts.output_directory() / "preview.wmf") as staged:
+        with staged.open("xb") as stream:
+            stream.write(source.read())
+        converted = _try_convert_wmf_to_raster(staged)
+        if converted != staged.with_suffix(".png"):
+            return None
+        return ImageFile.capture(converted).read()
+
+
+def prepare_model_image(path: str, max_dim: int = DEFAULT_MAX_DIM, *,
+                        _source: Optional[ImageFile] = None) -> _PreparedImage:
+    """Prepare an authorized input, or a specific file from a server receipt."""
+    prep = _PreparedImage(_empty_prep(str(path or "")))
     try:
-        source = Path(str(path)).expanduser()
-        if not source.exists():
-            prep["reason"] = f"Image file not found: {source}"
-            return prep
-        if not source.is_file():
-            prep["reason"] = f"Path is not a file: {source}"
-            return prep
-    except (OSError, ValueError) as exc:
-        # Illegal path (NUL byte, bad characters, too long, ...) must not raise.
-        prep["reason"] = f"Invalid image path: {exc}"
+        if _source is None:
+            _source = ImageFile.capture(image_artifacts.input_path(path), inputs=True)
+        elif str(_source.path) != path:
+            raise ImageAccessError("Image path does not match its receipt.")
+        return _prepare(prep, _source, _clamp_max_dim(max_dim))
+    except (OSError, ValueError, RuntimeError, SyntaxError) as exc:
+        prep.update(ok=False, embeddable=False, image_path="", reason=f"Cannot prepare image: {exc}")
         return prep
 
-    prep["original_path"] = str(source)
+
+def _prepare(prep: _PreparedImage, source: ImageFile, max_dim: int) -> _PreparedImage:
+    prep.source = source
+    prep["original_path"] = str(source.path)
     prep["ok"] = True
-    suffix = source.suffix.lower()
+    suffix = source.path.suffix.lower()
     prep["source_format"] = suffix.lstrip(".")
-    working = source
-
-    # 1) WMF (AutoCAD's native COM export) — convert to PNG if a renderer exists.
-    if suffix == ".wmf":
-        converted = None
-        try:
-            converted = _try_convert_wmf_to_raster(source)
-        except Exception as exc:  # pragma: no cover - converter edge cases
-            prep["warnings"].append(f"WMF→PNG conversion error: {exc}")
-        if not converted:
-            prep["reason"] = (
-                "AutoCAD exported WMF and no WMF→PNG converter is installed "
-                "(ImageMagick, wand, Inkscape, or LibreOffice). Install one to "
-                "let the model see this view, or export a PDF/PNG instead."
-            )
-            return prep
-        working = Path(converted)
-        suffix = working.suffix.lower()
-        prep["warnings"].append("Converted WMF to PNG for model viewing.")
-
     pil = _pillow()
-
-    # 2) Non-embeddable raster (BMP/TIFF) — transcode to PNG when Pillow exists.
-    if suffix in TRANSCODE_SUFFIXES:
-        if pil is None:
-            prep["reason"] = (
-                f"{suffix} images need Pillow to become model-viewable. "
-                "Install the 'visual' extra (pip install -e \".[visual]\")."
-            )
-            return prep
-        try:
-            png_path = working.with_name(f"{working.stem}_view.png")
-            with pil.open(working) as img:
-                img.convert("RGB").save(png_path, format="PNG")
-            working = png_path
-            suffix = ".png"
-            prep["warnings"].append(f"Transcoded {prep['source_format']} to PNG for model viewing.")
-        except Exception as exc:
-            prep["reason"] = f"Failed to transcode image to PNG: {exc}"
-            return prep
-
-    if suffix not in EMBEDDABLE_SUFFIXES:
-        prep["reason"] = (
-            f"Unsupported image type for model vision: {suffix or '(none)'}. "
-            "Supported: png, jpg, jpeg, gif, webp (plus auto-converted wmf, bmp, tiff)."
-        )
+    if pil is None and suffix in EMBEDDABLE_SUFFIXES and source.size > MAX_EMBED_BYTES:
+        prep["file_bytes"] = source.size
+        prep["reason"] = f"Image exceeds the {MAX_EMBED_BYTES // 1024} KB inline limit."
         return prep
-
-    # 3) Downscale oversized rasters so the model sees the whole view within
-    #    its input budget. Without Pillow we still embed the original.
-    width = height = 0
-    source_width = source_height = 0
-    downscaled = False
-    if pil is not None:
-        try:
-            with pil.open(working) as img:
-                width, height = img.size
-                source_width, source_height = width, height
-                long_edge = max(width, height)
-                if long_edge > max_dim:
-                    scale = max_dim / float(long_edge)
-                    new_size = (max(1, int(width * scale)), max(1, int(height * scale)))
-                    resized = img.convert("RGB") if img.mode not in {"RGB", "RGBA", "L"} else img
-                    resized = resized.resize(new_size, pil.LANCZOS)
-                    scaled_path = working.with_name(f"{working.stem}_view{max_dim}.png")
-                    resized.save(scaled_path, format="PNG")
-                    working = scaled_path
-                    suffix = ".png"
-                    width, height = new_size
-                    downscaled = True
-                    prep["warnings"].append(
-                        f"Downscaled to {width}x{height} (long edge {max_dim}px) for the model."
-                    )
-        except Exception as exc:  # pragma: no cover - Pillow read edge cases
-            prep["warnings"].append(f"Could not measure/resize image: {exc}")
+    if suffix == ".wmf":
+        content = _wmf_preview(source)
+        if not content:
+            prep["reason"] = "WMF conversion did not produce a fresh PNG."
+            return prep
+        suffix = ".png"
+        prep["warnings"].append("Converted WMF to PNG for model viewing.")
     else:
-        prep["warnings"].append(
-            "Pillow not installed; embedding the image at full resolution. "
-            "Install the 'visual' extra for automatic downscaling."
-        )
-
-    try:
-        file_bytes = working.stat().st_size
-    except OSError:
-        file_bytes = 0
-
-    if file_bytes > MAX_EMBED_BYTES:
-        prep["file_bytes"] = int(file_bytes)
-        prep["reason"] = (
-            f"Image is {file_bytes // 1024} KB, over the {MAX_EMBED_BYTES // 1024} KB "
-            "inline limit. Install the 'visual' extra (Pillow) for automatic "
-            "downscaling, or pass a smaller max_dim."
-        )
+        content = source.read()
+    if suffix not in EMBEDDABLE_SUFFIXES | TRANSCODE_SUFFIXES:
+        raise ImageAccessError("Unsupported image type.")
+    width = height = source_width = source_height = 0
+    downscaled = False
+    if pil is None:
+        if suffix in TRANSCODE_SUFFIXES:
+            prep["reason"] = f"{suffix} images need Pillow to become model-viewable."
+            return prep
+        if not _valid_signature(content, suffix):
+            raise ImageAccessError("Unrecognized image data.")
+        if suffix == ".png":
+            width = source_width = int.from_bytes(content[16:20], "big")
+            height = source_height = int.from_bytes(content[20:24], "big")
+        prep["warnings"].append("Pillow not installed; embedding the image at full resolution.")
+    else:
+        with pil.open(BytesIO(content), formats=[image_artifacts.pillow_format(suffix)]) as img:
+            img.load()
+            width, height = source_width, source_height = img.size
+            downscaled = max(width, height) > max_dim
+            if downscaled or suffix in TRANSCODE_SUFFIXES:
+                raster = img.convert("RGBA" if img.mode == "RGBA" else "RGB")
+                if downscaled:
+                    scale = max_dim / float(max(width, height))
+                    width, height = max(1, int(width * scale)), max(1, int(height * scale))
+                    raster = raster.resize((width, height), pil.LANCZOS)
+                    prep["warnings"].append(f"Downscaled to {width}x{height} for the model.")
+                buffer = BytesIO()
+                raster.save(buffer, format="PNG")
+                content = buffer.getvalue()
+                suffix = ".png"
+    file_bytes = len(content)
+    if not 0 < file_bytes <= MAX_EMBED_BYTES:
+        prep["file_bytes"] = file_bytes
+        prep["reason"] = f"Image exceeds the {MAX_EMBED_BYTES // 1024} KB inline limit. Pass a smaller max_dim."
         return prep
 
+    prep.output = source
+    if downscaled or suffix != source.path.suffix.lower():
+        # Keep the historical usable image_path for non-MCP consumers too.
+        # Repeated requests for the same view and size replace the preview
+        # from freshly rendered bytes. Never read a pre-existing preview.
+        key = hashlib.sha256(f"{source.path}\0{max_dim}".encode("utf-8")).hexdigest()[:32]
+        preview = image_artifacts.output_path(image_artifacts.output_directory() / "previews" / f"{key}.png")
+        with cad_export.staging_path(preview) as staged:
+            with staged.open("xb") as stream:
+                stream.write(content)
+            batch = cad_export.ImageBatch(staged, preview)
+            batch.add(staged, "preview")
+            prep.output = batch.publish()["preview"]
+    prep.content = content
+    working = prep.output.path
     prep.update(
         {
             "embeddable": True,
@@ -382,7 +413,7 @@ def prepare_model_image(path: str, max_dim: int = DEFAULT_MAX_DIM) -> Dict[str, 
 
 def view_image(path: str, max_dim: int = DEFAULT_MAX_DIM,
                label: str = "") -> ToolResult:
-    """ToolResult describing an arbitrary local image for direct model viewing."""
+    """Show a reference image from a configured input directory."""
     prep = prepare_model_image(path, max_dim=max_dim)
     if not prep["ok"]:
         return error_result(
@@ -395,7 +426,7 @@ def view_image(path: str, max_dim: int = DEFAULT_MAX_DIM,
     )
     if label:
         message = f"{label}: {message}"
-    return ok_result(
+    return _image_result(
         message,
         data={"vision": prep, "label": label},
         warnings=prep.get("warnings", []),
@@ -428,7 +459,7 @@ def _latest_snapshot_id(database: CADDatabase) -> Optional[str]:
 def _snapshot_image_candidates(snapshot: Dict[str, Any], which: str) -> List[Dict[str, str]]:
     which = (which or "auto").strip().lower()
     clean = snapshot.get("clean_image_path") or snapshot.get("image_path") or ""
-    overlay = snapshot.get("overlay_image_path") or ""
+    overlay = snapshot.get("overlay_image_path") if snapshot.get("overlay_vlm_ready") is True else ""
     if which == "clean":
         wanted = [("clean", clean)]
     elif which == "overlay":
@@ -529,11 +560,20 @@ def resolve_snapshot_images(snapshot_id: Optional[str] = None,
             f"Could not read view snapshots: {exc}",
             next_tools=["check_runtime_environment"],
         )
-    if not snapshot:
+    if not isinstance(snapshot, dict) or not snapshot:
         return error_result(
             f"Unknown view snapshot: {snapshot_id}",
             next_tools=["render_drawing_view", "export_view_image_with_mapping"],
         )
+
+    files = image_evidence.lookup(current_scope(db), "snapshot", image_evidence.snapshot_key(snapshot))
+    if (
+        not files or snapshot.get("snapshot_id") != snapshot_id
+        or snapshot.get("visual_evidence_generated") is not True or snapshot.get("vlm_ready") is not True
+        or (snapshot.get("stages", {}).get("cad_export") or {}).get("status") != "success"
+    ):
+        return error_result("No verified raster for this snapshot. Export the view again.",
+                            next_tools=["render_drawing_view"])
 
     requested_tile = str(tile_id or "").strip().upper()
     tile: Optional[Dict[str, Any]] = None
@@ -578,9 +618,27 @@ def resolve_snapshot_images(snapshot_id: Optional[str] = None,
 
     images: List[Dict[str, Any]] = []
     warnings: List[str] = []
-    for candidate in candidates:
-        prep = prepare_model_image(candidate["path"], max_dim=max_dim)
-        prep["role"] = candidate["role"]
+    try:
+        # Verify the whole requested set before decoding even the first image.
+        parents = [image_evidence.require(files, "clean", snapshot.get("clean_image_path"))]
+        if "native" in files:
+            parents.append(image_evidence.require(files, "native", snapshot.get("autocad_export_path")))
+        if tile and any(item["role"] == "tile_overlay" for item in candidates):
+            parents.append(image_evidence.require(files, "overlay", snapshot.get("overlay_image_path")))
+        sources = [
+            image_evidence.require(
+                files, item["role"] + (f":{requested_tile}" if tile else ""), item["path"]
+            )
+            for item in candidates
+        ]
+    except ImageAccessError as exc:
+        return error_result(str(exc), next_tools=["render_drawing_view"])
+    for candidate, source in zip(candidates, sources):
+        prep = prepare_model_image(candidate["path"], max_dim=max_dim, _source=source)
+        if not prep["ok"]:
+            return error_result(prep["reason"], data={"snapshot_id": snapshot_id}, next_tools=["render_drawing_view"])
+        prep.dependencies = tuple(parents)
+        prep["role"] = prep.role = candidate["role"]
         if prep.get("embeddable"):
             _attach_resolved_coordinate_contract(
                 prep,
@@ -608,7 +666,7 @@ def resolve_snapshot_images(snapshot_id: Optional[str] = None,
         for image in images
         if isinstance(image.get("source_ref_template"), dict)
     ]
-    return ok_result(
+    return _image_result(
         f"Snapshot {snapshot_id}: {len(embeddable)} image(s) ready for the model.",
         data={
             "snapshot_id": snapshot_id,
@@ -632,33 +690,6 @@ def resolve_snapshot_images(snapshot_id: Optional[str] = None,
     )
 
 
-_TRACE_ROLE_SUFFIX = {
-    "normalized": "_normalized",
-    "high_contrast": "_high_contrast",
-    "edges": "_edges",
-}
-
-
-def _trace_artifact_path(trace: Dict[str, Any], role: str) -> str:
-    role = (role or "normalized").strip().lower()
-    normalized = trace.get("normalized_image_path") or ""
-    if role in {"source", "original"}:
-        return trace.get("image_path") or normalized
-    if role == "normalized" or not normalized:
-        return normalized or (trace.get("image_path") or "")
-    norm_path = Path(normalized)
-    # Artifacts are written next to the normalized image: <id>_normalized.png,
-    # <id>_high_contrast.png, <id>_edges.png. Derive from the normalized stem.
-    base_stem = norm_path.stem
-    if base_stem.endswith("_normalized"):
-        base_stem = base_stem[: -len("_normalized")]
-    suffix = _TRACE_ROLE_SUFFIX.get(role)
-    if not suffix:
-        return normalized
-    candidate = norm_path.with_name(f"{base_stem}{suffix}.png")
-    return str(candidate) if candidate.exists() else normalized
-
-
 def resolve_trace_image(image_id: Optional[str] = None,
                         role: str = "normalized",
                         max_dim: int = DEFAULT_MAX_DIM,
@@ -679,6 +710,14 @@ def resolve_trace_image(image_id: Optional[str] = None,
             if not image_id else f"Unknown image trace: {image_id}",
             next_tools=["prepare_image_trace"],
         )
+    files = image_evidence.lookup(current_scope(db), "trace", trace["image_id"])
+    try:
+        parents = (
+            image_evidence.require(files, "source", trace.get("image_path")),
+            image_evidence.require(files, "normalized", trace.get("normalized_image_path")),
+        )
+    except ImageAccessError as exc:
+        return error_result(str(exc), next_tools=["prepare_image_trace"])
     tile: Optional[Dict[str, Any]] = None
     requested_tile = str(tile_id or "").strip().upper()
     if requested_tile:
@@ -707,11 +746,24 @@ def resolve_trace_image(image_id: Optional[str] = None,
                 next_tools=["check_runtime_environment", "prepare_image_trace"],
             )
         resolved_role = "tile"
+        key = f"tile:{requested_tile}"
     else:
-        artifact_path = _trace_artifact_path(trace, role)
         resolved_role = (role or "normalized").strip().lower()
-    prep = prepare_model_image(artifact_path, max_dim=max_dim)
-    prep["role"] = resolved_role
+        key = "source" if resolved_role == "original" else resolved_role
+        if key == "source":
+            artifact_path = trace.get("image_path")
+        elif key in {"high_contrast", "edges"} and key in files:
+            artifact_path = str(files[key].path)
+        else:
+            key = "normalized"
+            artifact_path = trace.get("normalized_image_path")
+    try:
+        source = image_evidence.require(files, key, artifact_path)
+    except ImageAccessError as exc:
+        return error_result(str(exc), next_tools=["prepare_image_trace"])
+    prep = prepare_model_image(artifact_path, max_dim=max_dim, _source=source)
+    prep.dependencies = parents + ((files["index"],) if tile else ())
+    prep["role"] = prep.role = resolved_role
     if not prep["embeddable"]:
         return error_result(
             prep.get("reason") or "Trace image could not be made model-viewable.",
@@ -731,7 +783,7 @@ def resolve_trace_image(image_id: Optional[str] = None,
         image_id=str(trace.get("image_id") or ""),
     )
     source_ref_template = prep.get("source_ref_template")
-    return ok_result(
+    return _image_result(
         f"Image trace {trace.get('image_id')} ({prep['role']}) ready for the model.",
         data={
             "image_id": trace.get("image_id"),
@@ -795,7 +847,7 @@ def vision_capabilities() -> Dict[str, Any]:
         "workflow": (
             "Vision-capable models can SEE drawings directly: call render_drawing_view "
             "(export + see in one step) or get_snapshot_image to review the current "
-            "drawing, view_image for any reference file, and get_trace_source_image to "
+            "drawing, view_image for an authorized reference file, and get_trace_source_image to "
             "see a prepared trace source. For dense trace drawings, inspect the global "
             "image first and then call get_trace_source_image(tile_id='T...') for real "
             "local crops whose coordinates can be rebased through local_to_global. "

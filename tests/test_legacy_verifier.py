@@ -27,7 +27,7 @@ def offline(monkeypatch, tmp_path):
     monkeypatch.setattr(smoke, "tempfile", SimpleNamespace(mkdtemp=lambda **kw: mkdtemp(dir=tmp_path, **kw)))
 
 
-def test_sdk2_generated_arguments_match_published_schemas(monkeypatch, tmp_path):
+def test_sdk2_generated_arguments_match_published_schemas(monkeypatch, tmp_path, image_workspace):
     from src import server
 
     def prerequisite(name, args):

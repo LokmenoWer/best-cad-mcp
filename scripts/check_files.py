@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from pathlib import Path
 import re
 import struct
@@ -152,7 +153,8 @@ async def files_view(cad, pairs=1):
     await _scan(cad, 2)
     errors = []
     for index in range(pairs):
-        errors.append(await _view_pair(cad, handles, f"-{index + 1:03d}" if pairs > 1 else ""))
+        suffix = f"-{index + 1:03d}" if pairs > 1 else ""
+        errors.append(await _view_pair(cad, handles, suffix, overwrite=index == 1))
     metrics = {
         "pairs": len(errors),
         "points_per_view": 6,
@@ -187,11 +189,22 @@ def _check_raster_landmarks(raster, transform):
         return max(distances)
 
 
-async def _view_pair(cad, handles, suffix):
+async def _view_pair(cad, handles, suffix, *, overwrite=False):
     wmf = _output(cad, f"{suffix}.wmf")
     await cad.invoke("export_view_image", filepath=str(wmf), zoom_extents_first=True)
     require(wmf.stat().st_size > 22, "Missing WMF data.")
     mapped = _output(cad, f"{suffix}-mapped.wmf")
+    if overwrite:
+        from PIL import Image
+
+        # The second pair exercises replacement of our own prior files.
+        # A legitimate second WMF can be byte-for-byte identical to the first.
+        png = _output(cad, f"{suffix}-mapped.png")
+        with mapped.open("xb") as stream:
+            stream.write(wmf.read_bytes())
+        with png.open("xb") as stream:
+            Image.new("RGB", (2, 2), "red").save(stream, format="PNG")
+        prior = {p: p.stat() for p in (mapped, png)}
     reply = await cad.invoke("export_view_image_with_mapping", filepath=str(mapped), include_overlay=False)
     snapshot = reply["data"]["snapshot"]
     sid = snapshot["snapshot_id"]
@@ -200,6 +213,9 @@ async def _view_pair(cad, handles, suffix):
     require(json.loads(mapped.with_name(mapped.stem + "_mapping.json").read_text("utf-8"))["snapshot_id"] == sid, sid)
     raster = Path(snapshot["vlm_image_path"])
     require(raster.resolve() == mapped.with_suffix(".png").resolve(), raster.name)
+    if overwrite:
+        for path, original in prior.items():
+            require(not os.path.samestat(original, path.stat()), f"Old file retained: {path.name}")
     await cad.images("view_image", path=str(raster), max_dim=768)
     pixel = (await cad.invoke("map_world_to_pixel", snapshot_id=sid, x=90, y=75))["data"]["pixel"]
     require(0 <= pixel[0] < snapshot["image"]["width"] and 0 <= pixel[1] < snapshot["image"]["height"], pixel)

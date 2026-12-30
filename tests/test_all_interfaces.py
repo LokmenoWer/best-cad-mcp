@@ -15,6 +15,7 @@ Or simply:
 import ast
 import sys
 import os
+from tempfile import TemporaryDirectory
 import inspect
 import unittest
 from unittest.mock import MagicMock, patch, PropertyMock, call
@@ -748,14 +749,16 @@ class TestMCPToolSchemas(unittest.TestCase):
         self.assertIn("420", result)
 
     def test_export_view_image_uses_non_dwg_review_artifact(self):
-        with patch.object(file_tools, "ctrl") as mock_ctrl:
+        with TemporaryDirectory() as folder, patch.dict(os.environ, {"CAD_MCP_IMAGE_OUTPUT_ROOTS": folder}), \
+             patch.object(file_tools, "ctrl") as mock_ctrl:
+            destination = os.path.join(folder, "view.wmf")
             mock_ctrl.export_drawing.return_value = {
                 "success": True,
-                "message": r"exported C:\tmp\view.wmf",
+                "message": f"exported {destination}",
             }
 
             result = file_tools.export_view_image(
-                r"C:\tmp\view.wmf",
+                destination,
                 zoom_extents_first=True,
             )
 
@@ -763,7 +766,7 @@ class TestMCPToolSchemas(unittest.TestCase):
         # export_drawing regenerates all viewports before reading ModelSpace.
         # A second, unguarded redraw here can race the next lookup.
         mock_ctrl.regen.assert_not_called()
-        mock_ctrl.export_drawing.assert_called_once_with(r"C:\tmp\view.wmf", "WMF")
+        mock_ctrl.export_drawing.assert_called_once_with(destination, "WMF")
         self.assertIn("Visual verification artifact", result)
         self.assertIn("does not modify the DWG", result)
 
@@ -2189,7 +2192,8 @@ class TestActiveXCallShapes(unittest.TestCase):
                 stream.write(b"\xd7\xcd\xc6\x9a" + bytes(60))
 
         doc.Export.side_effect = export
-        result = controller.export_drawing(target, "WMF")
+        with patch.dict(os.environ, {"CAD_MCP_IMAGE_OUTPUT_ROOTS": os.path.dirname(target)}):
+            result = controller.export_drawing(target, "WMF")
 
         self.assertTrue(result["success"], result)
         self.assertTrue(os.path.isfile(target))

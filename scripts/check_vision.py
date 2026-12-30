@@ -24,6 +24,8 @@ async def _snapshot(cad):
         filepath=str(path),
         which="both",
         include_overlay=True,
+        include_tiles=True,
+        tile_size=1024,
         overlay_granularity="entity",
         max_dim=1024,
     )
@@ -39,6 +41,15 @@ async def _snapshot(cad):
     require(math.dist(point, [45, 40, 0]) < 1e-5, point)
     box = mark["pixel_bbox"]
     require(box[0] < center[0] < box[2] and box[1] < center[1] < box[3], (box, center))
+    tile = next(
+        t for t in shot["tiles"]
+        if t["global_pixel_bbox"][0] <= center[0] <= t["global_pixel_bbox"][2]
+        and t["global_pixel_bbox"][1] <= center[1] <= t["global_pixel_bbox"][3]
+    )
+    crops = await cad.images(
+        "get_snapshot_image", minimum=2, snapshot_id=sid, which="both", tile_id=tile["tile_id"], max_dim=512,
+    )
+    require(crops[0]["data"]["local_to_global"] == tile["local_to_global"], "Tile mapping changed.")
     world = (await cad.invoke("map_pixel_region_to_world_bbox", snapshot_id=sid, bbox=box))["data"]["world_bbox"]
     require(bool(world), world)
     region = await cad.invoke("ground_vlm_region", snapshot_id=sid, bbox=box, top_k=1)

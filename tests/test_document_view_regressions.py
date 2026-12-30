@@ -12,6 +12,8 @@ from src.cad_controller import CADController
 from src.cad_database import CADDatabase
 from src.cad_understanding import view_grounding
 
+pytestmark = pytest.mark.usefixtures("image_workspace")
+
 
 def fake_document(name, full_name, read_only=False):
     doc = MagicMock()
@@ -303,7 +305,7 @@ def test_failed_live_export_does_not_reuse_stale_raster_as_visual_evidence(tmp_p
     assert snapshot["vlm_ready"] is False
 
 
-def test_svg_only_snapshot_is_explicitly_degraded_and_pillow_detection_is_accurate(tmp_path):
+def test_metadata_only_snapshot_is_explicitly_degraded_and_pillow_detection_is_accurate(tmp_path):
     from src.cad_controller import get_controller
     from src.cad_tools import file_tools
 
@@ -319,9 +321,9 @@ def test_svg_only_snapshot_is_explicitly_degraded_and_pillow_detection_is_accura
 
     assert result["ok"] is True, (result["message"], snapshot["stages"])
     assert result["data"]["status"] == "degraded"
-    assert snapshot["stages"]["overlay"]["status"] == "degraded"
-    assert snapshot["stages"]["rasterization"]["status"] == "failed"
-    assert snapshot["overlay_image_path"].endswith(".svg")
+    assert snapshot["stages"]["overlay"]["status"] == "not_run"
+    assert snapshot["stages"]["rasterization"]["status"] == "not_run"
+    assert not snapshot["overlay_image_path"]
     assert snapshot["visual_evidence_generated"] is False
     expected_pillow = importlib.util.find_spec("PIL") is not None
     assert pillow["available"] is expected_pillow

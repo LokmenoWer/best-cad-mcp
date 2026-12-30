@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from io import BytesIO
 import json
 import math
-import shutil
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src import cad_export, image_artifacts
 from src.cad_database import CADDatabase
+from src.image_artifacts import ImageAccessError, ImageFile
 
+from . import image_evidence
 from .common import (
     current_scope,
     decode_json,
@@ -140,84 +143,63 @@ def _safe_step_id(value: Any, fallback: str) -> str:
     return safe or fallback
 
 
-def _image_size(path: Path) -> Tuple[int, int]:
-    try:
-        from PIL import Image
-
-        with Image.open(path) as image:
-            return int(image.width), int(image.height)
-    except Exception:
-        if path.suffix.lower() == ".bmp":
-            with path.open("rb") as fh:
-                header = fh.read(26)
-            if header[:2] == b"BM":
-                width = int.from_bytes(header[18:22], "little", signed=True)
-                height = abs(int.from_bytes(header[22:26], "little", signed=True))
-                return width, height
-        raise ValueError(
-            "Image size could not be read. Install Pillow or provide a supported BMP with a valid header."
-        )
+_TRACE_DESCRIPTIONS = {
+    "normalized": "Normalized source image for global visual context.",
+    "high_contrast": "Autocontrasted grayscale view for reading fine mechanical strokes and dimensions.",
+    "edges": "Edge-emphasized view for separating contours, hatches, centerlines, and dimension lines.",
+}
 
 
-def _copy_or_normalize_image(source: Path,
-                             target: Path,
-                             max_dimension: int = DEFAULT_TRACE_MAX_DIMENSION) -> Tuple[str, List[str]]:
-    warnings: List[str] = []
-    target.parent.mkdir(parents=True, exist_ok=True)
+def _trace_artifacts(files: Dict[str, ImageFile]) -> List[Dict[str, str]]:
+    artifacts = []
+    for role, description in _TRACE_DESCRIPTIONS.items():
+        if role in files:
+            files[role].check()
+            artifacts.append({"role": role, "image_path": str(files[role].path), "description": description})
+    return artifacts
+
+
+def _normalize(source: ImageFile) -> Tuple[Any, int, int]:
+    content = source.read()
+    suffix = source.path.suffix.lower()
     try:
         from PIL import Image, ImageOps
-
-        with Image.open(source) as image:
-            image = ImageOps.exif_transpose(image)
-            image.thumbnail((max_dimension, max_dimension))
-            image.convert("RGB").save(target)
-        return str(target), warnings
-    except Exception as exc:
-        warnings.append(f"Pillow normalization unavailable; copied source image instead: {exc}")
-        copied = target.with_suffix(source.suffix.lower())
-        shutil.copyfile(source, copied)
-        return str(copied), warnings
-
-
-def _build_vision_artifacts(normalized_path: Path) -> Tuple[List[Dict[str, str]], List[str]]:
-    """Create auxiliary image views that make dense CAD drawings easier for VLMs."""
-    artifacts = [
-        {
-            "role": "normalized",
-            "image_path": str(normalized_path),
-            "description": "Normalized source image for global visual context.",
-        }
-    ]
-    warnings: List[str] = []
-    try:
-        from PIL import Image, ImageFilter, ImageOps
-
-        with Image.open(normalized_path) as image:
-            grayscale = ImageOps.grayscale(image)
-            high_contrast = ImageOps.autocontrast(grayscale)
-            high_contrast_path = normalized_path.with_name(f"{normalized_path.stem}_high_contrast.png")
-            high_contrast.save(high_contrast_path)
-            artifacts.append({
-                "role": "high_contrast",
-                "image_path": str(high_contrast_path),
-                "description": "Autocontrasted grayscale view for reading fine mechanical strokes and dimensions.",
-            })
-
-            edges = high_contrast.filter(ImageFilter.FIND_EDGES)
-            edges = ImageOps.autocontrast(edges)
-            edges_path = normalized_path.with_name(f"{normalized_path.stem}_edges.png")
-            edges.save(edges_path)
-            artifacts.append({
-                "role": "edges",
-                "image_path": str(edges_path),
-                "description": "Edge-emphasized view for separating contours, hatches, centerlines, and dimension lines.",
-            })
-    except Exception as exc:
-        warnings.append(f"Vision artifact generation unavailable; using normalized image only: {exc}")
-    return artifacts, warnings
+    except ImportError:
+        if suffix == ".bmp" and content[:2] == b"BM":
+            width = int.from_bytes(content[18:22], "little", signed=True)
+            height = abs(int.from_bytes(content[22:26], "little", signed=True))
+            if width > 0 and height > 0:
+                return None, width, height
+        raise ValueError("Install Pillow to normalize this image.")
+    with Image.open(BytesIO(content), formats=[image_artifacts.pillow_format(suffix)]) as original:
+        image = ImageOps.exif_transpose(original)
+        image.thumbnail((DEFAULT_TRACE_MAX_DIMENSION, DEFAULT_TRACE_MAX_DIMENSION))
+        return image.convert("RGB"), image.width, image.height
 
 
-def _build_tiles(normalized_path: Path,
+def _render_trace(batch: cad_export.ImageBatch, path: Path, source: ImageFile, image: Any) -> str:
+    if image is None:
+        with image_artifacts.output_path(path).open("xb") as stream:
+            stream.write(source.read())
+        return batch.add(path, "normalized")
+    from PIL import ImageFilter, ImageOps
+
+    with image_artifacts.output_path(path).open("xb") as stream:
+        image.save(stream, format="PNG")
+    normalized = batch.add(path, "normalized")
+    contrast = ImageOps.autocontrast(ImageOps.grayscale(image))
+    edges = ImageOps.autocontrast(contrast.filter(ImageFilter.FIND_EDGES))
+    for role, raster in (("high_contrast", contrast), ("edges", edges)):
+        output = path.with_name(f"{path.stem}_{role}.png")
+        with image_artifacts.output_path(output).open("xb") as stream:
+            raster.save(stream, format="PNG")
+        batch.add(output, role)
+    return normalized
+
+
+def _build_tiles(batch: cad_export.ImageBatch,
+                 normalized_path: Path,
+                 source_image: Any,
                  image_width: int,
                  image_height: int,
                  tile_size: int = 768,
@@ -227,18 +209,11 @@ def _build_tiles(normalized_path: Path,
     step = max(1, int(tile_size * (1.0 - max(0.0, min(tile_overlap, 0.8)))))
     tiles: List[Dict[str, Any]] = []
     warnings: List[str] = []
-    source_image = None
     tile_dir = normalized_path.with_name(f"{normalized_path.stem}_tiles")
-    try:
-        from PIL import Image
-
-        source_image = Image.open(normalized_path)
-        tile_dir.mkdir(parents=True, exist_ok=True)
-    except Exception as exc:
-        warnings.append(
-            "Pillow tile cropping is unavailable; the tile index contains coordinate "
-            f"windows only and no model-viewable local crops: {exc}"
-        )
+    if source_image is not None:
+        image_artifacts.output_directory(tile_dir).mkdir()
+    else:
+        warnings.append("Pillow unavailable. Tile index contains coordinate windows only.")
     try:
         tile_id = 1
         for y in range(0, image_height, step):
@@ -254,14 +229,15 @@ def _build_tiles(normalized_path: Path,
                 local_width = int(x2 - x)
                 local_height = int(y2 - y)
                 tile_path = tile_dir / f"{tile_name}.png"
-                crop_ready = False
+                published_tile = ""
                 if source_image is not None:
-                    source_image.crop((x, y, x2, y2)).save(tile_path)
-                    crop_ready = True
+                    with image_artifacts.output_path(tile_path).open("xb") as stream:
+                        source_image.crop((x, y, x2, y2)).save(stream, format="PNG")
+                    published_tile = batch.add(tile_path, f"tile:{tile_name}")
                 tiles.append({
                     "tile_id": tile_name,
-                    "image_path": str(tile_path) if crop_ready else "",
-                    "crop_ready": crop_ready,
+                    "image_path": published_tile,
+                    "crop_ready": bool(published_tile),
                     "coordinate_space": "tile_local",
                     "global_pixel_bbox": global_bbox,
                     # Compatibility alias retained for existing tile-index consumers.
@@ -280,24 +256,27 @@ def _build_tiles(normalized_path: Path,
             source_image.close()
     index_path = normalized_path.with_name(f"{normalized_path.stem}_tiles.json")
     payload = {
-        "source_image_path": str(normalized_path),
+        "source_image_path": str(batch.files[normalized_path]),
         "image": {"width": image_width, "height": image_height},
         "tile_size": tile_size,
         "tile_overlap": tile_overlap,
         "tiles": tiles,
     }
-    index_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-    return {"tile_index_path": str(index_path), "tiles": tiles, "warnings": warnings}
+    published_index = batch.write_text(index_path, json.dumps(payload, indent=2, ensure_ascii=False), "index")
+    return {"tile_index_path": published_index, "tiles": tiles, "warnings": warnings}
 
 
 def _load_tile_index(trace: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Load a prepared trace's immutable tile sidecar without touching the DWG."""
-    path = Path(str((trace or {}).get("tile_index_path") or ""))
-    if not path.exists() or not path.is_file():
+    if not trace:
         return {"tiles": []}
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+        files = image_evidence.lookup(trace, "trace", trace["image_id"])
+        image_evidence.require(files, "source", trace.get("image_path"))
+        image_evidence.require(files, "normalized", trace.get("normalized_image_path"))
+        index = image_evidence.require(files, "index", trace.get("tile_index_path"))
+        payload = json.loads(index.read())
+    except (KeyError, TypeError, ValueError, OSError):
         return {"tiles": []}
     return payload if isinstance(payload, dict) else {"tiles": []}
 
@@ -1647,39 +1626,32 @@ def prepare_image_trace(image_path: str,
                         tile_overlap: float = 0.2,
                         database: Optional[CADDatabase] = None) -> ToolResult:
     """Prepare a single external image for Agent-side VLM tracing."""
+    try:
+        source = image_artifacts.input_path(image_path)
+        if source.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
+            raise ImageAccessError("Unsupported image type for tracing.")
+        folder = image_artifacts.output_directory(image_artifacts.output_directory() / "cad_image_traces")
+        original = ImageFile.capture(source, inputs=True)
+        image, normalized_width, normalized_height = _normalize(original)
+        image_id = stable_id("img", str(source), original.digest.hex(), normalized_width, normalized_height)
+        target = folder / f"{image_id}_normalized{'.png' if image is not None else '.bmp'}"
+        with cad_export.staging_path(target) as staged:
+            batch = cad_export.ImageBatch(staged, target)
+            normalized_image = _render_trace(batch, staged, original, image)
+            tiles = _build_tiles(
+                batch, staged, image, normalized_width, normalized_height,
+                tile_size=max(128, min(int(tile_size or 768), 4096)),
+                tile_overlap=max(0.0, min(float(tile_overlap or 0.2), 0.8)),
+            )
+            original.check()
+            files = batch.publish()
+        files["source"] = original
+        vision_artifacts = _trace_artifacts(files)
+    except (OSError, ValueError, RuntimeError, SyntaxError) as exc:
+        return error_result(str(exc), next_tools=["prepare_image_trace"])
+    warnings = tiles.get("warnings", [])
     db = get_db(database)
     ensure_understanding_schema(db)
-    source = Path(image_path).expanduser().resolve()
-    if not source.exists() or not source.is_file():
-        return error_result(f"Image path does not exist: {source}")
-    if source.suffix.lower() not in SUPPORTED_IMAGE_SUFFIXES:
-        return error_result(
-            f"Unsupported image type {source.suffix}.",
-            data={"supported_suffixes": sorted(SUPPORTED_IMAGE_SUFFIXES)},
-        )
-    try:
-        width, height = _image_size(source)
-    except Exception as exc:
-        return error_result(str(exc), next_tools=["prepare_image_trace"])
-    image_id = stable_id("img", str(source), source.stat().st_mtime_ns, width, height)
-    out_dir = Path.cwd() / "cad_image_traces"
-    normalized_path = out_dir / f"{image_id}_normalized.png"
-    normalized_image, warnings = _copy_or_normalize_image(source, normalized_path)
-    normalized_width, normalized_height = width, height
-    try:
-        normalized_width, normalized_height = _image_size(Path(normalized_image))
-    except Exception:
-        warnings.append("Normalized image size could not be read; using source dimensions.")
-    vision_artifacts, artifact_warnings = _build_vision_artifacts(Path(normalized_image))
-    warnings.extend(artifact_warnings)
-    tiles = _build_tiles(
-        Path(normalized_image),
-        normalized_width,
-        normalized_height,
-        tile_size=max(128, min(int(tile_size or 768), 4096)),
-        tile_overlap=max(0.0, min(float(tile_overlap or 0.2), 0.8)),
-    )
-    warnings.extend(tiles.get("warnings", []))
     scope = current_scope(db)
     with db._conn() as conn:
         conn.execute('''
@@ -1706,6 +1678,7 @@ def prepare_image_trace(image_path: str,
             scope["conversation_id"],
             scope["thread_id"],
         ))
+    image_evidence.register(scope, "trace", image_id, files)
     return ok_result(
         "Prepared image trace input for Agent-side VLM extraction.",
         data={
@@ -2199,15 +2172,21 @@ def prepare_visual_semantic_context(image_id: Optional[str] = None,
             next_tools=["prepare_image_trace"],
         )
     spec_data = spec if isinstance(spec, dict) else (trace.get("spec") or {})
-    normalized_path = Path(str(trace.get("normalized_image_path") or ""))
-    artifacts: List[Dict[str, str]] = []
     warnings: List[str] = []
-    if normalized_path.exists():
-        artifacts, artifact_warnings = _build_vision_artifacts(normalized_path)
-        warnings.extend(artifact_warnings)
-    else:
-        warnings.append("Normalized image path is unavailable; visual artifacts could not be prepared.")
-    tile_index = _load_tile_index(trace)
+    files = image_evidence.lookup(current_scope(db), "trace", trace["image_id"])
+    try:
+        image_evidence.require(files, "source", trace.get("image_path"))
+        normalized_path = image_evidence.require(files, "normalized", trace.get("normalized_image_path")).path
+        image_evidence.require(files, "index", trace.get("tile_index_path"))
+        artifacts = _trace_artifacts(files)
+        tile_index = _load_tile_index(trace)
+        if not tile_index.get("tiles"):
+            raise ImageAccessError("Unverified trace index. Prepare the trace again.")
+        for tile in tile_index["tiles"]:
+            if tile.get("image_path"):
+                image_evidence.require(files, f"tile:{tile['tile_id']}", tile["image_path"])
+    except ImageAccessError as exc:
+        return error_result(str(exc), next_tools=["prepare_image_trace"])
     prepared_tiles = [
         tile for tile in tile_index.get("tiles", []) if isinstance(tile, dict)
     ]

@@ -22,6 +22,8 @@ from src.cad_tools import advanced_tools, drawing_tools, file_tools
 from src.cad_understanding import view_grounding
 from src.operation_result import failure_message
 
+pytestmark = pytest.mark.usefixtures("image_workspace")
+
 
 def _sample_pdf():
     writer = PdfWriter()

@@ -1,6 +1,7 @@
 """CAD MCP Tools — Preferences, Plot, UCS, Views, Utility, Materials, Linetypes, Hyperlinks, XData, and Advanced Entity Operations."""
 from typing import Optional, List, Dict, Any
 import json
+from src import image_artifacts
 from src.operation_result import controller_message as _controller_message
 from src.cad_controller import CADController as _CADController, get_controller
 from src.cad_tools.query_tools import _selection_receipt
@@ -285,6 +286,11 @@ def plot_to_file(filepath: str, plot_config: str = "", layout_name: Optional[str
         plot_config: 打印配置名称
         layout_name: 指定时仅打印同名活动布局，不自动切换布局。
     """
+    if image_artifacts.is_image_name(filepath):
+        try:
+            filepath = str(image_artifacts.output_path(filepath))
+        except (OSError, ValueError) as exc:
+            return f"ERROR: {exc}"
     r = ctrl.plot_to_file(filepath, plot_config, layout_name=layout_name, strict_pdf_check=strict_pdf_check)
     return pdf_receipt(r)
 

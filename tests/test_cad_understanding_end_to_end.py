@@ -1,4 +1,3 @@
-from pathlib import Path
 
 from src.cad_database import CADDatabase
 from src.cad_understanding.analysis import summarize_drawing
@@ -58,7 +57,7 @@ def populate_fixture(db):
     )
 
 
-def test_understanding_layer_end_to_end_without_autocad(tmp_path, monkeypatch):
+def test_understanding_layer_end_to_end_without_autocad(tmp_path, monkeypatch, image_workspace):
     monkeypatch.chdir(tmp_path)
     db = make_db(tmp_path)
     populate_fixture(db)
@@ -128,8 +127,8 @@ def test_understanding_layer_end_to_end_without_autocad(tmp_path, monkeypatch):
     assert entities_resource["ok"]
     assert entities_resource["data"]["payload"]["drawing_ir"]["sections"]["entities"]["total"] == 3
     assert snapshot_result["ok"]
-    assert Path(snapshot["context_json_path"]).exists()
-    assert Path(snapshot["overlay_image_path"]).exists()
+    assert not snapshot["context_json_path"] and not snapshot["overlay_image_path"]
+    assert not snapshot["visual_evidence_generated"]
     assert snapshot["mapping_view_source"] == "scanned_entity_extent_for_wmf_export"
     assert snapshot["overlay_items"][0]["overlay_id"].startswith("E")
     assert visible["ok"]

@@ -26,6 +26,7 @@ autocad_data.db
 cad_mcp.log
 cad_mcp.log.*
 cad_visual_exports/
+cad_image_inputs/
 cad_image_traces/
 *.dwl
 *.dwl2

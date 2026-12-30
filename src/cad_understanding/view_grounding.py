@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+from io import BytesIO
 import json
 import math
 import re
@@ -10,10 +12,11 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from src import cad_export
+from src import cad_export, image_artifacts
 from src.cad_database import CADDatabase
-from src.operation_result import failure_message
+from src.operation_result import OperationText
 
+from . import image_evidence
 from .common import (
     all_entities,
     bbox_center,
@@ -282,60 +285,51 @@ def _visible_pixel_bbox(bbox: Optional[BBox],
     return pixels
 
 
-def _read_bmp_size(filepath: str) -> Optional[Tuple[int, int]]:
-    try:
-        with open(filepath, "rb") as fh:
-            header = fh.read(26)
-        if len(header) < 26 or header[:2] != b"BM":
-            return None
-        width = int.from_bytes(header[18:22], "little", signed=True)
-        height = abs(int.from_bytes(header[22:26], "little", signed=True))
-        return (width, height) if width > 0 and height > 0 else None
-    except Exception:
+def _read_bmp_size(header: bytes) -> Optional[Tuple[int, int]]:
+    if len(header) < 26 or header[:2] != b"BM":
         return None
+    width = int.from_bytes(header[18:22], "little", signed=True)
+    height = abs(int.from_bytes(header[22:26], "little", signed=True))
+    return (width, height) if width > 0 and height > 0 else None
 
 
-def _read_wmf_size(filepath: str) -> Optional[Tuple[int, int]]:
+def _read_wmf_size(header: bytes) -> Optional[Tuple[int, int]]:
     """Read pixel dimensions from a Placeable WMF (APM) header."""
-    try:
-        with open(filepath, "rb") as fh:
-            header = fh.read(22)
-        if len(header) < 22:
-            return None
-        magic = int.from_bytes(header[:4], "little")
-        if magic != 0x9AC6CDD7:
-            return None
-        # Aldus Placeable Metafile header layout:
-        # key[0:4], hmf[4:6], bbox left/top/right/bottom[6:14], inch[14:16].
-        left = int.from_bytes(header[6:8], "little", signed=True)
-        top = int.from_bytes(header[8:10], "little", signed=True)
-        right = int.from_bytes(header[10:12], "little", signed=True)
-        bottom = int.from_bytes(header[12:14], "little", signed=True)
-        units_per_inch = int.from_bytes(header[14:16], "little") or 96
-        width = int(abs(right - left) * 96 / units_per_inch)
-        height = int(abs(bottom - top) * 96 / units_per_inch)
-        if width > 0 and height > 0:
-            return width, height
-    except Exception:
-        pass
-    return None
+    if len(header) < 22 or int.from_bytes(header[:4], "little") != 0x9AC6CDD7:
+        return None
+    # Aldus Placeable Metafile header layout:
+    # key[0:4], hmf[4:6], bbox left/top/right/bottom[6:14], inch[14:16].
+    left = int.from_bytes(header[6:8], "little", signed=True)
+    top = int.from_bytes(header[8:10], "little", signed=True)
+    right = int.from_bytes(header[10:12], "little", signed=True)
+    bottom = int.from_bytes(header[12:14], "little", signed=True)
+    units_per_inch = int.from_bytes(header[14:16], "little") or 96
+    width = int(abs(right - left) * 96 / units_per_inch)
+    height = int(abs(bottom - top) * 96 / units_per_inch)
+    return (width, height) if width > 0 and height > 0 else None
 
 
 def _try_convert_wmf_to_raster(wmf_path: Path) -> Optional[Path]:
     """Keep old raster evidence intact until a fresh conversion succeeds."""
-    target = wmf_path.with_suffix(".png")
-    if not target.exists():
-        return _convert_wmf_to_png(wmf_path)
     try:
-        with cad_export.staging_path(target) as staged:
-            source = staged.with_suffix(".wmf")
-            shutil.copyfile(wmf_path, source)
-            if _convert_wmf_to_png(source) is not None:
-                staged.replace(target)
-                return target
-    except OSError:
-        pass
-    return None
+        wmf_path = image_artifacts.output_path(wmf_path)
+        target = image_artifacts.output_path(wmf_path.with_suffix(".png"))
+        cad_export.check_output(wmf_path)
+        with cad_export.staging_path(target) as staging:
+            # Fixed leaf names avoid converter-specific path syntax. The
+            # converter never sees the caller's source or a previous PNG.
+            source = image_artifacts.output_path(staging.with_name("source.wmf"))
+            with source.open("xb") as stream:
+                stream.write(image_artifacts.ImageFile.capture(wmf_path).read())
+            staged = source.with_suffix(".png")
+            if _convert_wmf_to_png(source) != staged:
+                return None
+            if not _image_size(image_artifacts.ImageFile.capture(staged)):
+                return None
+            cad_export.publish(staged, target)
+            return target
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 def _convert_wmf_to_png(wmf_path: Path) -> Optional[Path]:
@@ -345,7 +339,14 @@ def _convert_wmf_to_png(wmf_path: Path) -> Optional[Path]:
     LibreOffice (soffice), and finally Windows GDI+ through PowerShell.
     Returns the PNG path on success, None if all attempts fail.
     """
-    png_path = wmf_path.with_suffix(".png")
+    wmf_path = image_artifacts.output_path(wmf_path)
+    png_path = image_artifacts.output_path(wmf_path.with_suffix(".png"))
+
+    def produced() -> bool:
+        return image_artifacts.output_size(png_path) is not None
+
+    if produced():
+        return None
 
     magick = shutil.which("magick")
     if not magick:
@@ -361,22 +362,26 @@ def _convert_wmf_to_png(wmf_path: Path) -> Optional[Path]:
                 capture_output=True,
                 timeout=30,
             )
-            if result.returncode == 0 and png_path.exists() and png_path.stat().st_size > 0:
+            if result.returncode == 0 and produced():
                 return png_path
         except Exception:
             pass
 
+    if produced():  # A failed backend left data. Do not credit it to another.
+        return None
     try:
         from wand.image import Image as WandImage
 
         with WandImage(filename=str(wmf_path)) as img:
             img.format = "png"
             img.save(filename=str(png_path))
-        if png_path.exists() and png_path.stat().st_size > 0:
+        if produced():
             return png_path
     except Exception:
         pass
 
+    if produced():  # A failed backend left data. Do not credit it to another.
+        return None
     inkscape = shutil.which("inkscape")
     if inkscape:
         try:
@@ -385,12 +390,14 @@ def _convert_wmf_to_png(wmf_path: Path) -> Optional[Path]:
                 capture_output=True,
                 timeout=30,
             )
-            if result.returncode == 0 and png_path.exists() and png_path.stat().st_size > 0:
+            if result.returncode == 0 and produced():
                 return png_path
         except Exception:
             pass
 
     # LibreOffice is commonly installed and can rasterize WMF headlessly.
+    if produced():  # A failed backend left data. Do not credit it to another.
+        return None
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if soffice:
         try:
@@ -400,11 +407,13 @@ def _convert_wmf_to_png(wmf_path: Path) -> Optional[Path]:
                 capture_output=True,
                 timeout=45,
             )
-            if result.returncode == 0 and png_path.exists() and png_path.stat().st_size > 0:
+            if result.returncode == 0 and produced():
                 return png_path
         except Exception:
             pass
 
+    if produced():  # A failed backend left data. Do not credit it to another.
+        return None
     try:
         cad_export.render_metafile(wmf_path, png_path)
     except Exception:
@@ -425,37 +434,29 @@ def _pillow_capability() -> Dict[str, Any]:
         return {"available": False, "version": "", "error": f"{type(exc).__name__}: {exc}"}
 
 
-def _image_size(filepath: str) -> Optional[Tuple[int, int]]:
-    """Keep an unreadable file distinct from a real 1600 by 1000 image."""
-    suffix = Path(filepath).suffix.lower()
+def _image_size(artifact: image_artifacts.ImageFile) -> Optional[Tuple[int, int]]:
+    """Never interpret a destination string as permission to read a header."""
+    suffix = artifact.path.suffix.lower()
+    content = artifact.read()
     if suffix == ".bmp":
-        size = _read_bmp_size(filepath)
-        if size:
-            return size
+        return _read_bmp_size(content[:26])
     if suffix == ".wmf":
-        size = _read_wmf_size(filepath)
-        if size:
-            return size
+        return _read_wmf_size(content[:22])
     try:
         from PIL import Image
 
-        with Image.open(filepath) as image:
+        with Image.open(BytesIO(content), formats=[image_artifacts.pillow_format(suffix)]) as image:
+            image.load()
             return int(image.width), int(image.height)
     except ImportError:
         # Windows can rasterize a WMF to PNG even without the visual extra.
-        if suffix == ".png":
-            try:
-                with open(filepath, "rb") as stream:
-                    header = stream.read(24)
-                if len(header) == 24 and header[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
-                    width = int.from_bytes(header[16:20], "big")
-                    height = int.from_bytes(header[20:24], "big")
-                    if width and height:
-                        return width, height
-            except OSError:
-                pass
+        if suffix == ".png" and content[:16] == b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+            width = int.from_bytes(content[16:20], "big")
+            height = int.from_bytes(content[20:24], "big")
+            if width and height and content.endswith(b"IEND\xaeB\x60\x82"):
+                return width, height
         return None
-    except Exception:
+    except (OSError, ValueError, SyntaxError):
         return None
 
 
@@ -650,23 +651,24 @@ def _write_svg_overlay(path: Path,
             f'font-family="Arial" fill="#92400e">{_svg_escape(warning)}</text>'
         )
     lines.append("</svg>")
-    overlay_path.write_text("\n".join(lines), encoding="utf-8")
+    with image_artifacts.output_path(overlay_path).open("x", encoding="utf-8") as stream:
+        stream.write("\n".join(lines))
     return str(overlay_path)
 
 
-def _draw_raster_overlay(path: Path,
+def _draw_raster_overlay(artifact: image_artifacts.ImageFile,
                          image_width: int,
                          image_height: int,
                          items: List[Dict[str, Any]],
                          overlay_style: str = "bbox") -> Optional[str]:
-    if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}:
+    path = artifact.path
+    if path.suffix.lower() not in _RASTER_SUFFIXES:
         return None
-    if not path.exists():
-        return None
+    content = artifact.read()
     try:
         from PIL import Image, ImageDraw, ImageFont
 
-        with Image.open(path) as source:
+        with Image.open(BytesIO(content), formats=[image_artifacts.pillow_format(path.suffix.lower())]) as source:
             image = source.convert("RGBA")
         draw = ImageDraw.Draw(image, "RGBA")
         font = ImageFont.load_default()
@@ -734,8 +736,11 @@ def _draw_raster_overlay(path: Path,
         if image.width != image_width or image.height != image_height:
             image_width, image_height = image.width, image.height
         del image_width, image_height
-        image.save(overlay_path)
+        with image_artifacts.output_path(overlay_path).open("xb") as stream:
+            image.save(stream, format="PNG")
         return str(overlay_path)
+    except image_artifacts.ImageAccessError:
+        raise
     except Exception:
         return None
 
@@ -1340,8 +1345,8 @@ def _overlay_item_intersects_region(item: Dict[str, Any],
     return len(_clip_polygon_to_bbox(polygon, region)) >= 2
 
 
-def _build_tile_index(clean_image_path: str,
-                      overlay_image_path: str,
+def _build_tile_index(batch: Optional[cad_export.ImageBatch],
+                      clean_path: Path,
                       image_width: int,
                       image_height: int,
                       overlay_items: List[Dict[str, Any]],
@@ -1351,22 +1356,24 @@ def _build_tile_index(clean_image_path: str,
     overlap = max(0.0, min(float(tile_overlap or 0.0), 0.8))
     step = max(1, int(size * (1.0 - overlap)))
     tiles: List[Dict[str, Any]] = []
-    raster_suffixes = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
-    clean_path = Path(clean_image_path)
-    overlay_path = Path(overlay_image_path) if overlay_image_path else Path("")
-    can_crop_clean = clean_path.exists() and clean_path.suffix.lower() in raster_suffixes
-    can_crop_overlay = overlay_path.exists() and overlay_path.suffix.lower() in raster_suffixes
+    files = batch.evidence if batch else {}
     clean_image = None
     overlay_image = None
     try:
-        if can_crop_clean or can_crop_overlay:
-            from PIL import Image
-
-            clean_image = Image.open(clean_path) if can_crop_clean else None
-            overlay_image = Image.open(overlay_path) if can_crop_overlay else None
+        if "clean" in files:
+            try:
+                from PIL import Image
+            except ImportError:
+                pass
+            else:
+                clean_image = Image.open(
+                    BytesIO(files["clean"].read()), formats=[image_artifacts.pillow_format(clean_path.suffix.lower())]
+                )
+                if "overlay" in files:
+                    overlay_image = Image.open(BytesIO(files["overlay"].read()), formats=["PNG"])
         tile_dir = clean_path.with_name(f"{clean_path.stem}_tiles")
         if clean_image or overlay_image:
-            tile_dir.mkdir(parents=True, exist_ok=True)
+            image_artifacts.output_directory(tile_dir).mkdir()
         tile_index = 1
         y = 0
         while y < image_height:
@@ -1396,14 +1403,14 @@ def _build_tile_index(clean_image_path: str,
                     "overlay_ids": [item.get("overlay_id") for item in visible_items],
                     "item_count": len(visible_items),
                 }
-                if clean_image:
-                    clean_tile_path = tile_dir / f"{clean_path.stem}_{tile['tile_id']}.png"
-                    clean_image.crop((x1, y1, x2, y2)).save(clean_tile_path)
-                    tile["clean_tile_path"] = str(clean_tile_path)
-                if overlay_image:
-                    overlay_tile_path = tile_dir / f"{clean_path.stem}_{tile['tile_id']}_overlay.png"
-                    overlay_image.crop((x1, y1, x2, y2)).save(overlay_tile_path)
-                    tile["overlay_tile_path"] = str(overlay_tile_path)
+                if batch:
+                    for role, image, suffix in (("clean", clean_image, ""), ("overlay", overlay_image, "_overlay")):
+                        if image is None:
+                            continue
+                        tile_path = tile_dir / f"{clean_path.stem}_{tile['tile_id']}{suffix}.png"
+                        with image_artifacts.output_path(tile_path).open("xb") as stream:
+                            image.crop((x1, y1, x2, y2)).save(stream, format="PNG")
+                        tile[f"{role}_tile_path"] = batch.add(tile_path, f"tile_{role}:{tile['tile_id']}")
                 tiles.append(tile)
                 tile_index += 1
                 if x2 >= image_width:
@@ -1423,23 +1430,24 @@ def _build_tile_index(clean_image_path: str,
         "tile_size": size,
         "tile_overlap": overlap,
         "tiles": tiles,
-        "warnings": [] if (can_crop_clean or can_crop_overlay) else [
+        "warnings": [] if clean_image else [
             "Source view artifact was not a supported raster image; tile index contains metadata only."
         ],
     }
-    sidecar_path.write_text(json.dumps(tile_index_payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     return {
-        "tile_index_path": str(sidecar_path),
+        "tile_index_path": batch.write_text(
+            sidecar_path, json.dumps(tile_index_payload, indent=2, ensure_ascii=False, default=str), "index"
+        ) if batch else "",
         **tile_index_payload,
     }
 
 
-def create_overlay_artifact(clean_image_path: str,
+def create_overlay_artifact(batch: cad_export.ImageBatch,
+                            path: Path,
                             entity_screen_bboxes: Any,
                             context: Dict[str, Any],
                             overlay_style: str = "bbox") -> Dict[str, Any]:
     """Create a real raster overlay when possible, otherwise SVG fallback."""
-    path = Path(clean_image_path)
     image = context.get("image", {})
     image_width = int(image.get("width") or DEFAULT_IMAGE_SIZE[0])
     image_height = int(image.get("height") or DEFAULT_IMAGE_SIZE[1])
@@ -1453,7 +1461,8 @@ def create_overlay_artifact(clean_image_path: str,
         ]
 
     style = "som" if str(overlay_style or "").lower().strip() in {"som", "set_of_mark", "set-of-mark"} else "bbox"
-    overlay_path = _draw_raster_overlay(path, image_width, image_height, items, overlay_style=style)
+    clean = batch.evidence.get("clean")
+    overlay_path = _draw_raster_overlay(clean, image_width, image_height, items, overlay_style=style) if clean else None
     overlay_vlm_ready = bool(overlay_path)
     if overlay_path:
         artifact_warnings = []
@@ -1474,10 +1483,11 @@ def create_overlay_artifact(clean_image_path: str,
         ]
         overlay_path = _write_svg_overlay(path, image_width, image_height, items, warnings=artifact_warnings, overlay_style=style)
 
+    overlay_path = batch.add(Path(overlay_path), "overlay" if overlay_vlm_ready else "svg")
     sidecar = {
         "schema_version": OVERLAY_SIDECAR_SCHEMA_VERSION,
         "grounding_geometry_version": GROUNDING_GEOMETRY_VERSION,
-        "clean_image_path": str(path),
+        "clean_image_path": str(batch.files[path]) if clean else "",
         "overlay_image_path": overlay_path,
         "overlay_vlm_ready": overlay_vlm_ready,
         "overlay_items": items,
@@ -1486,10 +1496,11 @@ def create_overlay_artifact(clean_image_path: str,
         "warnings": warnings + artifact_warnings,
     }
     sidecar_path = path.with_name(f"{path.stem}_overlay_items.json")
-    sidecar_path.write_text(json.dumps(sidecar, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
     return {
         "overlay_image_path": overlay_path,
-        "overlay_items_path": str(sidecar_path),
+        "overlay_items_path": batch.write_text(
+            sidecar_path, json.dumps(sidecar, indent=2, ensure_ascii=False, default=str), "overlay_items"
+        ),
         "overlay_vlm_ready": overlay_vlm_ready,
         "overlay_items": items,
         "warnings": artifact_warnings,
@@ -1632,6 +1643,10 @@ def _unsupported_space(space: str) -> ToolResult:
 def get_current_view_context(filepath: Optional[str] = None,
                              image_size: Optional[Tuple[int, int]] = None) -> Dict[str, Any]:
     """Read the current AutoCAD view through tool/controller layers when available."""
+    size = image_size
+    if not size and filepath:
+        source = image_artifacts.input_path(filepath)
+        size = _image_size(image_artifacts.ImageFile.capture(source, inputs=True))
     warnings: List[str] = []
     view: Dict[str, Any]
     live = False
@@ -1675,7 +1690,6 @@ def get_current_view_context(filepath: Optional[str] = None,
         view_source = "unavailable_autocad_view" if live else "default_fallback"
         warnings.append(f"Could not read current AutoCAD view: {exc}")
 
-    size = image_size or (_image_size(filepath) if filepath else None)
     image_width, image_height = size or DEFAULT_IMAGE_SIZE
     context = {
         "space": active_space,
@@ -1716,6 +1730,48 @@ def get_current_view_context(filepath: Optional[str] = None,
     return context
 
 
+def _view_destination(filepath: Optional[str], overlay: bool, tiles: bool) -> Path:
+    name = str(filepath or "")
+    if not name.strip():
+        name = f"cad_view_mapped_{stable_id('shot', now_iso())}.wmf"
+    if Path(name).suffix.lower() not in _RASTER_SUFFIXES | {".wmf"}:
+        raise image_artifacts.ImageAccessError("Expected a WMF or raster image destination.")
+    path = image_artifacts.output_path(name)
+    # Reject redirected siblings as well, before CAD dispatch or mkdir.
+    if path.suffix.lower() == ".wmf":
+        image_artifacts.output_path(path.with_suffix(".png"))
+    suffixes = ["_mapping.json"]
+    if overlay:
+        suffixes.extend(("_overlay.png", "_overlay.svg", "_overlay_items.json"))
+    if tiles:
+        suffixes.append("_tiles.json")
+        folder = image_artifacts.output_directory(path.with_name(f"{path.stem}_tiles"))
+        if folder.is_dir():
+            for item in folder.iterdir():
+                if item.suffix.lower() == ".png":
+                    image_artifacts.output_path(item)
+    for suffix in suffixes:
+        image_artifacts.output_path(path.with_name(path.stem + suffix))
+    return path
+
+
+def _export_failure(message: str, status: str = "failed") -> ToolResult:
+    stages = {
+        "cad_export": {"status": status, "path": "", "message": message},
+        "rasterization": {"status": "failed", "path": ""},
+        "overlay": {"status": "not_run", "path": ""},
+        "mapping": {"status": "failed", "transform_confidence": "low"},
+    }
+    snapshot = {
+        "status": "failed", "snapshot_id": "", "stages": stages,
+        "visual_evidence_generated": False, "vlm_ready": False, "overlay_vlm_ready": False,
+        "image_path": "", "clean_image_path": "", "autocad_export_path": "", "vlm_image_path": "",
+        "context_json_path": "", "overlay_image_path": "", "overlay_items_path": "", "tile_index_path": "",
+        "tiles": [],
+    }
+    return error_result(message, data={"snapshot": snapshot, "status": "failed", "stages": stages})
+
+
 def export_view_image_with_mapping(filepath: Optional[str] = None,
                                    include_overlay: bool = True,
                                    include_entity_bboxes: bool = True,
@@ -1725,76 +1781,81 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
                                    tile_size: int = 640,
                                    tile_overlap: float = 0.2,
                                    database: Optional[CADDatabase] = None) -> ToolResult:
-    db = get_db(database)
-    if filepath is None or not str(filepath).strip():
-        out_dir = Path.cwd() / "cad_visual_exports"
-        filepath = str(out_dir / f"cad_view_mapped_{stable_id('shot', now_iso())}.wmf")
-    path = Path(filepath)
-
-    warnings: List[str] = []
-    export_message = ""
-    cad_export_attempted = False
-    cad_export_failed = False
-    pillow = _pillow_capability()
     try:
-        from src.cad_tools import file_tools
+        target = _view_destination(filepath, include_overlay, include_tiles)
+    except (ValueError, OSError) as exc:
+        return _export_failure(str(exc), "not_run")
 
-        if getattr(file_tools.ctrl, "has_document", False):
-            space = _native_space(file_tools.ctrl)
-            if space is not None and space != "model":
-                return _unsupported_space(space)
-            cad_export_attempted = True
-            # AutoCAD exports into a private same-volume directory. Never
-            # delete unrelated paths or treat a failed replacement as fresh.
-            export_message = file_tools.export_view_image(str(path))
-            cad_export_failed = bool(failure_message(export_message))
-            if cad_export_failed:
-                warnings.append(f"CAD view export reported failure: {export_message}")
-        else:
-            warnings.append("AutoCAD controller has no active document; skipped live view export and used metadata-only mapping.")
-    except Exception as exc:
-        cad_export_failed = cad_export_attempted
-        warnings.append(f"View export failed or AutoCAD is unavailable: {exc}")
+    from src.cad_tools import file_tools
 
-    cad_file_exists = path.is_file() and path.stat().st_size > 0
-    cad_artifact_available = cad_file_exists and not cad_export_failed
+    try:
+        with ExitStack() as stack:
+            batch = None
+            path = target
+            export_message = ""
+            if getattr(file_tools.ctrl, "has_document", False):
+                space = _native_space(file_tools.ctrl)
+                if space is not None and space != "model":
+                    return _unsupported_space(space)
+                path = stack.enter_context(cad_export.staging_path(target))
+                batch = cad_export.ImageBatch(path, target)
+                # A success message alone cannot turn a pre-existing file into evidence.
+                try:
+                    receipt = file_tools.export_view_image(str(path))
+                except Exception as exc:
+                    return _export_failure(f"CAD view export failed: {exc}")
+                export_message = str(receipt).replace(str(path), str(target))
+                if not isinstance(receipt, OperationText) or receipt.ok is not True:
+                    return _export_failure(f"CAD view export was not confirmed. {export_message}")
+                cad_export.check_output(path)
+                batch.add(path, "native" if path.suffix.lower() == ".wmf" else "clean")
+            elif target.suffix.lower() != ".wmf":
+                return _export_failure("No active document. No raster image was exported.", "not_run")
+            return _map_view(
+                get_db(database), path, target, batch, export_message, include_overlay,
+                include_entity_bboxes, overlay_granularity, overlay_style, include_tiles,
+                tile_size, tile_overlap,
+            )
+    except (OSError, ValueError, RuntimeError) as exc:
+        return _export_failure(f"Could not publish view: {exc}")
 
-    # Attempt WMF→PNG conversion so VLMs can receive a raster image.
-    # Overlay, tile, and coordinate mapping all use the raster path when available.
+
+def _map_view(db: CADDatabase, path: Path, target: Path, batch: Optional[cad_export.ImageBatch],
+              export_message: str, include_overlay: bool, include_entity_bboxes: bool,
+              overlay_granularity: str, overlay_style: str, include_tiles: bool,
+              tile_size: int, tile_overlap: float) -> ToolResult:
+    warnings: List[str] = []
     raster_path = path
-    vlm_ready = False
+    size = None
     vlm_blocked_reason = ""
-    if path.suffix.lower() == ".wmf" and cad_artifact_available:
-        converted = _try_convert_wmf_to_raster(path)
-        if converted:
-            raster_path = converted
-            vlm_ready = True
-        else:
-            vlm_blocked_reason = (
-                "AutoCAD exported WMF and no WMF-to-PNG conversion path succeeded "
-                "(Windows GDI+, ImageMagick, wand, Inkscape, or LibreOffice). "
-                "VLM APIs cannot read WMF."
-            )
-            warnings.append(
-                vlm_blocked_reason
-                + " Install one of those tools to enable VLM image input, or export a PDF and "
-                "render it externally. Coordinate grounding (ground_vlm_region / "
-                "map_pixel_region_to_world_bbox) still works without a VLM-readable image."
-            )
-    elif path.suffix.lower() in _RASTER_SUFFIXES:
-        vlm_ready = cad_artifact_available
-        if not vlm_ready:
-            vlm_blocked_reason = f"Expected raster image was not produced at {path}."
-
-    size = None if cad_export_failed else _image_size(str(raster_path))
+    if batch is None:
+        # This mode uses the scan and virtual pixel bounds only. It does not
+        # probe a destination, run a converter, or write image/sidecar files.
+        vlm_blocked_reason = "No active document. Metadata-only mapping; no view image was exported."
+        warnings.append(vlm_blocked_reason)
+    else:
+        if path.suffix.lower() == ".wmf":
+            expected = path.with_suffix(".png")
+            if image_artifacts.output_size(expected) is not None:
+                return _export_failure("Unexpected raster before WMF conversion.")
+            converted = _try_convert_wmf_to_raster(path)
+            if converted is not None:
+                if converted != expected:
+                    return _export_failure("Unexpected WMF conversion destination.")
+                raster_path = converted
+                batch.add(converted, "clean")
+            else:
+                vlm_blocked_reason = "WMF conversion did not produce a fresh PNG. Only coordinate mapping is available."
+                warnings.append(vlm_blocked_reason)
+        size = _image_size(batch.evidence.get("clean") or batch.evidence["native"])
+        if "clean" in batch.evidence and not size:
+            return _export_failure("The exported raster dimensions could not be read.")
+    vlm_ready = bool(batch and "clean" in batch.evidence)
+    clean_path = str(batch.files[raster_path]) if vlm_ready else ""
     image_width, image_height = size or DEFAULT_IMAGE_SIZE
     image_size_source = "image_file" if vlm_ready else "wmf_header_or_file"
     if size is None:
         image_size_source = "default_fallback"
-        if vlm_ready:
-            vlm_ready = False
-            vlm_blocked_reason = "The exported raster dimensions could not be read."
-            warnings.append(vlm_blocked_reason)
         recovered = _scanned_entity_extent(db)
         if recovered:
             ex_w = float(recovered[2]) - float(recovered[0])
@@ -1807,27 +1868,20 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
                     "Image dimensions were unreadable; estimated the aspect ratio from scanned "
                     "entity extents. Pixel mapping is approximate (transform_confidence=low)."
                 )
-    # Never replace a prior mapping, overlay or tile set with evidence from a
-    # failed raster read. An offline WMF metadata preset is still supported.
-    artifact_failed = (
-        (cad_export_attempted and not cad_artifact_available)
-        or (raster_path.suffix.lower() in _RASTER_SUFFIXES and not vlm_ready)
-    )
-    context = get_current_view_context(str(path), (image_width, image_height))
+    context = get_current_view_context(None, (image_width, image_height))
     warnings.extend(context.get("warnings", []))
     mapping_view_source = context.get("view_source") or "current_autocad_view"
-    if not artifact_failed:
-        if context.get("space", "model") != "model":
-            return _unsupported_space(context["space"])
-        if mapping_view_source == "unavailable_autocad_view" or (
-            cad_export_attempted and mapping_view_source == "default_fallback"
-        ):
-            return error_result(
-                "AutoCAD did not return a usable camera. No mapping was published.",
-                data={"status": "failed", "error_code": "live_view_unavailable"},
-                warnings=warnings,
-                next_tools=["get_current_view", "get_document_info"],
-            )
+    if context.get("space", "model") != "model":
+        return _unsupported_space(context["space"])
+    if mapping_view_source == "unavailable_autocad_view" or (
+        batch and mapping_view_source == "default_fallback"
+    ):
+        return error_result(
+            "AutoCAD did not return a usable camera. No mapping was published.",
+            data={"status": "failed", "error_code": "live_view_unavailable"},
+            warnings=warnings,
+            next_tools=["get_current_view", "get_document_info"],
+        )
     scanned_extent = _scanned_entity_extent(db)
     if (
         path.suffix.lower() == ".wmf" and scanned_extent
@@ -1860,7 +1914,7 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     warnings.extend(w for w in transform["warnings"] if w not in warnings)
     visible_handles: List[str] = []
     entity_screen_bboxes: Dict[str, List[float]] = {}
-    if include_entity_bboxes and not artifact_failed:
+    if include_entity_bboxes:
         visible_handles, entity_screen_bboxes = _visible_entity_bboxes(
             db, transform["world_extent"], transform["world_to_pixel"], transform["content_bbox"]
         )
@@ -1903,7 +1957,7 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         primitive_overlay_items,
         semantic_overlay_items,
         entity_overlay_items,
-    ) = ([], [], [], []) if artifact_failed else _overlay_items_for_granularity(
+    ) = _overlay_items_for_granularity(
         db,
         visible_handles,
         entity_screen_bboxes,
@@ -1915,11 +1969,10 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     overlay_path = ""
     overlay_items_path = ""
     overlay_vlm_ready = False
-    if not artifact_failed and (include_overlay or include_tiles):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    if include_overlay and not artifact_failed:
+    if include_overlay and batch:
         overlay = create_overlay_artifact(
-            str(raster_path),
+            batch,
+            raster_path,
             overlay_items,
             {**context, "warnings": warnings, "image": {"width": image_width, "height": image_height}},
             overlay_style=overlay_style,
@@ -1935,10 +1988,10 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         "tile_size": tile_size,
         "tile_overlap": tile_overlap,
     }
-    if include_tiles and not artifact_failed:
+    if include_tiles:
         tile_index = _build_tile_index(
-            str(raster_path),
-            overlay_path,
+            batch,
+            raster_path,
             image_width,
             image_height,
             overlay_items,
@@ -1947,17 +2000,11 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         )
         warnings.extend(tile_index.get("warnings", []))
 
-    cad_export_status = (
-        "success" if cad_export_attempted and cad_artifact_available
-        else "existing_artifact" if cad_file_exists and not cad_export_attempted
-        else "failed" if cad_export_attempted
-        else "not_run"
-    )
-    rasterization_status = "success" if vlm_ready else "failed"
+    cad_export_status = "success" if batch else "not_run"
+    rasterization_status = "success" if vlm_ready else "failed" if batch else "not_run"
     overlay_status = (
-        "not_requested" if not include_overlay
-        else "success" if overlay_vlm_ready
-        else "degraded"
+        "not_requested" if not include_overlay else "not_run" if not batch
+        else "success" if overlay_vlm_ready else "degraded"
     )
     if image_size_source.startswith("estimated") or image_size_source == "default_fallback":
         transform["limitations"].append("estimated_image_size")
@@ -1968,15 +2015,14 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
     if transform["limitations"]:
         transform["confidence"] = min(transform["confidence"], 0.45)
     transform_confidence = "low" if transform["limitations"] else "normal"
-    mapping_status = "failed" if artifact_failed else "degraded" if transform_confidence == "low" else "success"
+    mapping_status = "degraded" if transform_confidence == "low" else "success"
     overall_status = (
-        "failed" if artifact_failed
-        else "ready" if vlm_ready and mapping_status == "success" and overlay_status != "degraded"
+        "ready" if vlm_ready and mapping_status == "success" and overlay_status != "degraded"
         else "degraded"
     )
     stages = {
-        "cad_export": {"status": cad_export_status, "path": str(path), "message": export_message},
-        "rasterization": {"status": rasterization_status, "path": str(raster_path) if vlm_ready else ""},
+        "cad_export": {"status": cad_export_status, "path": str(target) if batch else "", "message": export_message},
+        "rasterization": {"status": rasterization_status, "path": clean_path},
         "overlay": {"status": overlay_status, "path": overlay_path},
         "mapping": {"status": mapping_status, "transform_confidence": transform_confidence},
     }
@@ -1984,18 +2030,18 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         "schema_version": SNAPSHOT_SCHEMA_VERSION,
         "grounding_geometry_version": GROUNDING_GEOMETRY_VERSION,
         "snapshot_id": stable_id("snapshot", str(path), now_iso()),
-        "clean_image_path": str(raster_path),
-        "image_path": str(raster_path),
-        "autocad_export_path": str(path),
+        "clean_image_path": clean_path,
+        "image_path": clean_path,
+        "autocad_export_path": str(target) if batch else "",
         "vlm_ready": vlm_ready,
         "vlm_blocked_reason": vlm_blocked_reason,
-        "vlm_image_path": str(raster_path) if vlm_ready else "",
+        "vlm_image_path": clean_path,
         "image_size_source": image_size_source,
         "transform_confidence": transform_confidence,
         "status": overall_status,
-        "visual_evidence_generated": bool(vlm_ready and raster_path.is_file()),
+        "visual_evidence_generated": vlm_ready,
         "stages": stages,
-        "pillow": pillow,
+        "pillow": _pillow_capability(),
         "overlay_image_path": overlay_path,
         "overlay_vlm_ready": overlay_vlm_ready,
         "context_json_path": "",
@@ -2025,32 +2071,26 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
         "entity_screen_bboxes": entity_screen_bboxes,
         "export_message": export_message,
     }
-    context_path = path.with_name(f"{path.stem}_mapping.json")
-    if not artifact_failed:
-        snapshot["context_json_path"] = str(context_path)
-        with cad_export.staged_output(context_path) as staged:
-            staged.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
-        _store_snapshot(db, snapshot)
+    if batch:
+        context_path = path.with_name(f"{path.stem}_mapping.json")
+        snapshot["context_json_path"] = str(target.parent / context_path.name)
+        batch.write_text(context_path, json.dumps(snapshot, indent=2, ensure_ascii=False, default=str), "mapping")
+        published = batch.publish()
+    _store_snapshot(db, snapshot)
+    if batch and vlm_ready:
+        image_evidence.register(current_scope(db), "snapshot", image_evidence.snapshot_key(snapshot), published)
     if vlm_ready:
-        readiness = f" VLM-ready image at {snapshot['vlm_image_path']} (send THIS file to the VLM)."
+        readiness = " Use get_snapshot_image to review the verified image with this snapshot_id."
     else:
         readiness = (
             " NOT VLM-ready: do not send the exported file to a VLM. "
             + (vlm_blocked_reason or "No VLM-readable raster was produced.")
             + " Use ground_vlm_region/map_pixel_region_to_world_bbox for coordinate grounding instead."
         )
-    next_tools = ["get_snapshot_image", "ground_vlm_region", "ground_vlm_overlay_id", "get_visible_entities_in_view", "explain_entity"]
-    if not vlm_ready:
-        next_tools = ["check_runtime_environment"] + next_tools
-    if artifact_failed:
-        return error_result(
-            "View image export did not produce the requested raster image." + readiness,
-            data={"snapshot": snapshot, "status": "failed", "stages": stages},
-            warnings=sorted(set(warnings)),
-            next_tools=next_tools,
-        )
+    next_tools = ["ground_vlm_region", "ground_vlm_overlay_id", "get_visible_entities_in_view", "explain_entity"]
+    next_tools.insert(0, "get_snapshot_image" if vlm_ready else "check_runtime_environment")
     return ok_result(
-        f"Exported view mapping snapshot with status={overall_status}." + readiness,
+        f"View mapping status={overall_status}." + readiness,
         data={"snapshot": snapshot, "status": overall_status, "stages": stages},
         handles=visible_handles,
         warnings=sorted(set(warnings)),
@@ -2060,9 +2100,11 @@ def export_view_image_with_mapping(filepath: Optional[str] = None,
 
 def get_visible_entities_in_view(snapshot_id: str,
                                  database: Optional[CADDatabase] = None) -> ToolResult:
-    snapshot = _load_snapshot(get_db(database), snapshot_id)
+    db = get_db(database)
+    snapshot = _load_snapshot(db, snapshot_id)
     if not snapshot:
         return error_result(f"Unknown view snapshot: {snapshot_id}")
+    snapshot = image_evidence.snapshot_metadata(current_scope(db), snapshot)
     handles = snapshot.get("visible_handles", [])
     return ok_result(
         f"Snapshot {snapshot_id} has {len(handles)} visible entities.",

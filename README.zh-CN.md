@@ -188,6 +188,21 @@ CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 - **使用 `full` 配置从旧版升级时**，注意 `delete_selection_set` 会移除选择集并保留图元，`clear_selection_set` 会清空选集。要删除集内图元需显式调用 `erase_selection_entities`。只读搜文字时传 `find_text(pattern="REF", highlight_color=0)`。
 - **保护项目数据**。图纸索引、私有批注和执行记录放在 `<CAD_MCP_WORKSPACE_ROOT>/.cad_mcp/` 下。哪些内容会发给外部模型取决于客户端设置。同一工作区可以共享图纸缓存。如果客户端没有提供会话和线程编号，各聊天还会共用默认执行记录。需要分开记录时，分别设置 `CAD_MCP_CONVERSATION_ID` 和 `CAD_MCP_THREAD_ID`。中断重连时沿用原值。
 
+### 配置图像目录
+
+服务端将参考图和导出产物分开管理。下表中的默认目录位于 `CAD_MCP_WORKSPACE_ROOT` 下。未设置工作区时，使用服务进程的工作目录。
+
+| 服务端环境变量 | 默认目录 | 用途 |
+| --- | --- | --- |
+| `CAD_MCP_IMAGE_INPUT_ROOTS` | `cad_image_inputs` | 允许 `view_image`、`prepare_image_trace` 和 `draw_raster_image` 读取参考图 |
+| `CAD_MCP_IMAGE_OUTPUT_ROOTS` | `cad_visual_exports` | 保存视图、叠图、切片、描图产物和预览图 |
+
+每个变量可指定多个本机绝对目录，设置后会替换对应的默认目录。Windows 用 `;` 分隔，Linux 用 `:` 分隔。相对文件名以第一个目录为基准。旧客户端可继续传入任一允许目录内的绝对路径。请使用自己控制的专用目录，避开符号链接、Windows 联接点、其他重解析点和硬链接文件。输入目录只放允许模型查看的图片。
+
+例如，工作区为 `C:\CAD\Demo` 时，默认可把参考图放在 `C:\CAD\Demo\cad_image_inputs\part.png`，然后调用 `view_image(path="part.png")`。复查导出图时，向 `get_snapshot_image` 传入 `snapshot_id`。输出路径本身不授予读取权限。
+
+服务进程在内存中保留最近 256 份快照和描图的来源记录，并按工作区、图纸、会话及线程隔离。服务重启、记录被淘汰或文件被替换后，需要重新导出或准备描图。离线 WMF 模式仍可提供坐标映射。判断是否有新图像时，请检查 `visual_evidence_generated`。
+
 ### 复核开放轮廓和跨图元标注
 
 `propose_repair_plan(issue_ids=[])` 仍会检查全部问题。开放多段线默认进入 `manual_review`，计入 `review_count`，不扣分。确认设计意图后，在 `boundary_handles` 传入要闭合的句柄。只有至少三个顶点、同标高、无自交且面积非零的直边轮廓会生成闭合步骤。执行前会重新读取顶点、图层和开放状态，执行后检查 `Closed`。

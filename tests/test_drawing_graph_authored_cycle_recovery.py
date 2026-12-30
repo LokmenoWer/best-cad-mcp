@@ -130,7 +130,7 @@ def test_authored_recovery_does_not_emit_shared_edge_outer_union(tmp_path):
 
 
 def test_overlapping_authored_profiles_ground_by_full_observed_extent(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, image_workspace
 ):
     monkeypatch.chdir(tmp_path)
     db = _make_db(tmp_path)

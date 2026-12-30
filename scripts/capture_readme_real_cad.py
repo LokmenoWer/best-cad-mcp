@@ -335,6 +335,7 @@ async def capture(*, execute: bool, review_path: Path | None = None) -> None:
     environment.update({
         "CAD_MCP_TOOL_PROFILE": "full",
         "CAD_MCP_WORKSPACE_ROOT": str(ARTIFACT_DIR),
+        "CAD_MCP_IMAGE_OUTPUT_ROOTS": str(IMAGE_DIR),
         "CAD_MCP_LOG_PATH": str(ARTIFACT_DIR / "cad_mcp.log"),
         "PYTHONDONTWRITEBYTECODE": "1",
     })

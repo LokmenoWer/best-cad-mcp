@@ -16,6 +16,8 @@ from src.cad_understanding.vlm import (
     validate_vlm_review_output,
 )
 
+pytestmark = pytest.mark.usefixtures("image_workspace")
+
 
 def make_db(tmp_path):
     db = CADDatabase(str(tmp_path / "cad.db"))
@@ -582,13 +584,11 @@ def test_shared_edge_localization_sources_are_reconciled_before_promotion(
     assert promoted["data"]["promoted_issues"] == []
 
 
-def test_snapshot_tile_local_bbox_is_rebased_and_validated(tmp_path, monkeypatch):
+def test_snapshot_tile_local_bbox_is_rebased_and_validated(tmp_path, monkeypatch, synthetic_view):
     monkeypatch.chdir(tmp_path)
-    image_module = pytest.importorskip("PIL.Image")
     db = make_db(tmp_path)
     populate_fixture(db)
     view_path = tmp_path / "tile-review.png"
-    image_module.new("RGB", (1024, 768), "white").save(view_path)
     exported = export_view_image_with_mapping(
         filepath=str(view_path),
         include_overlay=True,
@@ -646,14 +646,12 @@ def test_snapshot_tile_local_bbox_is_rebased_and_validated(tmp_path, monkeypatch
 
 
 def test_downscaled_global_snapshot_bbox_uses_echoed_visual_source_ref(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, synthetic_view
 ):
     monkeypatch.chdir(tmp_path)
-    image_module = pytest.importorskip("PIL.Image")
     db = make_db(tmp_path)
     populate_fixture(db)
     view_path = tmp_path / "downscaled-global.png"
-    image_module.new("RGB", (1024, 768), "white").save(view_path)
     snapshot = export_view_image_with_mapping(
         filepath=str(view_path), include_overlay=True, database=db
     )["data"]["snapshot"]
@@ -734,14 +732,12 @@ def test_downscaled_global_snapshot_bbox_uses_echoed_visual_source_ref(
 
 
 def test_downscaled_snapshot_tile_bbox_composes_scale_and_translation_exactly(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, synthetic_view
 ):
     monkeypatch.chdir(tmp_path)
-    image_module = pytest.importorskip("PIL.Image")
     db = make_db(tmp_path)
     populate_fixture(db)
     view_path = tmp_path / "downscaled-tile.png"
-    image_module.new("RGB", (1024, 768), "white").save(view_path)
     snapshot = export_view_image_with_mapping(
         filepath=str(view_path),
         include_overlay=True,
@@ -790,9 +786,8 @@ def test_downscaled_snapshot_tile_bbox_composes_scale_and_translation_exactly(
     ]
 
 
-def test_global_and_overlapping_tile_local_grounding_are_invariant(tmp_path, monkeypatch):
+def test_global_and_overlapping_tile_local_grounding_are_invariant(tmp_path, monkeypatch, synthetic_view):
     monkeypatch.chdir(tmp_path)
-    image_module = pytest.importorskip("PIL.Image")
     db = make_db(tmp_path)
     db.upsert_entity(
         "FRAME", "Polyline", "AcDbPolyline", layer="OUTLINE",
@@ -810,7 +805,6 @@ def test_global_and_overlapping_tile_local_grounding_are_invariant(tmp_path, mon
         topology_detail="full",
     )
     view_path = tmp_path / "tile-invariance.png"
-    image_module.new("RGB", (1024, 768), "white").save(view_path)
     exported = export_view_image_with_mapping(
         filepath=str(view_path),
         include_overlay=True,

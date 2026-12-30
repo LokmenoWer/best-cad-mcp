@@ -166,6 +166,8 @@ def _private_workspace():
     root = Path(tempfile.mkdtemp(prefix="cad-smoke-")).resolve()
     settings = {
         "CAD_MCP_WORKSPACE_ROOT": str(root),
+        "CAD_MCP_IMAGE_INPUT_ROOTS": str(root),
+        "CAD_MCP_IMAGE_OUTPUT_ROOTS": str(root),
         "CAD_MCP_LOG_PATH": str(root / "smoke.log"),
         "CAD_MCP_TOOL_PROFILE": os.getenv("CAD_MCP_TOOL_PROFILE") or "full",
         _SCRATCH_ENV: str(root / f"{root.name}.dwg"),

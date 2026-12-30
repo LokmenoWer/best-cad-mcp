@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+from dataclasses import replace
 import os
 from pathlib import Path
 import shutil
@@ -13,18 +14,26 @@ from tempfile import TemporaryDirectory
 import time
 from typing import Iterator
 
+from src import image_artifacts as images
+
 
 def output_path(filepath: str, *formats: str) -> Path:
     """Resolve a typed destination before dispatch, including extensionless names."""
     if not str(filepath).strip() or not Path(filepath).name:
         raise ValueError("An output filename is required.")
-    path = Path(filepath).absolute()
+    path = Path(filepath)
     if formats:
         allowed = tuple("." + fmt.lower() for fmt in formats)
         if not path.suffix:
+            if allowed[0] in images.IMAGE_TYPES:
+                # Validate the original name before appending an extension.
+                path = images.output_path(filepath)
             path = path.with_suffix(allowed[0])
         elif path.suffix.lower() not in allowed:
             raise ValueError(f"Expected a {' or '.join(allowed)} filename.")
+    if images.is_image_name(path):
+        return images.output_path(path)
+    path = path.absolute()
     if path.suffix.lower() in {".dwg", ".dwt", ".dws", ".bak", ".sv$", ".pc3", ".stb", ".ctb"}:
         raise ValueError("A drawing, backup or plot configuration cannot be a plot destination.")
     if path.exists() and not path.is_file():
@@ -35,11 +44,17 @@ def output_path(filepath: str, *formats: str) -> Path:
 @contextmanager
 def staging_path(target: Path, *, retained: list[str] | None = None) -> Iterator[Path]:
     """AutoCAD expects a nonexistent filename and can generate sibling files."""
+    image = images.is_image_name(target)
+    if image:
+        target = images.output_path(target)
     target.parent.mkdir(parents=True, exist_ok=True)
+    if image:
+        images.output_directory(target.parent)
     stage = TemporaryDirectory(prefix=".cad-", dir=target.parent, ignore_cleanup_errors=retained is not None)
     try:
         with stage as folder:
-            yield Path(folder, target.name)
+            staged = Path(folder, target.name)
+            yield images.output_path(staged) if image else staged
     finally:
         # A configured PDF reader may keep a Windows delete lock after plotting.
         # Never close it or change its settings. Surface any file it kept open.
@@ -68,6 +83,9 @@ def _retry_shared(operation, delays=(0.05, 0.1, 0.2, 0.4, 0.8, 1.2, 1.6, 2.0)):
 
 def publish(source: Path, target: Path) -> None:
     """Retry only a sharing violation, never dispatch a second plot."""
+    if images.is_image_name(source) or images.is_image_name(target):
+        source = images.output_path(source)
+        target = images.output_path(target)
     try:
         _retry_shared(lambda: source.replace(target), delays=(0.05, 0.1, 0.2))
         return
@@ -94,9 +112,11 @@ def check_output(path: Path) -> None:
 
 
 def _check_output(path: Path) -> None:
-    if not path.is_file() or path.stat().st_size == 0:
-        raise RuntimeError(f"AutoCAD produced no data for {path.name}.")
     suffix = path.suffix.lower()
+    image = images.is_image_name(path)
+    has_data = images.output_size(path) if image else path.is_file() and path.stat().st_size
+    if not has_data:
+        raise RuntimeError(f"AutoCAD produced no data for {path.name}.")
     if suffix == ".dxf":
         with path.open("rb") as stream:
             header = stream.read(4096)
@@ -113,7 +133,7 @@ def _check_output(path: Path) -> None:
     }
     signature = signatures.get(suffix)
     if signature:
-        with path.open("rb") as stream:
+        with images.open_staged_image(path) if image else path.open("rb") as stream:
             header = stream.read(54)
             if not header.startswith(signature):
                 raise RuntimeError(f"Unexpected file header for {path.suffix} output.")
@@ -124,11 +144,12 @@ def _check_output(path: Path) -> None:
                 width, height, planes, depth = struct.unpack_from("<iiHH", header, 18)
                 if width <= 0 or height == 0 or planes != 1 or depth not in (1, 4, 8, 16, 24, 32):
                     raise RuntimeError("Invalid BMP dimensions or pixel format.")
-                if offset < 54 or offset >= path.stat().st_size:
+                size = os.fstat(stream.fileno()).st_size
+                if offset < 54 or offset >= size:
                     raise RuntimeError("Missing BMP pixel data.")
                 if not struct.unpack_from("<I", header, 30)[0]:
                     stride = ((width * depth + 31) // 32) * 4
-                    if path.stat().st_size < offset + stride * abs(height):
+                    if size < offset + stride * abs(height):
                         raise RuntimeError("Truncated BMP pixel data.")
             if suffix == ".pdf":
                 stream.seek(max(0, path.stat().st_size - 2048))
@@ -145,29 +166,77 @@ def staged_output(target: Path) -> Iterator[Path]:
         publish(path, target)
 
 
+class ImageBatch:
+    """Publish only named results created inside one fresh staging directory."""
+
+    def __init__(self, staged: Path, target: Path):
+        self.folder = images.output_path(staged).parent
+        self.destination = images.output_path(target).parent
+        self.files: dict[Path, Path] = {}
+        self.evidence: dict[str, images.ImageFile] = {}
+
+    def add(self, source: Path, role: str = "") -> str:
+        # Never accept a path supplied by a renderer outside this invocation.
+        destination = images.output_path(self.destination / source.relative_to(self.folder))
+        images.output_path(source)
+        self.files[source] = destination
+        if role:
+            self.evidence[role] = images.ImageFile.capture(source)
+        return str(destination)
+
+    def write_text(self, source: Path, content: str, role: str = "") -> str:
+        with images.output_path(source).open("x", encoding="utf-8") as stream:
+            stream.write(content)
+        return self.add(source, role)
+
+    def publish(self) -> dict[str, images.ImageFile]:
+        for entry in self.evidence.values():
+            entry.check()
+        for source, destination in self.files.items():
+            images.output_path(source)
+            images.output_path(destination)
+        for source, destination in self.files.items():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            publish(images.output_path(source), images.output_path(destination))
+        # Same-volume rename preserves the identity of the file we measured.
+        published = {
+            role: replace(entry, path=self.files[entry.path])
+            for role, entry in self.evidence.items()
+        }
+        for entry in published.values():
+            entry.check()
+        return published
+
+
 def publish_plot(path: Path, target: Path, drawing_name: str, *,
                  strict_pdf_warnings: list[dict] | None = None) -> list[str]:
     """Handle PlotToFile's driver extensions and SetLayoutsToPlot-generated names."""
-    if path.is_file():
+    def is_output(item: Path) -> bool:
+        if images.is_image_name(item):
+            return images.output_size(item) is not None
+        return item.is_file()
+
+    if is_output(path):
         files = [path]
     else:
         stem = Path(drawing_name).stem.casefold()
         files = [
             output
             for output in sorted(path.parent.iterdir())
-            if output.is_file()
-            and (
+            if (
                 (output.stem == path.stem and (not path.suffix or output.suffix.lower() == ".gif"))
                 or (
                     output.stem.casefold().startswith(stem + "-")
                     and (not path.suffix or output.suffix.lower() == path.suffix.lower())
                 )
-            )
+            ) and is_output(output)
         ]
     if not files:
         raise RuntimeError("PlotToFile produced no matching files.")
     destinations = [target.parent / item.name for item in files]
     for item, destination in zip(files, destinations):
+        if images.is_image_name(destination):
+            images.output_path(destination)
         check_output(item)
         if item.suffix.lower() == ".pdf":
             from pypdf import PdfReader
@@ -233,16 +302,21 @@ def render_metafile(source: Path, target: Path) -> None:
     """Rasterize a local WMF as PNG or BMP without extra Python dependencies."""
     if source.suffix.lower() != ".wmf" or target.suffix.lower() not in {".png", ".bmp"}:
         raise ValueError("Expected a WMF source and a PNG or BMP destination.")
+    source = images.output_path(source)
+    target = images.output_path(target)
+    if images.output_size(target) is not None:
+        raise images.ImageAccessError("WMF rendering requires a fresh destination.")
+    check_output(source)
     powershell = shutil.which("powershell.exe") or shutil.which("powershell")
     if not powershell:
         raise RuntimeError("Windows PowerShell and System.Drawing are required to render WMF.")
     command = base64.b64encode(_GDI_RENDER.encode("utf-16-le")).decode("ascii")
     result = subprocess.run(
         [powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", command],
-        env={**os.environ, "CAD_MCP_METAFILE": str(source.resolve()), "CAD_MCP_RASTER": str(target.absolute())},
+        env={**os.environ, "CAD_MCP_METAFILE": str(source), "CAD_MCP_RASTER": str(target)},
         capture_output=True,
         timeout=45,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    if result.returncode or not target.is_file() or target.stat().st_size == 0:
+    if result.returncode or not images.output_size(target):
         raise RuntimeError("Windows GDI+ did not produce a raster image from the AutoCAD WMF.")

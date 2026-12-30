@@ -27,7 +27,7 @@ from src.cad_tools.pdf_validation import validate_pdf_export
 from src.com_errors import classify_com_error
 from src.font_names import same_typeface
 from src.scan_dispatch import PageDispatch
-from src import cad_export, hatch_gradient, minsert, polyline_geometry, transform_checks, xdata
+from src import cad_export, hatch_gradient, image_artifacts, minsert, polyline_geometry, transform_checks, xdata
 from src.document_scope import (
     DocumentChangedError, UndoGroup, UnsavedDrawings, check_document, document_scope, record_document_write, same_document,
 )
@@ -1387,7 +1387,10 @@ class CADController:
         candidates = self._export_file_candidates(filepath, format_type)
         for _ in range(20):
             for candidate in candidates:
-                if os.path.exists(candidate) and os.path.getsize(candidate) > 0:
+                if format_type.upper() in {"BMP", "WMF"}:
+                    if image_artifacts.output_size(candidate):
+                        return
+                elif os.path.exists(candidate) and os.path.getsize(candidate) > 0:
                     return
             time.sleep(0.1)
         raise RuntimeError(
@@ -3624,6 +3627,7 @@ class CADController:
                           scale: float = 1.0, rotation_deg: float = 0.0,
                           z: float = 0.0) -> Any:
         """Add a raster image (PNG, JPG, BMP, TIFF, etc.)."""
+        filepath = str(image_artifacts.input_path(filepath))
         pt = to_variant_point(x, y, z)
         rotation_rad = rotation_deg * math.pi / 180.0
         return self.doc.ModelSpace.AddRaster(filepath, pt, scale, rotation_rad)

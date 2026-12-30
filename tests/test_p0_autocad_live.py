@@ -29,7 +29,7 @@ def _created_handle(result: str) -> str:
 
 
 @document_scope()
-def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path):
+def test_isolated_native_dimension_lineweight_table_mleader_and_a4_pdf(tmp_path, image_workspace):
     if os.environ.get("CAD_MCP_RUN_LIVE") != "1":
         pytest.skip("Set CAD_MCP_RUN_LIVE=1 to run this isolated AutoCAD integration test")
     controller = get_controller()
