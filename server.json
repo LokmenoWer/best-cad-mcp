@@ -3,7 +3,7 @@
   "name": "io.github.LokmenoWer/best-cad-mcp",
   "title": "best-cad-mcp",
   "description": "Windows AutoCAD MCP server for handle-first CAD automation, validation, and drawing exports.",
-  "version": "1.10.3",
+  "version": "1.10.4",
   "websiteUrl": "https://github.com/LokmenoWer/best-cad-mcp",
   "repository": {
     "url": "https://github.com/LokmenoWer/best-cad-mcp",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "best-cad-mcp",
-      "version": "1.10.3",
+      "version": "1.10.4",
       "transport": {
         "type": "stdio"
       },
@@ -28,6 +28,18 @@
           "name": "CAD_MCP_WORKSPACE_ROOT",
           "description": "Optional workspace root for CAD metadata and drawing context.",
           "format": "filepath",
+          "isRequired": false
+        },
+        {
+          "name": "CAD_MCP_IMAGE_INPUT_ROOTS",
+          "description": "Absolute reference image directories. Separate paths with a semicolon on Windows. Defaults to cad_image_inputs in the workspace.",
+          "format": "string",
+          "isRequired": false
+        },
+        {
+          "name": "CAD_MCP_IMAGE_OUTPUT_ROOTS",
+          "description": "Absolute image export directories. Separate paths with a semicolon on Windows. Defaults to cad_visual_exports in the workspace.",
+          "format": "string",
           "isRequired": false
         }
       ]
