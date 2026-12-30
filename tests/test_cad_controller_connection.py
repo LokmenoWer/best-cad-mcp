@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import MagicMock, PropertyMock, patch
 
@@ -46,6 +47,27 @@ def test_autocad_progid_override_is_tried_first(monkeypatch):
     candidates = CADController._autocad_prog_id_candidates()
     assert candidates[0] == "AutoCAD.Application.23.1"
     assert "AutoCAD.Application" in candidates
+
+
+def test_registered_zero_minor_versions_precede_major_aliases(monkeypatch):
+    registered = [
+        "AutoCAD.Application.25.1", "AutoCAD.Application.25.0", "AutoCAD.Application.25",
+        "AutoCAD.Application.24.0", "AutoCAD.Application.24", "AutoCAD.Application.23.0",
+    ]
+
+    def open_key(root, progid):
+        if progid not in registered:
+            raise FileNotFoundError(progid)
+        return nullcontext()
+
+    monkeypatch.setattr("src.cad_controller.winreg", SimpleNamespace(HKEY_CLASSES_ROOT=1, OpenKey=open_key))
+    monkeypatch.delenv("CAD_MCP_AUTOCAD_PROGID", raising=False)
+    candidates = CADController._autocad_prog_id_candidates
+    assert candidates() == ["AutoCAD.Application", *registered]
+
+    monkeypatch.setenv("CAD_MCP_AUTOCAD_PROGID", "AutoCAD.Application.24.0")
+    assert candidates()[0] == "AutoCAD.Application.24.0"
+    assert candidates().count("AutoCAD.Application.24.0") == 1
 
 
 def test_has_document_refreshes_a_stale_cross_thread_proxy():

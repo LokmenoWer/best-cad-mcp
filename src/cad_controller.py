@@ -192,6 +192,7 @@ class CADController:
             return
         self.acad = None
         self.doc = None
+        self.last_attach_progid: Optional[str] = None
         self.last_com_error: Optional[Dict[str, Any]] = None
         self._undo_group: Optional[UndoGroup] = None
         self._unsaved = UnsavedDrawings()
@@ -217,7 +218,8 @@ class CADController:
 
         if winreg is not None:
             for major in range(40, 14, -1):
-                for minor in range(9, 0, -1):
+                # A registered .0 (e.g. AutoCAD 2021's .24.0) can differ from the major alias.
+                for minor in range(9, -1, -1):
                     prog_id = f"AutoCAD.Application.{major}.{minor}"
                     try:
                         with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, prog_id):
@@ -234,10 +236,12 @@ class CADController:
 
     def _get_active_autocad(self):
         """Attach to the running AutoCAD instance through any registered ProgID."""
+        self.last_attach_progid = None
         last_error: Optional[Exception] = None
         for prog_id in self._autocad_prog_id_candidates():
             try:
                 application = win32com.client.GetActiveObject(prog_id)
+                self.last_attach_progid = prog_id
                 logger.info("已通过 ProgID %s 连接到 AutoCAD", prog_id)
                 return application
             except Exception as exc:
@@ -262,6 +266,7 @@ class CADController:
             logger.info("已连接到 AutoCAD")
             return True
         except Exception as exc:
+            self.last_attach_progid = None
             self.last_com_error = classify_com_error(exc)
             if isinstance(exc, AttributeError) and self.acad is not None:
                 # A modal SelectOnScreen can reject IDispatch name resolution.
