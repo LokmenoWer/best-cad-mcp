@@ -131,6 +131,14 @@ DesignSpec = Annotated[Ring | BoltCircle | Flange | HoleGrid, Field(discriminato
 _SPEC = TypeAdapter(DesignSpec)
 
 
+def _fingerprint(circles: dict, *, legacy=False) -> str:
+    # Native scans return floats. Older SQLite caches can contain integer normal
+    # components. Normalize representation only, never round geometry to fit.
+    if not legacy:
+        circles = {h: {**c, "normal": [float(v) for v in c["normal"]]} for h, c in circles.items()}
+    return hashlib.sha256(json.dumps(circles, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def _observations(db: CADDatabase, layer: str) -> tuple[dict, dict]:
     where, params = db._entity_scope_clause()
     with db._conn() as conn:
@@ -170,7 +178,7 @@ def _observations(db: CADDatabase, layer: str) -> tuple[dict, dict]:
             if key in observed:
                 raise ValueError("The scan has conflicting circle handles. Rescan before editing.")
             observed[key] = circle
-    digest = hashlib.sha256(json.dumps(observed, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    digest = _fingerprint(observed)
     snapshot = {
         "workspace_id": params[0],
         "drawing_id": params[1],
@@ -185,10 +193,10 @@ def check_design_snapshot(expected: dict, *, fresh: bool, database: CADDatabase 
     """Check the compile revision, then independently compare a fresh native scan before dispatch."""
     from src.cad_tools import query_tools
 
-    _, current = _observations(database if database is not None else query_tools.db, expected["layer"])
-    if not all(current[key] == expected[key] for key in ("workspace_id", "drawing_id", "fingerprint")) or (
-        not fresh and current["scan_id"] != expected["scan_id"]
-    ):
+    observed, current = _observations(database if database is not None else query_tools.db, expected["layer"])
+    if (any(current[key] != expected[key] for key in ("workspace_id", "drawing_id"))
+            or not fresh and current["scan_id"] != expected["scan_id"]
+            or current["fingerprint"] != expected["fingerprint"] and _fingerprint(observed, legacy=True) != expected["fingerprint"]):
         raise ValueError("The target drawing, scan or observed geometry changed. Recompile the design.")
 
 
@@ -319,10 +327,17 @@ def compile_cad_workflow(
     database: CADDatabase | None = None,
     *,
     binding_id: str | None = None,
+    patch: dict | None = None,
+    replan_from: dict | None = None,
 ) -> ToolResult:
     """Return the proposed difference, never dispatch a native operation."""
     from .plan import validate_cad_plan
+    from .workflow_patch import PatchConflict, patch_delta
+    from .workflow_recovery import attach_proposal, verify_goal
 
+    blocked = {"status": "blocked"}
+    if replan_from is not None:
+        blocked["recovery"] = {"replay_allowed": False, "manual_review": True}
     try:
         model = _SPEC.validate_python(spec)
         features = model.features()
@@ -335,6 +350,9 @@ def compile_cad_workflow(
             raise ValueError("Provide the original bindings with their binding_id.")
         if mode not in ("create", "reconcile") or (mode == "create" and bindings):
             raise ValueError("Use reconcile to edit existing bindings, or create for an explicitly new design.")
+        if (patch is not None or replan_from is not None) and (
+                mode != "reconcile" or not binding_id or not bindings or bindings.keys() != features.keys()):
+            raise ValueError("A patch or replan requires reconcile, the complete original bindings and binding_id.")
         db = get_db(database) if mode == "reconcile" else None
         observed, snapshot = _observations(db, model.layer) if db is not None else ({}, None)
         if binding_id is not None and binding_id != feature_binding_id(db, bindings):
@@ -344,24 +362,36 @@ def compile_cad_workflow(
         matched = _match(features, observed, bindings or {})
         if binding_id is None and any(not _same(observed[handle], features[name]) for name, handle in matched.items()):
             raise ValueError("Editing existing geometry needs binding_id and bindings from the original design.")
-        data = _delta(model, features, observed, matched, snapshot)
+        if replan_from is not None:
+            recovery = verify_goal(db, replan_from, model, features, observed, matched, snapshot, patch, binding_id)
+        if patch is not None:
+            data = patch_delta(model, patch, features, observed, matched, snapshot, binding_id)
+        else:
+            data = _delta(model, features, observed, matched, snapshot)
         data["binding_id"] = feature_binding_id(db, matched) if matched else None
+    except PatchConflict as exc:
+        return error_result(str(exc), data={**blocked, "patch": exc.report},
+                            next_tools=["scan_all_entities", "compile_cad_workflow"])
     except ValidationError as exc:
         return error_result(
             "Invalid workflow parameters.",
-            data={"errors": exc.errors(include_url=False, include_context=False, include_input=False)},
+            data={**(blocked if replan_from is not None else {}),
+                  "errors": exc.errors(include_url=False, include_context=False, include_input=False)},
         )
     except (ValueError, OverflowError) as exc:
-        return error_result(str(exc), data={"status": "blocked"}, next_tools=["scan_all_entities", "build_drawing_ir"])
+        return error_result(str(exc), data=blocked, next_tools=["scan_all_entities", "build_drawing_ir"])
     data.update(spec=model.model_dump(), mode=mode, feature_count=len(features), tolerance=_TOL)
+    if replan_from is not None:
+        attach_proposal(db, data, recovery)
     if not data["plan"]:
         return ok_result(
-            "Every feature already matches the scan. No writes are needed.",
+            ("The selected diameters already match. No writes are needed." if patch is not None
+             else "Every feature already matches the scan. No writes are needed."),
             data=data,
             handles=list(matched.values()),
             next_tools=["validate_geometry"],
         )
-    validation = validate_cad_plan(data["plan"])
+    validation = validate_cad_plan({k: v for k, v in data["plan"].items() if k != "replan"})
     if not validation["ok"]:
         return validation
     return ok_result(

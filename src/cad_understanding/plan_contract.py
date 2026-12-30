@@ -4,11 +4,23 @@ from __future__ import annotations
 
 import inspect
 import math
+import os
 from functools import lru_cache
 from importlib import import_module
 from typing import Any, Callable, get_type_hints
 
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+
+from .result import error_result
+
+
+class InvalidPlan(ValueError):
+    def __init__(self, path, message, **details):
+        self.result = error_result("CAD plan validation failed.", data={
+            "valid": False, "errors": [{"path": path, "message": message}], **details,
+        }, next_tools=["dry_run_cad_plan"])
+        super().__init__(message)
+
 
 _MODULE_OPERATIONS = {
     "drawing_tools": (
@@ -84,6 +96,18 @@ POSTCONDITIONS = POINT_CONDITIONS | frozenset(
         "text_override",
     }
 )
+
+
+def excluded_operation(plan: dict) -> dict | None:
+    """Explicit exclusions override includes, profiles and nested compilation."""
+    excluded = set(os.environ.get("CAD_MCP_TOOLS_EXCLUDE", "").replace(",", " ").split())
+    steps = plan.get("steps")
+    if excluded and isinstance(steps, list):
+        for index, step in enumerate(steps):
+            if isinstance(step, dict) and isinstance(step.get("op"), str) and step["op"] in excluded:
+                return error_result("This plan contains an explicitly excluded operation.",
+                                    data={"error_code": "operation_excluded", "step_index": index})
+    return None
 
 
 def valid_dimension_text(value: Any) -> bool:

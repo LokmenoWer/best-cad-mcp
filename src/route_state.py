@@ -158,7 +158,8 @@ def next_route(
 
     if not target:
         return step("blocked" if disabled else "unmatched", None, "available_capability")
-    if target == "get_cad_plan_run" or (target == "execute_cad_plan" and _INTERRUPTED.search(intent)):
+    if target == "get_cad_plan_run" or (target in {"execute_cad_plan", "compile_cad_workflow"}
+                                        and _INTERRUPTED.search(intent)):
         return step("inspect", "get_cad_plan_run", "execution_receipt")
     if target == "execute_cad_plan" and not {"validate_cad_plan", "dry_run_cad_plan"} <= routes.keys():
         return step("blocked", None, "plan_preflight")

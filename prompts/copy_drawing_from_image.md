@@ -1,5 +1,8 @@
 # Copy Drawing From Image
 
+Check the available tools before starting. The default `agent` profile
+does not provide this specialist trace workflow. Stop if its tools are absent.
+
 ## Fidelity Contract
 
 - Output only `ImageDrawingSpec/v1` JSON. Do not include prose outside JSON.

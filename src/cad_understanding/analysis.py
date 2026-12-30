@@ -272,7 +272,7 @@ def _semantic_guess(entity: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def explain_entity(handle: str,
-                   database: Optional[CADDatabase] = None) -> ToolResult:
+                   database: Optional[CADDatabase] = None, include_validity: bool = False) -> ToolResult:
     db = get_db(database)
     entity = get_entity(db, handle)
     if not entity:
@@ -295,10 +295,7 @@ def explain_entity(handle: str,
             for row in db.query_near_point(center[0], center[1], radius, limit=20)
             if row.get("handle") != handle
         ]
-    annotations = [
-        annotation for annotation in all_annotations(db)
-        if annotation.get("entity_handle") == handle
-    ]
+    annotations = all_annotations(db, entity_handle=handle, include_validity=include_validity)
     related_dimensions = [
         {
             "handle": row.get("handle"),

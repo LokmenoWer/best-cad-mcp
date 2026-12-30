@@ -12,7 +12,7 @@ from src.image_artifacts import ImageAccessError, ImageFile
 
 
 _lock = Lock()
-_recent: OrderedDict[tuple, dict[str, ImageFile]] = OrderedDict()
+_recent: OrderedDict[tuple, tuple[dict[str, ImageFile], str | None]] = OrderedDict()
 _MAX_RECEIPTS = 256
 _SNAPSHOT_PATHS = (
     "image_path", "autocad_export_path", "clean_image_path", "vlm_image_path",
@@ -36,11 +36,12 @@ def _key(scope: dict[str, Any], kind: str, identifier: str) -> tuple:
     )))
 
 
-def register(scope: dict[str, Any], kind: str, identifier: str, files: dict[str, ImageFile]) -> None:
+def register(scope: dict[str, Any], kind: str, identifier: str, files: dict[str, ImageFile], *,
+             overlay_stamp: str | None = None) -> None:
     """Called only after publication and storage of a fresh snapshot or trace."""
     key = _key(scope, kind, identifier)
     with _lock:
-        _recent[key] = files.copy()
+        _recent[key] = files.copy(), overlay_stamp
         _recent.move_to_end(key)
         if len(_recent) > _MAX_RECEIPTS:
             _recent.popitem(last=False)
@@ -48,7 +49,27 @@ def register(scope: dict[str, Any], kind: str, identifier: str, files: dict[str,
 
 def lookup(scope: dict[str, Any], kind: str, identifier: str) -> dict[str, ImageFile]:
     with _lock:
-        return _recent.get(_key(scope, kind, identifier), {}).copy()
+        return _recent.get(_key(scope, kind, identifier), ({}, None))[0].copy()
+
+
+def overlay_stamp(snapshot: dict, scan_id: str) -> str:
+    evidence = [scan_id, snapshot.get("overlay_items"), snapshot.get("status"), snapshot.get("space")]
+    return hashlib.sha256(json.dumps(evidence, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def verified_overlay(scope: dict, snapshot: dict, scan_id: str) -> bool:
+    """A saved mapping alone does not authorize a geometric pick."""
+    key = _key(scope, "snapshot", snapshot_key(snapshot))
+    with _lock:
+        files, stamp = _recent.get(key, ({}, None))
+    if not stamp or stamp != overlay_stamp(snapshot, scan_id):
+        return False
+    try:
+        require(files, "clean", snapshot.get("clean_image_path"))
+        require(files, "overlay", snapshot.get("overlay_image_path"))
+    except (OSError, ImageAccessError):
+        return False
+    return True
 
 
 def require(files: dict[str, ImageFile], role: str, path: str) -> ImageFile:

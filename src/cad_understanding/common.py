@@ -167,9 +167,10 @@ def all_topology_relations(database: Optional[CADDatabase] = None) -> List[Dict[
 
 
 def all_annotations(database: Optional[CADDatabase] = None,
-                    limit: int = 1000) -> List[Dict[str, Any]]:
+                    limit: int = 1000, *, entity_handle: Optional[str] = None,
+                    include_validity: bool = False) -> List[Dict[str, Any]]:
     return [clean_row(row) for row in get_db(database).list_spatial_annotations(
-        limit=clamp_limit(limit, maximum=1000)
+        limit=clamp_limit(limit, maximum=1000), entity_handle=entity_handle, include_validity=include_validity
     )]
 
 

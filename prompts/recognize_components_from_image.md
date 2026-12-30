@@ -1,5 +1,9 @@
 # Recognize Components From Image
 
+Check the available tools first. In the default `agent` profile, use
+`detect_semantic_objects` and review `render_drawing_view`. Follow the
+specialist workflow below only when the required context tool is listed.
+
 Use this prompt with `VisualSemanticContext/v1` from
 `prepare_visual_semantic_context`.
 

@@ -782,6 +782,15 @@ class CADDatabase:
             c.execute('CREATE INDEX IF NOT EXISTS idx_annotations_target ON cad_spatial_annotations(target_kind)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_annotations_handle ON cad_spatial_annotations(entity_handle)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_annotations_bbox ON cad_spatial_annotations(bbox_min_x, bbox_min_y, bbox_max_x, bbox_max_y)')
+            # annotation_id is the private, already scoped key. Its lifetime owns the evidence.
+            c.execute('''
+                CREATE TABLE IF NOT EXISTS cad_annotation_signatures (
+                    annotation_id TEXT PRIMARY KEY REFERENCES cad_spatial_annotations(annotation_id)
+                        ON UPDATE CASCADE ON DELETE CASCADE,
+                    scan_id TEXT NOT NULL, signature TEXT NOT NULL,
+                    retired INTEGER NOT NULL DEFAULT 0
+                )
+            ''')
 
             # Layer table
             c.execute('''
@@ -1885,6 +1894,20 @@ class CADDatabase:
                     count = conn.execute(f"SELECT COUNT(*) FROM cad_entities WHERE {scope}", params).fetchone()[0]
                     if count != state["saved"]:
                         raise ValueError("Overlapping pages or duplicate handles. Restart the scan.")
+                    if state["complete"]:
+                        # Only a complete replacement proves absence. Materialize
+                        # the case-insensitive handle set once for all private marks.
+                        conn.execute("""
+                            UPDATE cad_annotation_signatures SET retired=1
+                            WHERE retired=0 AND annotation_id IN (
+                                SELECT a.annotation_id FROM cad_spatial_annotations a
+                                WHERE a.workspace_id=? AND a.drawing_id=?
+                                AND a.native_entity_handle COLLATE NOCASE NOT IN (
+                                    SELECT native_handle FROM cad_entities
+                                    WHERE workspace_id=? AND drawing_id=? AND native_handle IS NOT NULL
+                                )
+                            )
+                        """, (*params, *params))
                 self._write_scan_state(conn, state)
                 self._set_scan_drawing_id(conn, ctx.drawing_id)
         # Publish the exact state that committed. A subsequent SELECT could see
@@ -1907,8 +1930,14 @@ class CADDatabase:
 
     def delete_entity(self, handle: str) -> bool:
         scoped_handle = self._entity_key(handle)
+        scope, params = self._entity_scope_clause()
         with self._conn() as conn:
             self._mark_scan_stale(conn)
+            conn.execute(f"""
+                UPDATE cad_annotation_signatures SET retired=1 WHERE annotation_id IN
+                (SELECT annotation_id FROM cad_spatial_annotations
+                 WHERE {scope} AND native_entity_handle=? COLLATE NOCASE)
+            """, (*params, handle))
             conn.execute("DELETE FROM cad_geometry_relations WHERE entity_handle = ?", (scoped_handle,))
             conn.execute("DELETE FROM cad_geometry_primitives WHERE entity_handle = ?", (scoped_handle,))
             conn.execute("DELETE FROM cad_topology_summary WHERE entity_handle = ?", (scoped_handle,))
@@ -2291,6 +2320,9 @@ class CADDatabase:
                 ctx.workspace_id, ctx.drawing_id, ctx.conversation_id, ctx.thread_id,
                 ann_id, entity_handle or "",
             ))
+            from .cad_understanding.annotation_signatures import remember
+
+            remember(self, conn, scoped_ann_id, clean_kind, entity_handle, primitive_key)
         return self.get_spatial_annotation(ann_id) or {}
 
     def get_spatial_annotation(self, annotation_id: str) -> Optional[Dict[str, Any]]:
@@ -2301,7 +2333,7 @@ class CADDatabase:
                                  label: Optional[str] = None,
                                  target_kind: Optional[str] = None,
                                  entity_handle: Optional[str] = None,
-                                 limit: int = 100) -> List[Dict[str, Any]]:
+                                 limit: int = 100, include_validity: bool = False) -> List[Dict[str, Any]]:
         conditions = []
         thread_sql, thread_params = self._thread_scope_clause()
         conditions.append(thread_sql)
@@ -2321,16 +2353,19 @@ class CADDatabase:
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
         safe_limit = max(1, min(int(limit or 100), 1000))
         with self._conn() as conn:
+            if include_validity:
+                conn.execute("BEGIN")
             rows = conn.execute(f'''
                 SELECT * FROM cad_spatial_annotations
                 {where}
                 ORDER BY updated_at DESC, id DESC
                 LIMIT ?
             ''', (*params, safe_limit)).fetchall()
+            results = [self._public_annotation_row(row) for row in rows]
+            if include_validity and rows:
+                from .cad_understanding.annotation_signatures import inspect_annotations
 
-        results = []
-        for row in rows:
-            results.append(self._public_annotation_row(row))
+                inspect_annotations(self, conn, results)
         return results
 
     def delete_spatial_annotations(self, annotation_id: Optional[str] = None,
@@ -2667,6 +2702,8 @@ class CADDatabase:
             table = (arg1 or "").lower()
             database = (db_name or "").lower()
             view_source = (source or "").lower()
+            if table in {"cad_annotation_signatures", "cad_plan_recovery"}:
+                return sqlite3.SQLITE_DENY
             if (
                 database == "main"
                 and table in _READ_ONLY_DENIED_MAIN_TABLES

@@ -1,5 +1,9 @@
 # Repair Drawing
 
+With the `agent` profile, inspect `explain_entity` and `get_validation_report`,
+then use `propose_repair_plan` for supported issues. Only use specialist repair
+tools below if listed. Stop when the required repair is unavailable.
+
 ## Fidelity Contract
 
 - Repair by handle and preserve existing drawing intent wherever possible:
@@ -36,6 +40,10 @@
    criteria outside the plan and use executable postconditions for captured
    handles.
 5. For a CADPlan repair, call `validate_cad_plan`, then `dry_run_cad_plan`.
+   Regenerate historical radius or diameter repairs that lack full circle
+   preconditions and final checks. Confirm the target center, layer, radius and
+   observed normal. If the preview provides `data.reviewed_plan`, retain it
+   unchanged for approved execution.
 6. If modification permission is not already granted by the request, obtain it.
    Execute a CADPlan with `allow_modify=true` and `transactional=true`; execute
    a direct edit only against the explained handle with the prepared tool and

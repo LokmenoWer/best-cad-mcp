@@ -29,8 +29,12 @@ Use recommend_cad_tools for a goal and the next action. Read get_tool_help("cadp
 Use compile_cad_workflow to compare named features with a complete scan. A satisfied design needs no writes.
 For parameter changes reuse bindings and binding_id from the original drawing. With compact=true in reconcile mode,
 pass data.plan unchanged to validation, full preview and execution. Check targets and preserved circles.
+Use patch.update_fields to restrict diameter edits. Inspect annotation evidence with explain_entity(include_validity=true).
+For geometry_refs with step ref_args or numeric parameters and derived, check read_handles and affected_handles.
+When dry_run_cad_plan returns data.reviewed_plan, submit that exact object only after approval.
 Use a fresh request_id. After a timeout confirm the original file with get_document_info, inspect get_cad_plan_run
 and measure unconfirmed writes. A missing receipt never makes replay safe.
+For a stopped failed design, rescan fully and use replan_from with run_id, stopped=true and the original bound goal.
 For dimension labels check measurement, exact text_override and WCS text_position. Use <> for the measured value.
 Check the active document before editing. Use get_current_selection for selected handles.
 Scan existing drawings first. Continue with scan_id and offset=next_offset until complete.
@@ -40,6 +44,19 @@ For multi-step work use validate_cad_plan, dry_run_cad_plan and only then execut
 explicit write permission. Validate the result before save_drawing or export_pdf. Never repeat
 a write after an uncertain response without checking the drawing. Never discard user work.
 """.strip()
+
+
+# The small profile should never direct an agent to a hidden top-level command.
+AGENT_DESCRIPTIONS = {
+    "draw_line": "Draw one straight segment. Use draw_rectangle for rectangles, draw_polyline for paths "
+                 "and native dimension tools for measurements. Check get_tool_help for CADPlan operations.",
+    "draw_polyline": "Draw a connected 2D path. Use draw_rectangle for rectangles and draw_arc for a circular arc.",
+    "draw_text": "Draw single-line annotation text. Use add_linear_dimension, add_radial_dimension "
+                 "or add_diametric_dimension for measured values.",
+    "add_hatch": "Fill a closed outline. Pass boundary_handles for a complete native hatch in one call.",
+    "get_current_selection": "Read the current PickFirst selection as stable handles and entity metadata. "
+                             "Use the operator's existing selection without rebuilding it.",
+}
 
 
 TOOL_DESCRIPTIONS = {
@@ -190,11 +207,11 @@ TOOL_DESCRIPTIONS = {
     "add_spatial_annotation": (
         "Store a model-private spatial label or pointer in SQLite only. Use for "
         "part names, semantic regions, entity/primitive references, and remembered "
-        "view context without drawing helper geometry or writing XData."
+        "view context without drawing helper geometry or writing XData. Confirm a rebound edge before updating its annotation_id."
     ),
     "list_spatial_annotations": (
-        "List model-private spatial labels and pointers stored in SQLite. Use to "
-        "recover the model's hidden CAD context after scans or multi-step edits."
+        "List model-private spatial labels and pointers stored in SQLite. Use include_validity=true "
+        "to inspect geometric evidence after scans. A rebound candidate requires explicit confirmation."
     ),
     "clear_spatial_annotations": (
         "Remove model-private spatial labels from SQLite only. This does not erase "
@@ -303,19 +320,22 @@ _ADDITIONAL_DESCRIPTIONS = {
     ),
     "propose_constraint_repair_plan": (
         "Create a guarded CADPlan from violated drawing constraints. It "
-        "proposes repairs only and does not modify the DWG."
+        "proposes repairs only and does not modify the DWG. Regenerate old radius or diameter proposals "
+        "to check the original center, radius, layer and observed normal."
     ),
     "validate_cad_plan": (
         "Validate a CADPlan's schema, dependencies, operation bindings, "
         "safety rules and postconditions. Pass a short workflow plan unchanged. "
-        "Dimension checks include measurement, text_override and text_position."
+        "Dimension checks include measurement, text_override and text_position. Optional geometry_refs "
+        "with step ref_args, parameters and derived compile into native arguments. Preview before execution."
     ),
     "dry_run_cad_plan": (
-        "Dry-run a CADPlan to preview steps, handle bindings, and likely effects without modifying AutoCAD."
+        "Dry-run a CADPlan offline. Check read_handles, affected_handles and guards. If returned, keep "
+        "data.reviewed_plan for approved execution. Optional target_display temporarily highlights edit targets."
     ),
     "execute_cad_plan": (
         "Execute a validated CADPlan only with explicit allow_modify=True. "
-        "Supply a new request_id before dispatch. After a timeout confirm the original "
+        "Pass the unchanged reviewed_plan when supplied by preview and a fresh request_id. After a timeout confirm the original "
         "drawing with get_document_info and check get_cad_plan_run. "
         "Inspect rollback status and rescan before continuing after failure."
     ),

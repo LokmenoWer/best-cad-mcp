@@ -35,6 +35,7 @@ from .dimension_binding import (
     target_handles,
 )
 from .schema import CURRENT_SCAN_ID_SQL
+from .plan_contract import finite_number, valid_circle
 from .result import ToolResult, error_result, ok_result
 
 
@@ -556,6 +557,7 @@ def propose_constraint_repair_plan(
     constraint_ids: Optional[List[str]] = None, database: Optional[CADDatabase] = None
 ) -> ToolResult:
     db = get_db(database)
+    context = db.get_context()
     scan = db.get_scan_state()
     if scan and not scan.get("complete"):
         return error_result(
@@ -573,6 +575,7 @@ def propose_constraint_repair_plan(
     alternatives: List[Dict[str, Any]] = []
     high_risk = False
     scaled: set[str] = set()
+    before, after = [], []
     for index, constraint in enumerate(constraints, start=1):
         handles = [str(handle) for handle in constraint.get("target_handles", []) if handle]
         affected.extend(handles)
@@ -603,16 +606,15 @@ def propose_constraint_repair_plan(
                 continue
             entity = db.get_entity(target) or {}
             geometry = entity_geometry(entity)
-            center = point3(geometry.get("center"))
             radius = geometry.get("radius")
+            original = {"center": geometry.get("center"), "radius": radius, "layer": entity.get("layer")}
+            if "normal" in geometry:
+                original["normal"] = geometry["normal"]
             if (
-                "circle" not in entity_type(entity)
-                or center is None
-                or not all(map(math.isfinite, center))
-                or not all(
-                    isinstance(n, (int, float)) and math.isfinite(n) and n > 0 for n in (radius, expected, actual)
-                )
-                or not math.isclose(radius * (2 if ctype == "diameter" else 1), actual, abs_tol=1e-6)
+                entity_type(entity) not in ("acdbcircle", "circle")
+                or not valid_circle(original)
+                or not all(finite_number(n) and n > 0 for n in (expected, actual))
+                or not math.isclose(radius * (2 if ctype == "diameter" else 1), actual, rel_tol=0, abs_tol=1e-6)
             ):
                 alternatives.append({**issue, "alternative": "Confirm the circle center, radius and dimension scale."})
                 continue
@@ -621,6 +623,11 @@ def propose_constraint_repair_plan(
                 alternatives.append({**issue, "alternative": "Confirm a finite, positive scale factor."})
                 continue
             scaled.add(target)
+            center = point3(original["center"])
+            original["center"] = center
+            guard = {"type": "circle", "target": target, "tolerance": 1e-6}
+            before.append({**guard, "value": original})
+            after.append({**guard, "value": {**original, "radius": expected / (2 if ctype == "diameter" else 1)}})
             steps.append(
                 {
                     "step_id": f"constraint_repair_{index}",
@@ -666,7 +673,7 @@ def propose_constraint_repair_plan(
             alternatives.append(
                 {**issue, "alternative": "Constraint type is ambiguous; inspect binding evidence before editing."}
             )
-    if db.get_scan_state() != scan:
+    if db.get_context() != context or db.get_scan_state() != scan:
         return _scan_changed()
     plan = {
         "plan_id": stable_id("plan", "constraint_repair", ",".join(sorted(selected_ids)), len(constraints)),
@@ -680,6 +687,10 @@ def propose_constraint_repair_plan(
         "affected_handles": sorted(set(affected)),
         "alternatives": alternatives,
     }
+    if before:
+        plan.update(preconditions=before, postconditions=after, drawing_scope={
+            "workspace_id": context.workspace_id, "drawing_id": context.drawing_id,
+        })
     return ok_result(
         f"Proposed constraint repair plan with {len(steps)} executable steps and {len(alternatives)} alternatives.",
         data={"plan": plan, "constraints": constraints},

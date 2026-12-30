@@ -1,5 +1,9 @@
 # Understand Existing Drawing
 
+With the `agent` profile, start with `get_document_info`, `scan_all_entities`
+and `build_drawing_ir`. Use `explain_entity` with `include_validity=true` for
+private picks. Only use specialist steps below when the tool is listed.
+
 ## Fidelity Contract
 
 - Preserve uncertainty and structure. A complex drawing is not just a count of

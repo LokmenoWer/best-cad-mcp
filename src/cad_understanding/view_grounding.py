@@ -1824,6 +1824,8 @@ def _map_view(db: CADDatabase, path: Path, target: Path, batch: Optional[cad_exp
               export_message: str, include_overlay: bool, include_entity_bboxes: bool,
               overlay_granularity: str, overlay_style: str, include_tiles: bool,
               tile_size: int, tile_overlap: float) -> ToolResult:
+    scope = current_scope(db)
+    scan = db.get_scan_state() if batch and include_overlay else {}
     warnings: List[str] = []
     raster_path = path
     size = None
@@ -2078,7 +2080,12 @@ def _map_view(db: CADDatabase, path: Path, target: Path, batch: Optional[cad_exp
         published = batch.publish()
     _store_snapshot(db, snapshot)
     if batch and vlm_ready:
-        image_evidence.register(current_scope(db), "snapshot", image_evidence.snapshot_key(snapshot), published)
+        stamp = None
+        if (overlay_vlm_ready and scan.get("complete") and not scan.get("stale") and scan.get("scan_id")
+                and scope == current_scope(db) and scan == db.get_scan_state()):
+            stamp = image_evidence.overlay_stamp(snapshot, scan["scan_id"])
+        image_evidence.register(current_scope(db), "snapshot", image_evidence.snapshot_key(snapshot), published,
+                                overlay_stamp=stamp)
     if vlm_ready:
         readiness = " Use get_snapshot_image to review the verified image with this snapshot_id."
     else:

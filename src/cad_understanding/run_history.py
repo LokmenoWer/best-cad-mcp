@@ -102,6 +102,13 @@ def _create_schema(conn: sqlite3.Connection) -> None:
             outputs TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(run_id, step_index)
         )
     """)
+    # Join through the scoped run, never expose private geometry in SQL views.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cad_plan_recovery (
+            run_id TEXT PRIMARY KEY REFERENCES cad_plan_runs(run_id) ON DELETE CASCADE,
+            proof TEXT, stop_scan_id TEXT, diagnostics TEXT
+        )
+    """)
 
 
 @contextmanager
@@ -177,6 +184,7 @@ class PlanRun:
     _scope_key: tuple[str, ...]
     _revision: str
     _steps: tuple[str, ...]
+    has_design_proof: bool = False
 
     @classmethod
     def start(cls, database, plan: dict, request_id: str | None = None, *, options: dict | None = None) -> PlanRun:
@@ -191,6 +199,11 @@ class PlanRun:
         if not isinstance(steps, list) or not steps or not all(isinstance(step, dict) for step in steps):
             raise RunConflict("invalid_request")
         step_keys = tuple(_digest(_step(i, step)) for i, step in enumerate(steps))
+        proof = None
+        if plan.get("design_snapshot"):
+            from .workflow_recovery import design_proof
+
+            proof = design_proof(plan)
         with _write(db) as conn:
             _create_schema(conn)
             revision = _drawing_revision(ctx)
@@ -207,7 +220,7 @@ class PlanRun:
                         raise RunConflict("drawing_changed", previous["run_id"])
                     code = "duplicate_request" if previous["request_digest"] == digest else "request_mismatch"
                     raise RunConflict(code, previous["run_id"])
-            run = cls(db, uuid4().hex, request_id, key, revision, step_keys)
+            run = cls(db, uuid4().hex, request_id, key, revision, step_keys, bool(proof))
             run._check_scope()
             timestamp = now_iso()
             conn.execute(
@@ -229,6 +242,8 @@ class PlanRun:
                     timestamp,
                 ),
             )
+            if proof:
+                conn.execute("INSERT INTO cad_plan_recovery(run_id,proof) VALUES(?,?)", (run.run_id, proof))
             conn.executemany(
                 """
                 INSERT INTO cad_plan_steps
@@ -308,7 +323,7 @@ class PlanRun:
             if not recorded.rowcount:
                 raise RunConflict("step_mismatch", self.run_id)
 
-    def finish(self, result: dict) -> None:
+    def finish(self, result: dict, *, diagnostics: dict | None = None) -> None:
         """Record the terminal outcome. A requested undo is never a confirmed restoration."""
         status, evidence = _outcome(result)
         with _write(self.database) as conn:
@@ -325,8 +340,43 @@ class PlanRun:
             )
             if not changed.rowcount:
                 raise RunConflict("run_closed" if status != "completed" else "step_mismatch", self.run_id)
+            if status != "completed":
+                # An in-progress scan cannot serve as a measurement after stop.
+                row = conn.execute("SELECT scan_state FROM cad_drawings WHERE workspace_id=? AND drawing_id=?",
+                                   self._scope_key[:2]).fetchone()
+                stop_scan = json.loads(row["scan_state"] or "{}").get("scan_id") if row else None
+                conn.execute("""
+                    INSERT INTO cad_plan_recovery(run_id,stop_scan_id,diagnostics) VALUES(?,?,?)
+                    ON CONFLICT(run_id) DO UPDATE SET
+                    stop_scan_id=excluded.stop_scan_id, diagnostics=excluded.diagnostics
+                """, (self.run_id, stop_scan, json.dumps(diagnostics) if diagnostics else None))
+            else:
+                conn.execute("DELETE FROM cad_plan_recovery WHERE run_id=?", (self.run_id,))
         with _LOCK:
             _ACTIVE.pop(self.run_id, None)
+
+
+def recovery_proof(db, run_id: str, scan_id: str) -> dict:
+    """Read a stopped design run only in its original session and revision."""
+    ctx = db.get_context()
+    with db._conn() as conn:
+        conn.execute("BEGIN")
+        row = None
+        if db._table_exists(conn, "cad_plan_recovery"):
+            row = conn.execute(f"""
+                SELECT proof, stop_scan_id FROM cad_plan_recovery JOIN cad_plan_runs USING(run_id)
+                WHERE {_SCOPE} AND drawing_revision=? AND run_id=? AND finished_at IS NOT NULL
+                AND status IN ('failed','rollback_requested')
+            """, (*_scope(ctx), _drawing_revision(ctx), run_id)).fetchone()
+        if not row or not row["proof"]:
+            raise ValueError("No stopped, bound design run in this drawing and thread. Inspect the original receipt.")
+        scan = db._read_scan_state(conn)
+        proof = json.loads(row["proof"])
+        if (not scan_id or scan_id in (row["stop_scan_id"], proof["snapshot"]["scan_id"])
+                or scan_id != scan.get("scan_id") or scan.get("mode") != "replace"
+                or scan.get("stale") or not scan.get("complete") or ctx != db.get_context()):
+            raise ValueError("Confirm the run has stopped, then perform a new complete replacement scan.")
+        return proof
 
 
 def get_cad_plan_run(
@@ -381,6 +431,12 @@ def get_cad_plan_run(
             (*key, run["run_id"], limit, offset),
         ).fetchall()
         scan = db._read_scan_state(conn)
+        diagnostics = None
+        if db._table_exists(conn, "cad_plan_recovery"):
+            record = conn.execute("SELECT diagnostics FROM cad_plan_recovery WHERE run_id=?",
+                                  (run["run_id"],)).fetchone()
+            if record and record["diagnostics"]:
+                diagnostics = json.loads(record["diagnostics"])
     run["evidence"] = json.loads(run["evidence"])
     warnings = []
     if not run["finished_at"]:
@@ -407,6 +463,7 @@ def get_cad_plan_run(
         f"CADPlan run status: {run['status']}.",
         data={
             "run": run,
+            **({"recovery": diagnostics} if diagnostics else {}),
             "steps": steps,
             "offset": offset,
             "limit": limit,

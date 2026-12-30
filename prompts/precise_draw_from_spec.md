@@ -1,5 +1,9 @@
 # Precise Draw From Spec
 
+With the `agent` profile, inspect space and units through `get_document_info`.
+Use `validate_geometry` and `get_validation_report` for checks. Follow
+specialist steps below only when their tools appear in the current tool list.
+
 ## Requirement Decisions
 
 - Extract explicit user choices and inspect any existing drawing/template before
@@ -23,6 +27,9 @@
   before changing parameters. Keep `bindings` and `binding_id` together.
   Use `compact=true` to pass the same short plan to validation, preview and
   approved execution. Review the expanded targets and preservation checks.
+  To change only bound diameters, use `patch.update_fields` and check the
+  measured layout. Use `on_external_change="preserve"` only when the retained
+  differences are intended.
 - For a label-only edit, protect the dimension's `measurement` and the
   geometry it describes. Check exact `text_override` and WCS `text_position`
   separately. An empty override restores automatic display. Keep `<>` in
@@ -69,8 +76,9 @@ placing borders, title blocks, tables, notes, or viewports:
   size. Scale viewports rather than model geometry.
 - Derive the frame from `W`, `H`, and selected margins: `(L,B)` to `(W-R,H-T)`.
   Derive title-block, BOM, notes, and viewport positions from that frame and
-  their measured/template dimensions. CADPlan variables must contain computed
-  numeric values, not unevaluated arithmetic expressions.
+  their measured/template dimensions. Use computed values in CADPlan variables.
+  For bounded arithmetic, define numeric `parameters` and structured `derived`
+  expressions. Use only supported number slots and review `parameter_report`.
 - Fit views from measured content extents and available paper regions after
   reserving annotation space. Use user/standard-approved scales and preserve
   alignment requirements. If content does not fit, ask the user to choose a
@@ -113,7 +121,9 @@ placing borders, title blocks, tables, notes, or viewports:
    unless the user requires all-or-nothing execution.
 5. Call `validate_cad_plan`, then `dry_run_cad_plan`. Resolve unknown
    operations, unsafe calls, missing bindings, and failed fidelity conditions
-   before execution.
+   before execution. For `geometry_refs` with step `ref_args`, check the scan,
+   directed picks, read handles and affected handles. Pass an unchanged
+   `data.reviewed_plan` whenever preview supplies one.
 6. If modification permission is not already granted by the request, obtain it.
    Then call `execute_cad_plan` with `allow_modify=true` and
    `transactional=true`. Give each approved execution a unique `request_id`.
@@ -137,8 +147,10 @@ placing borders, title blocks, tables, notes, or viewports:
 10. Create read-only review renders/mapped snapshots whenever verification
     needs them. Save the DWG or produce deliverable exports only when requested.
 
-Do not use `send_command` inside plans unless explicitly approved as dangerous.
+Keep `send_command` outside CADPlan. It is excluded from the operation allowlist.
 If execution fails, inspect `failed_step`, `completed_steps`, and
-`rollback_status`, then rescan the current state. Rebuild the affected plan and
-run validation and dry-run again; never blindly replay old steps or stale
-handles.
+`rollback_status`. Confirm the execution has stopped, verify undo and perform
+a full replacement scan. For a failed bound design, use `replan_from` with its
+`run_id`, `stopped=true`, original spec, bindings, binding ID and any original
+patch. Review the new proposal, validate and preview it, then obtain permission
+for remaining work with a fresh request ID. Never replay uncertain steps.

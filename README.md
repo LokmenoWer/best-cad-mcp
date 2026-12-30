@@ -69,6 +69,15 @@ If the client cannot start `cad-mcp`, run `(Get-Command cad-mcp).Source` in Powe
 
 **Try a read-only request first.** Select a dimension in AutoCAD, then ask the agent to report the active DWG, the selected handle, its measured value and any text override. Have it leave the drawing unchanged.
 
+## Review geometry before editing
+
+The [tested CADPlan examples](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/reviewed-cad-plans.md) cover a circle-center line, a dimension with signed offset, a parameterized baffle and recovery after a lost receipt. Existing coordinate calls and ordinary plans keep their original arguments.
+
+- After a complete scan, use `geometry_refs` with step `ref_args`, or opt into bounded `parameters` and `derived`. Validate, then dry-run. When preview returns `data.reviewed_plan`, review its sources and targets and pass that object unchanged with explicit write permission and a fresh request ID.
+- All four profiles support `explain_entity(handle, include_validity=true)`. A suggested replacement edge needs explicit confirmation and a new preview. Private annotation updates are available in `lean`, `core` and `full`.
+- Use `compile_cad_workflow` with a complete binding map and `patch` to change only selected diameters. After a failure, inspect `get_cad_plan_run`, confirm execution has stopped and rescan. A verified bound design can use `replan_from` for a new, read-only proposal.
+- **Regenerate old radius and diameter constraint repairs** that lack plan-level circle checks. Earlier proposals cannot verify that the original center stayed put. Ordinary handwritten scales still accept any valid pivot.
+
 ## What changed in v1.10.4
 
 Image tools now use [separate directories for reference images and exports](#set-image-directories). After upgrading, restart the server and export a fresh view before requesting a snapshot. Offline WMF mapping still returns coordinates. Check `visual_evidence_generated` before using a view as visual evidence.

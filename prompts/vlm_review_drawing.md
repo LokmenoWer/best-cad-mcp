@@ -1,5 +1,9 @@
 # VLM Review Drawing
 
+In the default `agent` profile, review `render_drawing_view` alongside
+`validate_geometry`. Only use the persisted review workflow below when
+the required tools appear in the current tool list.
+
 Default persisted prompt contract: `vlm_review_drawing/v3`.
 
 ## Fidelity Contract

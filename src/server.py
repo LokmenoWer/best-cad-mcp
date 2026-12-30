@@ -64,7 +64,7 @@ configure_utf8_stdio()
 
 from src.mcp_output import tool_result, tool_signature
 from src.tool_catalog import (
-    AGENT_INSTRUCTIONS, AGENT_TOOLS, TOOL_DESCRIPTIONS,
+    AGENT_DESCRIPTIONS, AGENT_INSTRUCTIONS, AGENT_TOOLS, TOOL_DESCRIPTIONS,
     tool_annotations, tool_category as _tool_category, tool_description as _tool_description,
 )
 
@@ -171,6 +171,9 @@ Closed-loop operating contract: Observe -> Plan -> Validate -> Execute -> Verify
   after a complete replacement scan. For edits, pass both bindings and binding_id
   from the original design. A satisfied design requires no writes. For other
   shapes inspect get_tool_help("cadplan.draw_circle") or the relevant operation.
+  Use patch.update_fields to restrict a bound change to selected diameters.
+  For a stopped failed design, verify undo, rescan and use replan_from with
+  the original run_id, stopped=true, original bindings and original goal.
 - Plan from explicit acceptance criteria: units, semantic objects/components,
   exact handles or relationships, layers/styles, dimensions, constraints,
   annotations/tables, and visual layout. Split large or high-risk work into
@@ -182,6 +185,9 @@ Closed-loop operating contract: Observe -> Plan -> Validate -> Execute -> Verify
   variable bindings, schema errors, and unsupported/dangerous operations before
   execution. Runtime postconditions are evaluated during execution; broader
   acceptance criteria are checked after rescan.
+- For geometry_refs with step ref_args, numeric parameters with derived, or
+  a replan, review the read sources, targets and native values. Pass the
+  unchanged data.reviewed_plan from preview only after approval.
 - Execute with allow_modify=True and transactional=True when modification
   permission is already present in the request; otherwise obtain it first. Ask
   again when ambiguity, destructive scope, or a material scope expansion needs
@@ -593,6 +599,8 @@ def _safe_mcp_tool(name=None, title=None, description=None, annotations=None,
             _DISABLED_TOOL_NAMES.append(tool_name)
             return wrapped
         tool_description = _tool_description(tool_name, fn, description)
+        if _tool_profile() == "agent":
+            tool_description = AGENT_DESCRIPTIONS.get(tool_name, tool_description)
         hints = tool_annotations(tool_name, annotations)
 
         # MCP Python SDK v2 executes synchronous handlers in AnyIO worker
@@ -3682,7 +3690,7 @@ def list_spatial_annotations(ctx: Context,
                              label: Optional[str] = None,
                              target_kind: Optional[str] = None,
                              handle: Optional[str] = None,
-                             limit: int = 100) -> str:
+                             limit: int = 100, include_validity: StrictBool = False) -> str:
     """List model-private spatial labels stored in SQLite only."""
     return utility_tools.list_spatial_annotations(
         annotation_id=annotation_id,
@@ -3690,6 +3698,7 @@ def list_spatial_annotations(ctx: Context,
         target_kind=target_kind,
         handle=handle,
         limit=limit,
+        include_validity=include_validity,
     )
 
 
@@ -5561,9 +5570,10 @@ def summarize_drawing(ctx: Context, level: str = "normal") -> Dict[str, Any]:
 @mcp.tool(
     annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True),
 )
-def explain_entity(ctx: Context, handle: str) -> Dict[str, Any]:
-    """Explain one scanned entity, including topology, nearby entities, and annotations."""
-    return understanding_analysis.explain_entity(handle)
+def explain_entity(ctx: Context, handle: str, include_validity: StrictBool = False) -> Dict[str, Any]:
+    """Explain one scanned entity, including topology, nearby entities and annotations. Request include_validity=true
+    for private annotation evidence. Confirm rebound candidates explicitly before reusing a pick."""
+    return understanding_analysis.explain_entity(handle, include_validity=include_validity)
 
 
 @mcp.tool(
@@ -6164,12 +6174,20 @@ def validate_image_fidelity_contract(ctx: Context,
 )
 def compile_cad_workflow(ctx: Context, spec: DesignSpec, bindings: Optional[Dict[str, str]] = None,
                          mode: Literal["reconcile", "create"] = "reconcile",
-                         binding_id: Optional[str] = None, compact: StrictBool = False) -> Dict[str, Any]:
-    """Compare a flange, ring, bolt circle or hole grid with a complete scan. Pass bindings and binding_id to edit by handle. For reconcile, compact=true returns a short plan object for validation, full preview and execution in this server session. Create mode assumes an empty target area. Never writes to AutoCAD."""
+                         binding_id: Optional[str] = None, compact: StrictBool = False,
+                         patch: Optional[Dict[str, Any]] = None,
+                         replan_from: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Compare a flange, ring, bolt circle or hole grid with a complete scan. Pass bindings and binding_id to edit by handle.
+    For reconcile, compact=true returns a short plan within this session. Use patch.update_fields for hole_diameter or
+    bore_diameter. After a stopped failure and full rescan, pass replan_from with run_id and stopped=true alongside
+    the original bound request for a new expanded proposal. Create assumes an empty target area. Never writes to AutoCAD."""
+    if compact and replan_from is not None:
+        return error_result("Replanning requires a new expanded preview.", next_tools=["compile_cad_workflow"])
     if compact and mode != "reconcile":
         return error_result("A compact plan needs reconcile mode and a complete scan.",
                             next_tools=["scan_all_entities", "compile_cad_workflow"])
-    result = workflow.compile_cad_workflow(spec, bindings, mode, database=query_tools.db, binding_id=binding_id)
+    result = workflow.compile_cad_workflow(spec, bindings, mode, database=query_tools.db,
+                                           binding_id=binding_id, patch=patch, replan_from=replan_from)
     if not result["ok"] or not result["data"].get("plan"):
         return result
     data = result["data"]
@@ -6196,19 +6214,16 @@ def compile_cad_workflow(ctx: Context, spec: DesignSpec, bindings: Optional[Dict
 )
 def get_cad_plan_run(ctx: Context, run_id: Optional[str] = None, request_id: Optional[str] = None,
                      offset: int = 0, limit: int = 20) -> Dict[str, Any]:
-    """Inspect a CADPlan run in this drawing and thread. After reconnecting, call get_document_info to confirm the original drawing, then use the same request_id. Verify unconfirmed writes in AutoCAD before any retry."""
+    """Inspect a CADPlan run in this drawing and thread. Confirm the original drawing with get_document_info,
+    then use the original request_id. Check recovery diagnostics and unconfirmed writes. Verify undo, confirm
+    execution stopped and rescan before replanning. Never replay an uncertain write."""
     return run_history.get_cad_plan_run(run_id, request_id, offset, limit)
 
 
 def _excluded_plan_operation(plan: dict) -> Optional[dict]:
-    excluded = _split_env_names("CAD_MCP_TOOLS_EXCLUDE")
-    steps = plan.get("steps")
-    if excluded and isinstance(steps, list):
-        for index, step in enumerate(steps):
-            if isinstance(step, dict) and isinstance(step.get("op"), str) and step["op"] in excluded:
-                return error_result("This plan contains an explicitly excluded operation.",
-                                    data={"error_code": "operation_excluded", "step_index": index})
-    return None
+    from src.cad_understanding.plan_contract import excluded_operation
+
+    return excluded_operation(plan)
 
 
 def _unavailable_workflow() -> dict:
@@ -6388,6 +6403,23 @@ def cad_understanding_tool_guide_resource() -> str:
 @mcp.prompt()
 def cad_workflow_guide() -> str:
     """CAD MCP workflow guide for model-facing tool use."""
+    if _tool_profile() == "agent":
+        return f"""{TOOL_SELECTION_INSTRUCTIONS.strip()}
+
+## Recommended workflow
+1. Classify the request and check the active drawing, units, target handles and acceptance criteria.
+2. For existing geometry, complete scan_all_entities and inspect build_drawing_ir. Use explain_entity
+   with include_validity=true to check private annotations. Stop on stale or ambiguous identities.
+3. For an engineering drawing or assembly, preserve verified views, dimensions, components and layers.
+   Use compile_cad_workflow for supported bound designs. Check get_tool_help for available plan operations.
+4. Validate and preview the proposal. Confirm its exact writes, execute only with permission and
+   verify the native result with a fresh scan, validate_geometry and render_drawing_view when useful.
+5. After failure, inspect get_cad_plan_run and the actual drawing. Never assume rollback completed.
+   Only replan a stopped, verified design. Review and authorize the new proposal separately.
+
+Use recommend_cad_tools for the next available action. Follow specialist prompts only where their
+tools are listed by this server. Stop when a required capability is unavailable.
+"""
     return f"""{TOOL_SELECTION_INSTRUCTIONS.strip()}
 
 ## Recommended workflow

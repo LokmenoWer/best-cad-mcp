@@ -464,7 +464,7 @@ def list_spatial_annotations(annotation_id: Optional[str] = None,
                              label: Optional[str] = None,
                              target_kind: Optional[str] = None,
                              handle: Optional[str] = None,
-                             limit: int = 100) -> str:
+                             limit: int = 100, include_validity: bool = False) -> str:
     """List hidden model-only spatial labels from the MCP SQLite database."""
     rows = db.list_spatial_annotations(
         annotation_id=annotation_id,
@@ -472,6 +472,7 @@ def list_spatial_annotations(annotation_id: Optional[str] = None,
         target_kind=target_kind,
         entity_handle=handle,
         limit=limit,
+        include_validity=include_validity,
     )
     return json.dumps(rows, indent=2, ensure_ascii=False, default=str)
 
@@ -733,6 +734,17 @@ def plan_operation_help(name: str) -> OperationText:
         hints.append("Use a positive radius.")
     if name == "draw_line":
         hints.append("Use distinct endpoints with start_x, start_y, end_x and end_y fields.")
+    references = {
+        "draw_line": "start and end points",
+        "draw_circle": "a center point and a radius length",
+        "move_entity": "an entity handle, from_point and to_point",
+        "add_linear_dimension": "first and second picks with an XY axis and a signed nonzero offset",
+    }
+    if name in references:
+        hints.append(f"Optional step ref_args can supply {references[name]} using plan geometry_refs. "
+                     "Omit the corresponding literal coordinates. Preview and retain data.reviewed_plan.")
+    if name in ("draw_line", "draw_circle", "scale_entity", "add_linear_dimension"):
+        hints.append('Use {"param":"name"} in a supported numeric slot with plan parameters or derived.')
     if name == "add_hatch":
         hints.append("Pass boundary_handles for one closed outer loop. The saved result is a native hatch handle.")
     contract = {

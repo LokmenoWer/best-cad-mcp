@@ -14,10 +14,12 @@ from src.operation_result import source_handles
 from .annotation_boxes import valid_box
 from .plan_verification import NewHighSeverity, PlanVerification, capture_preserved, check_condition
 from .plan_verification import fresh_scan as fresh_scan
-from .plan_graph import dependency_graph, failure_impact, deleted_handle_errors
+from .plan_graph import dependency_graph, failure_impact, deleted_handle_errors, native_access
+from .plan_compiler import Compilation, compile_plan
 from .result import ToolResult, error_result, ok_result
 from .plan_contract import (
     DANGEROUS_OPS,
+    InvalidPlan,
     HANDLE_LIST_ARGS,
     MULTI_OUTPUT_OPS,
     NO_OUTPUT_OPS,
@@ -28,12 +30,14 @@ from .plan_contract import (
     valid_dimension_text,
     SAFE_PLAN_OPS,
     argument_errors,
+    excluded_operation,
     binding,
     coerce_handle_lists,
     finite_number,
 )
 
 VARIABLE_RE = re.compile(r"^\$[A-Za-z_][A-Za-z0-9_]*$")
+_EXTENSIONS = frozenset({"geometry_refs", "review", "parameters", "derived", "replan"})
 
 
 def _tool_dispatch() -> Dict[str, Callable[..., Any]]:
@@ -46,6 +50,7 @@ def _normalize_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
         "description": str(plan.get("description") or ""),
         "units": str(plan.get("units") or "drawing_units"),
         "variables": dict(plan.get("variables") or {}),
+        **{key: plan[key] for key in _EXTENSIONS if key in plan},
         "steps": list(plan.get("steps") or []),
         "constraints": list(plan.get("constraints") or []),
         "preconditions": list(plan.get("preconditions", [])),
@@ -54,6 +59,8 @@ def _normalize_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
         "bindings": dict(plan.get("bindings", {})),
         **({"annotation_boxes": plan["annotation_boxes"]} if plan.get("annotation_boxes") else {}),
         "design_snapshot": plan.get("design_snapshot"),
+        **({"drawing_scope": plan["drawing_scope"]} if "drawing_scope" in plan else {}),
+        **({"workflow_patch": plan["workflow_patch"]} if "workflow_patch" in plan else {}),
         "risk_level": str(plan.get("risk_level") or "medium"),
         "requires_confirmation": bool(plan.get("requires_confirmation", True)),
         "allow_dangerous": bool(plan.get("allow_dangerous", False)),
@@ -139,6 +146,7 @@ def resolve_plan_variables(plan: Dict[str, Any], state: Optional[Dict[str, Any]]
 
 _PLAN_FIELDS = frozenset(
     {
+        *_EXTENSIONS,
         "plan_id",
         "description",
         "steps",
@@ -154,6 +162,8 @@ _PLAN_FIELDS = frozenset(
         "postconditions",
         "preserve",
         "design_snapshot",
+        "drawing_scope",
+        "workflow_patch",
         "metadata",
         "alternatives",
         "dry_run_available",
@@ -162,6 +172,7 @@ _PLAN_FIELDS = frozenset(
 )
 _STEP_FIELDS = frozenset(
     {
+        "ref_args",
         "step_id",
         "op",
         "args",
@@ -214,6 +225,12 @@ def _shape_errors(plan: Any) -> List[Dict[str, str]]:
             for k in ("workspace_id", "drawing_id", "scan_id", "fingerprint", "layer")
         ):
             errors.append({"path": "design_snapshot", "message": "Expected a snapshot from compile_cad_workflow."})
+    if "drawing_scope" in plan:
+        scope = plan["drawing_scope"]
+        if (not isinstance(scope, dict) or scope.keys() != {"workspace_id", "drawing_id"}
+                or not all(isinstance(v, str) and v.strip() for v in scope.values())
+                or plan.get("design_snapshot") is not None):
+            errors.append({"path": "drawing_scope", "message": "Expected one workspace and drawing identity."})
     for name in plan.get("variables", {}):
         if not isinstance(name, str) or not VARIABLE_RE.fullmatch(f"${name}"):
             errors.append({"path": "variables", "message": "Variable keys must be identifiers without $."})
@@ -247,6 +264,7 @@ def _shape_errors(plan: Any) -> List[Dict[str, str]]:
             )
         for key, kind in (
             ("args", dict),
+            ("ref_args", dict),
             ("depends_on", list),
             ("postconditions", list),
             ("expect", dict),
@@ -310,11 +328,46 @@ def _condition_errors(conditions: list[dict], prefix: str, state: dict) -> list[
     return errors
 
 
-def validate_cad_plan(plan: Dict[str, Any]) -> ToolResult:
+def _prepare_plan(plan: dict) -> tuple[ToolResult, Compilation | None]:
     errors = _shape_errors(plan)
     if errors:
-        return error_result("CAD plan validation failed.", data={"errors": errors, "valid": False})
+        return error_result("CAD plan validation failed.", data={"errors": errors, "valid": False}), None
     normalized = _normalize_plan(plan)
+    if blocked := excluded_operation(normalized):
+        return blocked, None
+    if "workflow_patch" in normalized:
+        from .workflow_patch import valid_patch_plan
+
+        patch_source = ({k: v for k, v in normalized.items() if k not in ("replan", "review")}
+                        if "replan" in normalized else normalized)
+        if not valid_patch_plan(patch_source):
+            return InvalidPlan("workflow_patch", "Patch changed. Recompile the original request.").result, None
+    if not (_EXTENSIONS.intersection(plan) or any("ref_args" in s for s in normalized["steps"])):
+        return _validate_native(normalized), None
+    try:
+        compiled = compile_plan(normalized)
+        validation = _validate_native(compiled.native)
+        if validation["ok"]:
+            compiled.validate_sources()
+        else:
+            validation["data"].pop("plan", None)
+        return validation, compiled
+    except InvalidPlan as exc:
+        return exc.result, None
+
+
+def validate_cad_plan(plan: Dict[str, Any]) -> ToolResult:
+    validation, compiled = _prepare_plan(plan)
+    if compiled and validation["ok"]:
+        # A client round-trip must retain the uncompiled expression and source guards.
+        validation["data"].update(plan=compiled.source, **compiled.diagnostics())
+    return validation
+
+
+def _validate_native(normalized: dict) -> ToolResult:
+    if blocked := excluded_operation(normalized):
+        return blocked
+    errors = []
     steps, _ = _hatch_steps(normalized["steps"])
     if not steps:
         errors.append({"path": "steps", "message": "Plan must contain at least one step."})
@@ -473,7 +526,7 @@ def _uses_existing_handles(plan: dict) -> bool:
 
 
 def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
-    validation = validate_cad_plan(plan)
+    validation, compiled = _prepare_plan(plan)
     if not validation["ok"]:
         return validation
     normalized = validation["data"]["plan"]
@@ -482,11 +535,12 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
     resolved = resolve_plan_variables(preview)
     steps = []
     affected_handles: List[str] = []
+    access = native_access(preview) if compiled else []
     for index, step in enumerate(resolved["plan"]["steps"]):
         # Apply the same scalar-to-list conversion as validation and execution.
         # A single variable in delete_entities.handles must appear in the review.
         args = coerce_handle_lists(prepared[index].get("args", {}), step.get("args", {}) or {})
-        handles = _handles_from_args(args)
+        handles = sorted(access[index][1]) if compiled else _handles_from_args(args)
         affected_handles.extend(handles)
         op = step.get("op")
         save_as = str(step.get("save_as") or "")
@@ -497,6 +551,7 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
                 "would_modify_dwg": index not in attached_by and bool(step.get("writes", True)),
                 **({"attached_by": steps[attached_by[index]]["step_id"]} if index in attached_by else {}),
                 "affected_handles": handles,
+                **({"read_handles": sorted(access[index][0].union(compiled.handles(index)))} if compiled else {}),
                 "expected_entity_type": step.get("expect", {}).get("entity_type") or _expected_entity_type(op),
                 "args": args,
                 "save_as": save_as or None,
@@ -508,6 +563,9 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
         f"Dry-run completed for {len(steps)} CAD plan steps. No DWG changes were made.",
         data={
             "plan_id": normalized["plan_id"],
+            **({"reviewed_plan": compiled.reviewed(), **compiled.diagnostics()} if compiled else {}),
+            **({"patch": {k: v for k, v in normalized["workflow_patch"].items() if k != "seal"}}
+               if "workflow_patch" in normalized else {}),
             "steps": steps,
             "constraints": normalized.get("constraints", []),
             "dependency_graph": dependency_graph(preview),
@@ -517,6 +575,7 @@ def dry_run_cad_plan(plan: Dict[str, Any]) -> ToolResult:
             "bindings": normalized["bindings"],
             "annotation_boxes": normalized.get("annotation_boxes", []),
             "design_snapshot": normalized["design_snapshot"],
+            **({"drawing_scope": normalized["drawing_scope"]} if "drawing_scope" in normalized else {}),
             "risk_level": normalized.get("risk_level", "medium"),
             "requires_confirmation": True,
             "variable_state": resolved["state"],
@@ -550,9 +609,10 @@ def display_plan_targets(preview: ToolResult, mode: str) -> ToolResult:
         )
     try:
         snapshot = data["design_snapshot"]
-        if snapshot and snapshot["workspace_id"] != query_tools.db.get_context().workspace_id:
+        scope = snapshot or data.get("drawing_scope") or data.get("geometry")
+        if scope and scope["workspace_id"] != query_tools.db.get_context().workspace_id:
             raise DocumentChangedError("The reviewed design belongs to a different workspace.")
-        expected = snapshot["drawing_id"] if snapshot else query_tools.db.get_scan_drawing_id()
+        expected = scope["drawing_id"] if scope else query_tools.db.get_scan_drawing_id()
         if not expected:
             raise ValueError("No current scan for the proposed targets.")
         # A document-info read can switch the cache to a different document.
@@ -565,6 +625,11 @@ def display_plan_targets(preview: ToolResult, mode: str) -> ToolResult:
             if not scan or scan.get("stale"):
                 raise ValueError("No current scan for the proposed targets.")
         if mode == "show":
+            if data.get("reviewed_plan"):
+                validation, compiled = _prepare_plan(data["reviewed_plan"])
+                if not validation["ok"] or not compiled:
+                    raise ValueError("The review is no longer valid.")
+                compiled.verify_native()
             for guard in data["preconditions"]:
                 if not _check_postcondition(guard, data["variable_state"])["ok"]:
                     raise ValueError("A required native property changed before target display.")
@@ -722,8 +787,11 @@ def execute_cad_plan(
     *,
     record_run: bool = False,
 ) -> ToolResult:
-    validation = validate_cad_plan(plan)
+    validation, compiled = _prepare_plan(plan)
     if not validation["ok"]:
+        from .plan_recovery import rejected_references
+
+        rejected_references(validation["data"])
         return validation
     if allow_modify is not True:
         return error_result(
@@ -731,7 +799,13 @@ def execute_cad_plan(
             data={"plan_id": validation["data"]["plan"].get("plan_id")},
             next_tools=["dry_run_cad_plan"],
         )
+    if compiled and ("review" not in compiled.source or request_id is None):
+        return error_result("Use the unchanged reviewed_plan from dry_run_cad_plan and a new request_id.",
+                            data={"error_code": "review_required", "replay_allowed": False},
+                            next_tools=["dry_run_cad_plan"])
     normalized = validation["data"]["plan"]
+    if "workflow_patch" in normalized and request_id is None:
+        return error_result("Use a new request_id for patch execution.", data={"error_code": "invalid_request_id"})
     # Reserve exactly the steps that will be dispatched. Include the receipt
     # mapping in the request digest so a true second append stays distinguishable.
     prepared, attached_by = _hatch_steps(normalized["steps"])
@@ -746,7 +820,8 @@ def execute_cad_plan(
         export_view_after_plan=export_view_after_plan,
     )
     run = None
-    if record_run or request_id is not None:
+    journal = record_run or request_id is not None
+    if journal or normalized.get("drawing_scope"):
         from src.cad_tools import query_tools
         from .run_history import PlanRun, RunConflict
 
@@ -754,16 +829,21 @@ def execute_cad_plan(
             # Refuse a changed document before reserving a request ID. A failed
             # receipt must never be attributed to an unrelated active drawing.
             expected = None
-            snapshot = normalized["design_snapshot"]
+            snapshot = (compiled and compiled.geometry) or normalized["design_snapshot"] or normalized.get("drawing_scope")
             if snapshot:
                 if snapshot["workspace_id"] != query_tools.db.get_context().workspace_id:
                     raise DocumentChangedError("The reviewed design belongs to a different workspace.")
                 expected = snapshot["drawing_id"]
+            elif compiled and query_tools.db.get_context().drawing_name != "active":
+                expected = query_tools.db.get_context().drawing_id
             elif _uses_existing_handles(normalized):
                 expected = query_tools.db.get_scan_drawing_id()
             query_tools._sync_db_active_drawing(expected_drawing_id=expected)
             journal_options = {**options, "attached_by": attached_by} if attached_by else options
-            run = PlanRun.start(query_tools.db, normalized, request_id, options=journal_options)
+            if compiled:
+                journal_options = {**journal_options, "review": compiled.token}
+            if journal:
+                run = PlanRun.start(query_tools.db, normalized, request_id, options=journal_options)
         except DocumentChangedError as exc:
             return error_result(
                 str(exc),
@@ -782,12 +862,18 @@ def execute_cad_plan(
                 next_tools=["get_document_info", "check_runtime_environment"],
             )
 
-    result = _execute_validated(normalized, run=run, attached_by=attached_by, **options)
+    result = _execute_validated(normalized, run=run, attached_by=attached_by, compiled=compiled, **options)
+    diagnostics = None
+    if not result["ok"]:
+        from .plan_recovery import failure_report
+
+        diagnostics = failure_report(normalized, result["data"], compiled, run)
+        result["data"]["recovery"] = diagnostics
     if run is not None:
         result["data"]["run_id"] = run.run_id
         result["data"]["request_id"] = request_id
         try:
-            run.finish(result)
+            run.finish(result, diagnostics=diagnostics)
         except Exception as exc:
             # Losing the final durable acknowledgement must never replay a COM write.
             return error_result(
@@ -808,6 +894,7 @@ def _execute_validated(
     normalized: dict,
     *,
     run,
+    compiled: Compilation | None,
     attached_by: dict[int, int],
     transactional: bool,
     rollback_on_error: bool,
@@ -844,10 +931,19 @@ def _execute_validated(
         if snapshot:
             check_design_snapshot(snapshot, fresh=True)
         phase = "preconditions"
+        if compiled:
+            compiled.verify_revision(verification.scans)
+            compiled.verify_native()
         prechecks = [_check_postcondition(condition, state) for condition in normalized["preconditions"]]
         if any(not item["ok"] for item in prechecks):
             raise ValueError("A required native property did not match.")
         protected = capture_preserved(normalized["preserve"])
+        guarded_circles = {}
+        if snapshot or normalized.get("drawing_scope"):
+            for check in prechecks:
+                condition = check["postcondition"]
+                if condition["type"] == "circle":
+                    guarded_circles[condition["target"].upper()] = condition
     except Exception as exc:
         return error_result(
             f"CADPlan stopped before writing. {phase.capitalize()} validation failed: {exc}",
@@ -896,6 +992,19 @@ def _execute_validated(
             invalid = argument_errors(op, args, index)
             if invalid:
                 raise ValueError(f"Invalid resolved arguments: {invalid}")
+            if compiled and index:
+                compiled.verify_native(index)
+            if guarded_circles and op in ("scale_entity", "move_entity"):
+                # A prior operation can yield control to an external editor.
+                # In a move-then-scale design the approved pivot also moves.
+                key = args["handle"].upper()
+                guard = guarded_circles.pop(key, None)
+                if guard is not None:
+                    if index and not (check := check_condition(guard))["ok"]:
+                        prechecks.append(check)
+                        raise ValueError("The approved circle changed before this operation. Stop and rescan.")
+                    if op == "move_entity":
+                        guarded_circles[key] = {**guard, "value": {**guard["value"], "center": args["to_point"]}}
             if run is not None:
                 run.before_step(index, step)
             phase = "dispatch"
@@ -924,6 +1033,8 @@ def _execute_validated(
             step_postconditions = [
                 _check_postcondition(postcondition, state) for postcondition in (step.get("postconditions", []) or [])
             ]
+            if compiled:
+                step_postconditions.extend(check_condition(c) for c in compiled.output_checks(index, args, output["handles"]))
             if expected_type := step.get("expect", {}).get("entity_type"):
                 if not output["handles"]:
                     raise RuntimeError("Cannot verify the expected entity type without an output handle.")

@@ -129,3 +129,47 @@ def deleted_handle_errors(plan: dict) -> list[dict]:
     for index, box in enumerate(plan.get("annotation_boxes", [])):
         check(f"annotation_boxes[{index}].handles", box.get("handles"))
     return errors
+
+
+def native_access(plan: dict, *, track_outputs: bool = False) -> list[tuple[set[str], set[str]]]:
+    """Existing native inputs and mutations. New copies never alias their source."""
+    variables, aliases = plan.get("variables", {}), {}
+    result = []
+
+    def identities(value):
+        for text in _strings(value):
+            if text in aliases:
+                yield from aliases[text]
+            elif text.startswith("$"):
+                yield from (v.upper() for v in _strings(variables.get(text[1:])))
+            elif text:
+                yield text.upper()
+
+    for step in plan["steps"]:
+        op, args = step["op"], step.get("args", {})
+        access = {key: set(identities(value)) for key, value in args.items()
+                  if key in HANDLE_LIST_ARGS or key in ("handle", "table_handle")}
+        inputs = set().union(*access.values())
+        writes = set()
+        target = _IN_PLACE_TARGET.get(op)
+        if target:
+            writes.update(access.get(target, ()))
+        elif op in _DELETE_OPS or op in ("fillet_polyline", "chamfer_polyline", "create_block"):
+            writes.update(inputs)
+        refs = args.get("feature_refs")
+        if isinstance(refs, str):
+            refs = variables.get(refs.strip()[1:])
+        for ref in refs or ():
+            if isinstance(ref, str):
+                ref = variables.get(ref.strip()[1:])
+            if isinstance(ref, dict):
+                inputs.update(identities(ref.get("handle")))
+        for condition in step.get("postconditions", []):
+            inputs.update(identities(condition.get("target")))
+        name = str(step.get("save_as") or "").strip()
+        if name:
+            # Private output symbols are useful for sibling failure analysis.
+            # They are never sent to AutoCAD or presented as native handles.
+            aliases[name] = writes.copy() if target else ({name} if track_outputs else set())
+        result.append((inputs, writes))
+    return result
