@@ -1,4 +1,4 @@
-[English](README.md) · **简体中文**　|　[安装](#安装) · [下载交互演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [打开整张图纸](examples/planetary-drive/orbit-10.pdf) · [实测报告](docs/validation-v1.10.0.md) · [版本说明](docs/releases/v1.10.4.md)
+[English](README.md) · **简体中文**　|　[安装](#安装) · [下载交互演示](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [打开整张图纸](examples/planetary-drive/orbit-10.pdf) · [演示实测](docs/validation-v1.10.0.md) · [v1.11.0 版本说明](docs/releases/v1.11.0.md)
 
 [![best-cad-mcp v1.10.0。行星减速器拆解示意，橙色引线指向端盖上要扩大的安装孔。](docs/images/orbit-hero-zh.jpg)](examples/planetary-drive/README.md)
 
@@ -26,7 +26,7 @@
 准备一台 Windows 电脑、Python 3.11 或更高版本，以及支持 ActiveX 的正版桌面版 AutoCAD。先启动 AutoCAD，等它空闲，再用同一个 Windows 账户运行下面两条命令。模型由你使用的 MCP 客户端提供，服务通过本机标准输入输出通信。
 
 ```powershell
-python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.4"
+python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.11.0"
 cad-mcp-doctor --check-autocad
 ```
 
@@ -69,12 +69,16 @@ CAD_MCP_WORKSPACE_ROOT = 'C:\CAD\Demo'
 
 ## 写入前复核几何
 
+**v1.11.0 新增。** 如果有人在上次扫描后移动了孔，重新扫描后可以只改孔径，保留新孔心。计划也能从已有几何读取尺寸，并在写入前重新核对。操作中断时，先对照执行记录和重扫结果，再决定哪些步骤仍需执行。
+
 [可运行的 CADPlan 示例](docs/reviewed-cad-plans.md) 包含圆心连线、有符号偏移标注、参数化挡板和回执丢失后的重规划。已有坐标调用和普通计划可沿用原参数。
 
 - 完整扫描后，用 `geometry_refs` 和步骤的 `ref_args` 指定几何来源，也可用 `parameters` 和 `derived` 计算数值。先校验再预演。若返回 `data.reviewed_plan`，核对来源和目标后原样传回，显式授权并使用新请求号。
 - 四种配置均可用 `explain_entity(handle, include_validity=true)` 检查批注。建议的新边号需人工确认并重新预演。`lean`、`core`、`full` 开放私有批注更新。
 - 用 `compile_cad_workflow` 的完整绑定和 `patch` 只改选定直径。失败后先查 `get_cad_plan_run`，确认执行已停并重扫。已核实的绑定设计可用 `replan_from` 生成新的只读提案。
 - **请重新生成缺少计划级圆检查的旧半径和直径修复提案。** 旧提案无法核实原圆心是否仍在原位。普通手写缩放仍支持任意有效基点。
+
+各配置的工具名称和成员保持不变。升级前可查阅[新增可选参数](docs/evidence/v1.11.0/client-upgrade.json)和[分阶段离线验收记录](docs/validation-reviewed-plans.zh-CN.md)。
 
 ## 1.10.4 升级提示
 

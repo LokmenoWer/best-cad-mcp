@@ -1,6 +1,6 @@
 <!-- mcp-name: io.github.LokmenoWer/best-cad-mcp -->
 
-**English** · [简体中文](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.zh-CN.md)　|　[Install](#install) · [Try the demo](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [Open the drawing](https://github.com/LokmenoWer/best-cad-mcp/blob/master/examples/planetary-drive/orbit-10.pdf) · [Test results](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/validation-v1.10.0.md) · [Release notes](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/releases/v1.10.4.md)
+**English** · [简体中文](https://github.com/LokmenoWer/best-cad-mcp/blob/master/README.zh-CN.md)　|　[Install](#install) · [Try the demo](https://github.com/LokmenoWer/best-cad-mcp/releases/download/v1.10.0/P018.html) · [Open the drawing](https://github.com/LokmenoWer/best-cad-mcp/blob/master/examples/planetary-drive/orbit-10.pdf) · [Demo measurements](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/validation-v1.10.0.md) · [v1.11.0 release notes](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/releases/v1.11.0.md)
 
 [![best-cad-mcp v1.10.0 for AutoCAD. Exploded illustration of a planetary drive, with a callout to one of eight mounting holes.](https://raw.githubusercontent.com/LokmenoWer/best-cad-mcp/master/docs/images/orbit-hero.jpg)](https://github.com/LokmenoWer/best-cad-mcp/blob/master/examples/planetary-drive/README.md)
 
@@ -28,7 +28,7 @@ We ran that change on a **525-entity DWG** in AutoCAD 2020. The compiler produce
 Start a licensed desktop AutoCAD with ActiveX support. Run the server on the same Windows account with Python 3.11 or later. Your MCP client supplies the model. The server communicates over local standard input and output.
 
 ```powershell
-python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.10.4"
+python -m pip install --upgrade "best-cad-mcp[geometry,visual]==1.11.0"
 cad-mcp-doctor --check-autocad
 ```
 
@@ -71,12 +71,16 @@ If the client cannot start `cad-mcp`, run `(Get-Command cad-mcp).Source` in Powe
 
 ## Review geometry before editing
 
+**New in v1.11.0.** If someone moved a hole after the last scan, rescan and use a diameter-only patch to keep the new center. A plan can also read a dimension from existing geometry and check it again before writing. If a write stops midway, review the recorded steps and rescan before deciding what remains.
+
 The [tested CADPlan examples](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/reviewed-cad-plans.md) cover a circle-center line, a dimension with signed offset, a parameterized baffle and recovery after a lost receipt. Existing coordinate calls and ordinary plans keep their original arguments.
 
 - After a complete scan, use `geometry_refs` with step `ref_args`, or opt into bounded `parameters` and `derived`. Validate, then dry-run. When preview returns `data.reviewed_plan`, review its sources and targets and pass that object unchanged with explicit write permission and a fresh request ID.
 - All four profiles support `explain_entity(handle, include_validity=true)`. A suggested replacement edge needs explicit confirmation and a new preview. Private annotation updates are available in `lean`, `core` and `full`.
 - Use `compile_cad_workflow` with a complete binding map and `patch` to change only selected diameters. After a failure, inspect `get_cad_plan_run`, confirm execution has stopped and rescan. A verified bound design can use `replan_from` for a new, read-only proposal.
 - **Regenerate old radius and diameter constraint repairs** that lack plan-level circle checks. Earlier proposals cannot verify that the original center stayed put. Ordinary handwritten scales still accept any valid pivot.
+
+The [client upgrade report](https://github.com/LokmenoWer/best-cad-mcp/blob/master/docs/evidence/v1.11.0/client-upgrade.json) lists the optional arguments added since v1.10.4. Tool names and profile membership are unchanged.
 
 ## What changed in v1.10.4
 

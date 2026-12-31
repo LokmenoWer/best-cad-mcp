@@ -1,0 +1,109 @@
+{
+  "versions": [
+    "1.10.0",
+    "1.11.0"
+  ],
+  "profile": "full",
+  "sdk": "2.0.0",
+  "pydantic": "2.13.4",
+  "protocol": "2026-07-28",
+  "scope": "Compared full tools/list input schemas for Git tags v1.10.0 through v1.10.4 and the v1.11.0 candidate using the same MCP SDK and Pydantic over stdio. The four-profile comparison with v1.10.4 also checked argument order, output schemas, annotations and valid and invalid plan calls.",
+  "tools": 331,
+  "added_tools": [],
+  "removed_tools": [],
+  "removed_parameters": [],
+  "newly_required_parameters": [],
+  "optional_parameters_added": {
+    "add_linear_dimension": {
+      "feature_refs": null
+    },
+    "add_table": {
+      "cell_alignment": null,
+      "unmerge_title": false
+    },
+    "bind_all_dimensions": {
+      "feature_refs_by_handle": null,
+      "reference_snapshot": null
+    },
+    "bind_dimension_to_geometry": {
+      "feature_refs": null
+    },
+    "check_drawing_constraints": {
+      "detail": "full"
+    },
+    "compile_cad_workflow": {
+      "patch": null,
+      "replan_from": null
+    },
+    "copy_dimension_style": {
+      "source": "style"
+    },
+    "explain_entity": {
+      "include_validity": false
+    },
+    "export_pdf": {
+      "strict_pdf_check": false
+    },
+    "extract_drawing_constraints": {
+      "detail": "full",
+      "feature_refs_by_handle": null,
+      "reference_snapshot": null
+    },
+    "list_spatial_annotations": {
+      "include_validity": false
+    },
+    "plot_to_file": {
+      "strict_pdf_check": false
+    },
+    "propose_repair_plan": {
+      "boundary_handles": null
+    },
+    "validate_geometry": {
+      "annotation_boxes": null
+    }
+  },
+  "no_longer_required_in_schema": {
+    "copy_dimension_style": [
+      "new_name",
+      "source_name"
+    ]
+  },
+  "runtime_validation": "copy_dimension_style requires a nonempty new_name for either source. Supply source_name only for a named style. Regenerate legacy automatic radius or diameter repairs that lack plan-level circle guards. Ordinary scale operations keep their original pivot semantics.",
+  "input_schema_sha256": {
+    "encoding": "UTF-8 JSON object keyed by tool name with each inputSchema as the value, sorted keys, no extra whitespace, ensure_ascii=False.",
+    "1.10.0": "b83a3a1990f28677ea0bc2367fb1e45400e432d7ebf6bd434e9b2eeb3179009e",
+    "1.10.1": "160502d0394055ca969f1ac1949eae80683851a82b4a231b2b690a2f0492515f",
+    "1.10.2": "a6e0685c597cdab130d5de42bd677a47fb3eedf4df47ccc45cd75ed250ecc8f1",
+    "1.10.3": "a6e0685c597cdab130d5de42bd677a47fb3eedf4df47ccc45cd75ed250ecc8f1",
+    "1.10.4": "a6e0685c597cdab130d5de42bd677a47fb3eedf4df47ccc45cd75ed250ecc8f1",
+    "1.11.0": "7f3e17ce5e2ceb03929b87baea9ef28b8f5f5fcacdcb168141f275535b1176d5"
+  },
+  "since_previous_release": {
+    "versions": [
+      "1.10.4",
+      "1.11.0"
+    ],
+    "profile_counts": {
+      "agent": 63,
+      "core": 222,
+      "full": 331,
+      "lean": 125
+    },
+    "optional_parameters_added": {
+      "compile_cad_workflow": {
+        "patch": null,
+        "replan_from": null
+      },
+      "explain_entity": {
+        "include_validity": false
+      },
+      "list_spatial_annotations": {
+        "include_validity": false
+      }
+    },
+    "other_input_schema_changes": [],
+    "profile_membership_changes": [],
+    "output_schema_changes": [],
+    "annotation_changes": []
+  }
+}

@@ -10,6 +10,9 @@ include docs/evidence/v1.10.1/client-upgrade.json
 include docs/evidence/v1.10.2/client-upgrade.json
 include docs/evidence/v1.10.3/client-upgrade.json
 include docs/evidence/v1.10.4/client-upgrade.json
+include docs/evidence/v1.11.0/client-upgrade.json
+include docs/reviewed-cad-plans.md docs/validation-reviewed-plans.zh-CN.md
+include scripts/compare_tool_contracts.py
 include docs/evidence/v1.10.0/*-mapping.png scripts/verify_view_projection.py
 include scripts/audit_autocad_com.py scripts/verify_autocad_capabilities.py scripts/record_autocad_dispatch.py
 include scripts/verify_dimension_edits.py scripts/verify_autocad_interactive.py scripts/summarize_autocad_checks.py
