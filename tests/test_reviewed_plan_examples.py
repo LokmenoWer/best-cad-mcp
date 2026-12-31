@@ -137,6 +137,11 @@ def test_agent_workflow_and_description_recommendations_match_real_registrations
 
     script = """
 import json
+import runpy
+
+# A fresh interpreter needs the suite's offline COM stubs on hosts without pywin32.
+runpy.run_path("tests/conftest.py")
+
 from src import server
 print(json.dumps({"workflow":server.cad_workflow_guide(),
                   "descriptions":{t.name:t.description for t in server._registered_tools()}}))
@@ -145,7 +150,8 @@ print(json.dumps({"workflow":server.cad_workflow_guide(),
            "CAD_MCP_TOOLS_EXCLUDE": "", "CAD_MCP_RUN_LIVE": "0", "CAD_MCP_LOG_LEVEL": "CRITICAL",
            "CAD_MCP_WORKSPACE_ROOT": str(tmp_path), "CAD_MCP_LOG_PATH": str(tmp_path/"test.log")}
     output = subprocess.run([sys.executable, "-c", script], cwd=ROOT, env=env, capture_output=True,
-                            text=True, encoding="utf-8", check=True, timeout=60)
+                            text=True, encoding="utf-8", timeout=60)
+    assert output.returncode == 0, output.stderr
     payload = json.loads(output.stdout.strip().splitlines()[-1])
     descriptions = payload["descriptions"]
     assert set(descriptions) == AGENT_TOOLS
